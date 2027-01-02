@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mockFetch } from './mock-local.mjs'
+import { initialRestaurantFollowupCard, readRestaurantFollowupCard } from '../../../../packages/shared/dist/restaurant-followup-card.js'
 
 test('style GET is a real empty request stream and finishes successfully', async () => {
   const response = await mockFetch('GET', '/api/dashboard/style?account_id=visual-qa-account')
@@ -31,14 +32,18 @@ test('成果の一覧と集計に必要な模擬データがある', async () =>
 })
 
 
-test('来店フォローの現在の読取応答は編集可能な本文と予約フォームを持つ',async()=>{
+test('来店フォローの現在の読取応答は編集可能なカードと予約フォームを持つ',async()=>{
  const base='/api/restaurant-test/followups/visual-store?account_id=visual-qa-account'
  const read=async suffix=>{const response=await mockFetch('GET',base.replace('?',`${suffix}?`));assert.equal(response.status,200);const body=JSON.parse(response.body);assert.equal(body.success,true);return body.data}
  const page=await read(''),board=await read('/engines'),form=await read('/reservation-form')
  assert.equal(page.setup.notUsing,false)
  assert.deepEqual(board.legacyContents.map(row=>row.trigger),page.rows.map(row=>row.trigger))
  assert.equal(board.legacyContents.length,7)
- assert.ok(board.legacyContents.every(row=>row.content.messageParts.length>0&&row.content.messageParts.every(part=>part.messageType==='text'&&part.messageContent)))
+ // 初期の内容は7つとも、編集画面が読み戻せるカード1枚。文だけの形・読み戻せないカードは直せない。
+ for(const row of board.legacyContents){
+  assert.deepEqual(row.content.messageParts.map(part=>part.messageType),['flex'],row.trigger)
+  assert.deepEqual(readRestaurantFollowupCard(row.trigger,'flex',row.content.messageParts[0].messageContent),initialRestaurantFollowupCard(row.trigger),row.trigger)
+ }
  assert.equal(form.version,0);assert.ok(form.definition.fields.some(field=>field.id==='name'&&field.required))
  const history=await read('/review-history');assert.deepEqual(history.invitations,[])
 })
