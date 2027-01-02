@@ -87,12 +87,12 @@ export type ConnectBody = {
   importFriends?: unknown;
 };
 
-export function readConnectBody(body: ConnectBody):
+export function readConnectBody(body: ConnectBody, deployEnv?: string):
   | { ok: true; value: { importFriends: boolean; style?: AccountStyle; name: string; channelId: string; channelSecret: string; loginChannelId: string; loginChannelSecret: string; tagIds: string[]; staffIds?: string[]; parentLineAccountId?: string | null; liffId?: string } }
   | { ok: false; error: string; fields?: readonly string[] } {
   if (body.importFriends !== undefined && typeof body.importFriends !== 'boolean') return { ok: false, error: '友だちの引き継ぎはtrueまたはfalseで指定してください' };
   if (body.style !== undefined) {
-    const styleCheck = checkSelectableAccountStyle(body.style);
+    const styleCheck = checkSelectableAccountStyle(body.style, null, deployEnv);
     if (!styleCheck.ok) return { ok: false, error: styleCheck.code, fields: ['style'] };
   }
   const name = typeof body.name === 'string' ? body.name.trim() : '';

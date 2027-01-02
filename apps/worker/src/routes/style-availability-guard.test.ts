@@ -1,6 +1,6 @@
 import { Hono, type ErrorHandler } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { ACCOUNT_STYLES, AVAILABLE_ACCOUNT_STYLES, DEFAULT_TENANT_ID, type AccountStyle } from '@line-crm/shared';
+import { ACCOUNT_STYLES, AVAILABLE_ACCOUNT_STYLES, checkSelectableAccountStyle, DEFAULT_TENANT_ID, selectableAccountStyles, type AccountStyle } from '@line-crm/shared';
 import { createStepUpGrant } from '@line-crm/db';
 import { apiContractMiddleware } from '../middleware/api-contract.js';
 import { unhandledWorkerError } from '../lib/unhandled-error.js';
@@ -139,6 +139,14 @@ describe('利用可能スタイルのAPI境界と既存準備中スタイルの�
     expect([...AVAILABLE_ACCOUNT_STYLES]).toEqual(['standard', 'restaurant']);
     expect(PREPARING_STYLES).toEqual(['ec', 'salon', 'consult', 'lesson', 'hotel']);
     expect(ACCOUNT_STYLES).toContain('hotel');
+  });
+
+  test('検証環境では全部選べ、本番と環境が分からない時は承認済みの物だけ', () => {
+    for (const style of ACCOUNT_STYLES) expect(checkSelectableAccountStyle(style, null, 'staging').ok).toBe(true);
+    for (const env of ['production', undefined, '', 'stagin']) {
+      expect(selectableAccountStyles(env)).toBe(AVAILABLE_ACCOUNT_STYLES);
+      for (const style of PREPARING_STYLES) expect(checkSelectableAccountStyle(style, null, env)).toEqual({ ok: false, code: 'style_not_available' });
+    }
   });
 
   test.each(

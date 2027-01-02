@@ -36,6 +36,8 @@ export async function saveProfile(
     provisionRestaurantWorkspace?: boolean;
     /** デリバリーの受信と再送は統括の許可を見るため、本番では飲食店を選んだときに許可も付ける。 */
     grantRestaurantPack?: boolean;
+    /** 検証環境では、準備中の使い方も選べる。 */
+    deployEnv?: string;
   } = {},
 ) {
   const current = await profile(db, account);
@@ -55,7 +57,7 @@ export async function saveProfile(
     input.style ?? chosenStyle ?? current?.style ?? 'standard',
   );
   if (!options.initializingAccount) {
-    const styleCheck = checkSelectableAccountStyle(style, current?.style ?? 'standard');
+    const styleCheck = checkSelectableAccountStyle(style, current?.style ?? 'standard', options.deployEnv);
     if (!styleCheck.ok) throw new StyleError(styleCheck.code, 422);
   }
   if (submittedAnswers.restaurantMenuPreset && (

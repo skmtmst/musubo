@@ -321,6 +321,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/webinar-edit/cta.tsx': 'v8/webinar-edit/edit.tsx',
   'v8/webinar-edit/notifications.tsx': 'v8/webinar-edit/edit.tsx',
   'v8/webinar-edit/video.tsx': 'v8/webinar-edit/edit.tsx',
+  'v8/webinar-edit/review.tsx': 'v8/webinar-edit/edit.tsx',
   // 予約設定のタブ。書きかけは V8TabEditContext で殻の settings.tsx へ報告し、番兵は殻が持つ。
   // 割り当て方・メニューごとの支払いは「状態の持ち方」の部品。dirty を返すだけで、番兵は使う側の画面が持つ。
   // 配信の自動応答の編集は、一覧と同じ console.tsx の中で開く。書きかけの有無は親が持ち、番兵は親が持つ。

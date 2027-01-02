@@ -117,6 +117,7 @@ styles.put(base, async (c) => {
         images: c.env.IMAGES,
         catalogRuntime: starterCatalogRuntime(c),
         provisionRestaurantWorkspace: restaurantTestEnabled(c.env),
+        deployEnv: c.env.DEPLOY_ENV,
         grantRestaurantPack: restaurantTestEnabled(c.env) && restaurantChoiceRequired(c.env),
       },
     ),
