@@ -123,7 +123,7 @@ export async function reserveOutboundSend(
     lineAccountId?: string | null;
     retryInProgress: boolean;
     renewInProgressLease?: boolean;
-    /** 1通も送っていないと分かっている予約を始め直す時だけ、始め直した時刻の中身へ置き換える。 */
+    /** 1通も送っていないと分かっている予約の期限を数え始める時に、予約の控えにする中身の照合値。 */
     restartPayloadHash?: string;
     now: string;
   },
