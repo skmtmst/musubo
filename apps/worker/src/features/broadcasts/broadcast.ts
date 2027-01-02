@@ -111,9 +111,9 @@ export async function processBroadcastSend(
   } else await updateBroadcastStatus(db, broadcastId, 'sending');
 
   const broadcast = await getBroadcastById(db, broadcastId);
-  if (!broadcast) {
-    throw new Error(`Broadcast ${broadcastId} not found`);
-  }
+  if (!broadcast) throw new Error(`Broadcast ${broadcastId} not found`);
+  // 回復・停止/再開をまたいだ古い準備処理は、読み直した新しい版の送信権を借りない。
+  if(expectedLockVersion!==undefined && (broadcast.lock_version??1)!==expectedLockVersion)return broadcast;
 
   if (await holdUnavailableBroadcastCondition(db, broadcast)) return (await getBroadcastById(db,broadcastId))!;
   const sender = await sendingBroadcastSender(db,broadcast);
@@ -132,7 +132,7 @@ export async function processBroadcastSend(
   if (storedDeliveryLimit(broadcast)) {
     const fixed=await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? LIMIT 1').bind(broadcast.id).first();
     if(fixed){
-      await db.prepare("UPDATE broadcasts SET batch_offset=0,segment_conditions=COALESCE(segment_conditions,?) WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=? AND batch_offset=-1 AND batch_lock_at IS NULL").bind(broadcastTargetConditions(broadcast)??JSON.stringify({operator:'AND',rules:[{type:'is_following',value:true}]}),broadcast.id,broadcast.lock_version??1).run();
+      await db.prepare("UPDATE broadcasts SET batch_offset=0,segment_conditions=COALESCE(segment_conditions,?) WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=? AND batch_offset=-1").bind(broadcastTargetConditions(broadcast)??JSON.stringify({operator:'AND',rules:[{type:'is_following',value:true}]}),broadcast.id,broadcast.lock_version??1).run();
       return (await getBroadcastById(db,broadcastId))!;
     }
     const plan = await limitedDeliveryPlan(db, broadcast);
@@ -747,7 +747,7 @@ export async function processScheduledBroadcasts(
       }
       // 重複実行を防ぐため、scheduled から sending への変更で実行権を取る。
       const lockResult = await db
-        .prepare(`UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
+        .prepare(`UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = CASE WHEN target_type IN ('segment', 'multi-account-dedup') THEN datetime('now', '+9 hours') ELSE NULL END WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
         .bind(broadcast.id, ...broadcastDefinitionGuardArgs(broadcast))
         .run();
       if (!lockResult.meta.changes || lockResult.meta.changes === 0) continue;

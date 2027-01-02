@@ -577,7 +577,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // ただし停止や別更新が先に入った場合は上書きせず、現在の状態を優先する。
   const claimedLockVersion = existing.lock_version ?? 1;
   try {
-    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount});
+    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount}, claimedLockVersion);
   } catch (err) {
     if (claimedStatus === 'scheduled') {
       await c.env.DB.prepare(
