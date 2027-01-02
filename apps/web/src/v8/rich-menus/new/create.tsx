@@ -109,7 +109,7 @@ Send
 } from 'lucide-react'
 import { useCallback,useEffect,useRef,useState } from 'react'
 import { openWorkingCopy } from './create-working-copy'
-import { describeMenuAudience,describeMenuSummary,isGroupResponse,mediaToFile,parseStoredCondition,projectAreaForDraft } from './create-draft'
+import { describeMenuSummary,isGroupResponse,mediaToFile,parseStoredCondition,projectAreaForDraft } from './create-draft'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
 
 /* ---------- 本体 ---------- */
@@ -1256,7 +1256,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
               onReload={acceptLatestAndContinue}
             />
           </div>
-        ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount > 0 ? `切替タブ ${tabCount}つ` : '切替タブなし'}`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
+        ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
             <HqRichMenuFooterActions host={{ ...host, busy: host.busy || hostSavingMode !== null, savingMode: hostSavingMode ?? host.savingMode, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} cropPending={Boolean(imageCrop.open)} saving={saving && hostSavingMode === null} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />

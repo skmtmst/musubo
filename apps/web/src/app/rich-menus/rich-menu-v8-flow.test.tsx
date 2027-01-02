@@ -345,7 +345,7 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
     await screen.findByText('誰に出すか')
     fireEvent.click(screen.getByRole('radio', { name: /^すべての友だち/ }))
-    fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
+    fireEvent.click(await screen.findByRole('button', { name: '次へ：公開' }))
     await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
 
     // 押すと、musuboとLINEの確かめを通してから最後の確認の窓が開く。
@@ -383,7 +383,7 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   expect(updateGroup.mock.calls.at(-1)?.[1].pages[0].areas[0].label).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
   await screen.findByText('誰に出すか')
-  fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
+  fireEvent.click(await screen.findByRole('button', { name: '次へ：公開' }))
   await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
   if (action === '予約する') fireEvent.click(screen.getByRole('radio', { name: '日時を決めて公開する キャンペーンの始まりに合わせる' }))
   const submit = screen.getByRole('button', { name: action, exact: true }) as HTMLButtonElement
