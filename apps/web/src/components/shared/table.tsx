@@ -23,7 +23,7 @@ import TruncatedText from './truncated-text'
 import HelpTip from './help-tip'
 import { DelayedSkeleton, ListSkeleton } from './skeleton'
 import presentationStyles from './table-presentation.module.css'
-import PageLink, { RowNavigation, useListNavigationHref } from './list-navigation'
+import PageLink, { RowNavigation, useInAppNavigate, useListNavigationHref } from './list-navigation'
 import { isRowControl } from './destination-policy'
 const CreatedRowHighlight = createContext('')
 
@@ -255,6 +255,7 @@ export function Tr({ children, className, selected, interactive, href, onOpen, d
   const createdId = useContext(CreatedRowHighlight)
   const createdHighlight = Boolean(createdId && createdId === (rowProps as Record<string, unknown>)['data-row-id'])
   const navigationHref = useListNavigationHref()
+  const navigate = useInAppNavigate()
   const hasLink = (nodes: ReactNode): boolean => React.Children.toArray(nodes).some(node => React.isValidElement<{ href?: string; children?: ReactNode; name?: ReactNode }>(node) && (node.type === RowNameLink || Boolean((node.props as Record<string, unknown>)['data-row-link']) || (node.type === NameCell && hasLink(node.props.name)) || hasLink(node.props.children)))
   const rowId = (rowProps as Record<string, unknown>)['data-row-id']
   const canOpen = Boolean(href || onOpen || onClick || hasLink(children))
@@ -263,7 +264,7 @@ export function Tr({ children, className, selected, interactive, href, onOpen, d
   const openLink = (newTab: boolean) => {
     if (!href) return
     if (newTab) window.open(navigationHref(href), '_blank', 'noopener,noreferrer')
-    else window.location.assign(navigationHref(href))
+    else navigate(navigationHref(href))
   }
   return <RowNavigation.Provider value={detailKey && rowId ? { key: detailKey, id: String(rowId) } : null}><tr data-shared-part="list-row" data-row-open={canOpen || undefined} className={classes} aria-selected={selected === undefined ? undefined : selected}
     data-created-highlight={createdHighlight || undefined} data-leaving={leaving || undefined} data-highlighted={highlighted || undefined} data-row-tone={tone}

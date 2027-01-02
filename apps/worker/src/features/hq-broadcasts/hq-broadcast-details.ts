@@ -1,3 +1,5 @@
+import { withoutTapExtras } from '../../services/tap-extra-links.js';
+import { tapExtrasProblem } from '../broadcasts/broadcast-tap-extras-guard/index.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../../services/coupon-delivery-error.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
@@ -83,6 +85,8 @@ export async function testHqBroadcast(db:D1Database,run:Run,actorId:string,accou
   const stored=JSON.parse(run.input_json) as HqBroadcastInput;
   const materials=await resolveHqBroadcastMaterials(db,run.tenant_id,accountId,stored,runtime ? {...runtime,copy:true} : undefined);
   const input=await mapHqInterpolationReferences(db,run.tenant_id,accountId,materials,stored.interpolationMappings),parts=addTestLabel(parseBroadcastMessageParts({...input,...mappedHqContent(input,account.name,account.liff_id)}));
+  const conflict=tapExtrasProblem(parts,stored.trackLinks!==false);
+  if(conflict)throw new StampError(conflict);
   const content=combinedMessageContent(parts),vars=await resolveSendCommonVars(db,accountId,content,{kind:'test_send',id:run.id});
   const rendered=[];
   for(const f of friends){
@@ -97,7 +101,7 @@ export async function testHqBroadcast(db:D1Database,run:Run,actorId:string,accou
     .bind(crypto.randomUUID(),run.id,accountId,actorId,run.id,accountId,actorId).run();
   if(!claim.meta.changes)throw new StampError('10秒待ってからテストしてください',429);
   const client=new LineClient(account.channel_access_token);let sent=0,failed=0,couponBlocked=0;
-  for(const item of rendered){try{await client.pushMessage(item.friend.line_user_id,buildMessages(item.parts));sent++;
+  for(const item of rendered){try{await client.pushMessage(item.friend.line_user_id,buildMessages(item.parts.map(withoutTapExtras)));sent++;
     await db.batch(item.parts.map(p=>db.prepare(`INSERT INTO messages_log(id,friend_id,direction,message_type,content,delivery_type,source,line_account_id) VALUES (?,?,'outgoing',?,?,'test','broadcast',?)`)
       .bind(crypto.randomUUID(),item.friend.id,p.messageType,p.messageContent,accountId)));}catch(error){if(error instanceof CouponDeliveryBlockedError)couponBlocked++;failed++;}}
   return couponBlocked?{sent,failed,code:COUPON_DELIVERY_CODE,error:COUPON_DELIVERY_MESSAGE}:{sent,failed};

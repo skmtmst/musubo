@@ -533,7 +533,7 @@ describe('店舗用iPadの回数券利用画面', () => {
 
     // 2. store_pass_restore_limit
     mocks.reverseCustomerPass.mockRejectedValueOnce(new ApiError(409, 'restore_limit', 'store_pass_restore_limit'))
-    fireEvent.click(screen.getByRole('button', { name: '取り消す' }))
+    fireEvent.click(await screen.findByRole('button', { name: '取り消す' }))
     dialog = await screen.findByRole('dialog', { name: '回数券の使用を取り消しますか？' })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '取り消す' })) })
     expect(within(dialog).getByRole('alert').textContent).toContain('購入時の元の枚数を超えるため')
@@ -543,7 +543,7 @@ describe('店舗用iPadの回数券利用画面', () => {
 
     // 3. idempotency_conflict
     mocks.useCustomerPass.mockRejectedValueOnce(new ApiError(409, 'conflict', 'idempotency_conflict'))
-    fireEvent.click(screen.getByRole('button', { name: '1回使う' }))
+    fireEvent.click(await screen.findByRole('button', { name: '1回使う' }))
     dialog = await screen.findByRole('dialog', { name: '回数券を 1 回使いますか？' })
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '1回使う' })) })
     expect(within(dialog).getByRole('alert').textContent).toContain('同じ操作番号が別の操作で使われているため')

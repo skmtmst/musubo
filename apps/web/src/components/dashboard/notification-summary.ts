@@ -54,8 +54,8 @@ export function dashboardNotificationDestination(
 ): string {
   // 接続の異常の知らせ。運用状態は運営が代理で入っている時だけ開く。店の人はお知らせ一覧へ（下の既定）。
   if (item.eventType.startsWith('account_health_') && opsStatusVisible()) return OPS_STATUS_PATH
-  // 二者承認の通知は配信の詳細へ（承認・差し戻しをその場でできる）。
-  if (item.eventType.startsWith('broadcast.approval')) {
+  // 承認・条件不備の知らせは、対象の配信を開いて直せるよう詳細へ。
+  if (item.eventType.startsWith('broadcast.approval') || item.eventType === 'broadcast.condition_missing') {
     const broadcastId = item.metadata && typeof item.metadata.broadcastId === 'string'
       ? item.metadata.broadcastId
       : null

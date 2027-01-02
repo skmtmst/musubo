@@ -61,6 +61,7 @@ export const SCHEDULED_JOB_CODES = Object.freeze({
   'scheduled exports': 'scheduled_exports',
   'google sheets sync': 'google_sheets_sync',
   'visit stamps': 'visit_stamps',
+  'musubo contracts': 'musubo_contracts',
   'restaurant followup jobs': 'restaurant_followup_jobs',
   'account health': 'account_health',
   'broadcast insights': 'broadcast_insights',

@@ -30,6 +30,8 @@ import { expandVariables } from './message-interpolation.js';
 import { resolveMetadata } from './step-metadata.js';
 import { messageToLogPayload } from './message-log-payload.js';
 import { decorateForFriendPush } from './auto-track.js';
+import { friendSharedLinkResolver } from './shared-link-values.js';
+import { notifyTapExtrasSkipped } from '../features/scenarios/scenario-tap-extras/index.js';
 import { resolveSendInterpolationExtra } from './interpolation-context.js';
 import {
   evaluateAudienceCondition,
@@ -444,18 +446,20 @@ export async function pushImmediateFirstStep(
       question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
       { kind: 'first_step', id: firstStep.id },
     );
+    const deliveredAt = new Date();
     const expanded = question ? '' : expandVariables(
       resolved.messageContent,
       friendWithMeta,
       ctx.workerUrl,
       resolved.messageType,
-      extra,
+      { ...extra, deliveredAt },
     );
     // cron と同じ文面加工を使う。所属未保存の LIFF/OAuth でも別の同意画面へ送らないよう、リンクは友だちの所属または解決済みチャネルを使う。live の通 ID が消えていれば版所有の通 ID へ戻す。
     const liveStepId = (await scenarioStepExists(db, firstStep.live_step_id ?? null))
       ? firstStep.live_step_id!
       : null;
     let messages: Message[];
+    let extrasSkipped = false;
     if (question) {
       messages = buildQuestionMessages(
         {
@@ -476,9 +480,10 @@ export async function pushImmediateFirstStep(
         resolved.messageType,
         expanded,
         ctx.workerUrl,
-        { lineAccountId: friend.line_account_id ?? ctxAccount?.id ?? null, friendId, sourceContent: resolved.messageContent },
+        { lineAccountId: friend.line_account_id ?? ctxAccount?.id ?? null, friendId, sourceContent: resolved.messageContent, resolveShared: friendSharedLinkResolver(extra, deliveredAt) },
       );
       messages = [buildMessage(decorated.messageType, decorated.content)];
+      extrasSkipped = decorated.extrasSkipped === true;
     }
 
     if (question && JSON.stringify(messages).includes('\"tapExtras\"')) {
@@ -579,6 +584,7 @@ export async function pushImmediateFirstStep(
 
     await settleAfterSend();
     settleAfterSend = null;
+    if (extrasSkipped) await notifyTapExtrasSkipped(db, { scenarioId, versionStepId: firstStep.id, stepNumber: source.steps.findIndex(step => step.id === firstStep.id) + 1, lineAccountId: scenarioRow.line_account_id ?? friend.line_account_id ?? null });
     return true;
   } catch (err) {
     logger.error("immediate_first_step.push_first_step_failed");

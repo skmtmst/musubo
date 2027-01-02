@@ -177,11 +177,13 @@ it('未選択の複数店舗で選んだ店を表示店舗にすると、知ら�
   await waitFor(() => expect(net.tasks).toHaveBeenCalledWith('a', 'second'))
 })
 
-it('閲覧のみでは表示店舗を切り替える操作を出さない', async () => {
+it('閲覧のみでは表示店舗を切り替えるボタンを押せない形で残し、押しても切り替えない', async () => {
   net.role = 'viewer'
   render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  expect(screen.queryByRole('button', { name: 'この店舗を表示店舗にする' })).toBeNull()
+  const button = screen.getByRole('button', { name: 'この店舗を表示店舗にする' }) as HTMLButtonElement
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
+  fireEvent.click(button)
   expect(net.select).not.toHaveBeenCalled()
 })
 

@@ -30,17 +30,16 @@ export async function trackedLinkFriendMatches(db: D1Database, friendId: string,
   return scoped?.id === friendId;
 }
 
-/** URLを持つ人に限る期限付き資格。リンク・友だち・店のどれも差し替えられない。 */
+/** URLを持つ人に限る期限付き資格。リンク・友だち・店のどれも差し替えられない。送り直しでは最初に送ろうとした時刻を渡すと同じ資格になるが、期限の内に送るのは呼ぶ側が守る。 */
 export async function issueTrackedLinkIdentity(db: D1Database, link: TrackedLink, friendId: string,
-  maxAgeSeconds = MAX_AGE_SECONDS): Promise<string | null> {
+  maxAgeSeconds = MAX_AGE_SECONDS, issuedAt = new Date()): Promise<string | null> {
   const accountId = await resolveTrackedLinkAccountId(db, link);
   if (accountId === undefined || !link.is_active || !await trackedLinkFriendMatches(db, friendId, accountId)) return null;
   const account = await trackedLinkSigningAccount(db, accountId);
   if (!account?.channel_secret || !account.is_active || account.archived_at
     || !await isLineAccountTenantActive(db, account.id)) return null;
-  const now = Math.floor(Date.now() / 1000);
-  const value = JSON.stringify({ link: link.id, friend: friendId, account: accountId,
-    iat: now, exp: now + Math.min(Math.max(maxAgeSeconds, 1), MAX_AGE_SECONDS) });
+  const issued = Math.floor(issuedAt.getTime() / 1000), expires = issued + Math.min(Math.max(maxAgeSeconds, 1), MAX_AGE_SECONDS);
+  const value = JSON.stringify({ link: link.id, friend: friendId, account: accountId, iat: issued, exp: expires });
   const payload = btoa(value).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
   return `${payload}.${await navigationProof(account.channel_secret, PURPOSE, payload)}`;
 }

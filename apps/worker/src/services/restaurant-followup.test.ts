@@ -60,6 +60,21 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   expect((t.raw.prepare('SELECT steps_snapshot FROM scenario_versions WHERE id=?').get(first) as {steps_snapshot:string}).steps_snapshot).toBe(snapshot);
   await activate();expect((t.raw.prepare('SELECT approved_version_id id FROM rt_store_followup_templates').get() as {id:string}).id).not.toBe(first);
  });
+ it('全員同じ値のボタンは追加処理を付けて計測し、予約ごとの値のボタンは正しい行き先で届けて1回だけ知らせる',async()=>{
+  const step='restaurant-followup:s:reservation_created',tapExtras={tagIds:[],scoreChange:5};
+  const bubbles=[{id:'carousel',type:'carousel',content:{columnsJson:JSON.stringify([{text:'ご案内',actions:[
+   {type:'uri',label:'店の案内',uri:'https://example.test/shop?s={{account.name}}',tapExtras},{type:'uri',label:'予約',uri:'https://example.test/r?n={{var.guest_count}}',tapExtras}]}])}}];
+  t.raw.prepare('UPDATE scenario_steps SET message_bubbles_json=? WHERE id=?').run(JSON.stringify(bubbles),step);
+  await activate();
+  for(const id of ['r1','r2']){await scheduleRestaurantFollowup(t.db,reservation(id));expect(await processScenarioSourceJobs(env,sender)).toBe(1);}
+  for(const call of sender.mock.calls as unknown[][]){
+   const messages=call[2] as any[],actions=messages[0].template.columns[0].actions;
+   expect(actions[0].uri).toMatch(/^https:\/\/worker\.invalid\/t\//);expect(actions[1].uri).toBe('https://example.test/r?n=2');
+   expect(JSON.stringify(messages)).not.toContain('tapExtras');
+  }
+  expect(t.raw.prepare('SELECT COUNT(*) n FROM tracked_links').get()).toEqual({n:1});
+  expect(t.raw.prepare("SELECT COUNT(*) n FROM notifications WHERE event_type='scenario.tap_extras_skipped'").get()).toEqual({n:1});
+ });
  it('既存の本体は停止のまま再接続しても二重作成しない',()=>{
   expect(t.raw.prepare('SELECT sending_status,approved_version_id FROM rt_store_followup_templates').get()).toEqual({sending_status:'stopped',approved_version_id:null});
   t.raw.exec("UPDATE rt_stores SET line_account_id='a' WHERE id='s'");
@@ -136,6 +151,17 @@ describe('飲食3・承認した共通版と予約ごとの送り方',()=>{
   const counts=await Promise.all([processScenarioSourceJobs(env,sender),processScenarioSourceJobs(env,sender)]);
   expect(counts.reduce((a,b)=>a+b,0)).toBe(2);expect(sender).toHaveBeenCalledTimes(2);
   expect(await processScenarioSourceJobs(env,sender)).toBe(0);
+ });
+ it('計測リンクの入った案内をやり直しても、同じ鍵には同じ中身を渡す',async()=>{
+  const step='restaurant-followup:s:reservation_created';
+  t.raw.prepare('UPDATE scenario_steps SET message_bubbles_json=? WHERE id=?').run(JSON.stringify([{id:'text',type:'text',content:{text:'店の案内 https://example.test/shop'}}]),step);
+  await activate();await scheduleRestaurantFollowup(t.db,reservation());
+  sender.mockRejectedValueOnce(new Error('429'));
+  expect(await processScenarioSourceJobs(env,sender)).toBe(0);
+  vi.setSystemTime(Date.now()+6*60000);
+  expect(await processScenarioSourceJobs(env,sender)).toBe(1);
+  const [first,second]=(sender.mock.calls as unknown[][]).map(call=>({key:(call[1] as {idempotency_key:string}).idempotency_key,messages:call[2] as any[]}));
+  expect(first.messages[0].text).toMatch(/\/t\/\S+identity=/);expect(second).toEqual(first);
  });
  it('失敗後は同じretry keyでやり直し、成功後は再送しない',async()=>{
   await activate();await scheduleRestaurantFollowup(t.db,reservation());

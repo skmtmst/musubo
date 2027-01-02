@@ -7,6 +7,7 @@ import AccountRequiredState from './account-required-state'
 import Button from './button'
 import ListState from './list-state'
 import Notice from './notice'
+import PagePending from '@/components/templates/page-pending'
 import { useAccount } from '@/contexts/account-context'
 import { useAccountStyle } from '@/hooks/use-account-style'
 import { ApiError } from '@/lib/api'
@@ -163,18 +164,18 @@ export default function StyleGate({ children, route: given }: { children: ReactN
   const past = usePastRestaurantStore(!storeDevice && route?.pastRestaurantReadable && style !== null && !allowed ? accountId : null, style)
 
   if (!route) return <>{children}</>
-  if (!selectedAccountId) return loading ? <ListState kind="loading" /> : <AccountRequiredState hasAccounts={accounts.length > 0} />
+  if (!selectedAccountId) return loading ? <PagePending stage="style" /> : <AccountRequiredState hasAccounts={accounts.length > 0} />
   if (storeDevice) {
     if (route.styles.includes('restaurant')) return <>{children}</>
     return <StyleUnavailableScreen route={route} current="restaurant" />
   }
-  if (profile.status === 'idle' || profile.status === 'loading') return <ListState kind="loading" />
+  if (profile.status === 'idle' || profile.status === 'loading') return <PagePending stage="style" />
   if (profile.status === 'error' || profile.stale || style === null) {
     return <ListState kind="error" title="使い方のスタイルを確認できませんでした" onRetry={profile.reload} />
   }
   if (allowed) return <>{children}</>
   if (route.pastRestaurantReadable) {
-    if (past.status === 'loading' || past.status === 'idle') return <ListState kind="loading" />
+    if (past.status === 'loading' || past.status === 'idle') return <PagePending stage="style" />
     if (past.status === 'error') return <ListState kind="error" title="飲食店だったころの予約があるか確認できませんでした" onRetry={past.retry} />
     if (past.has) {
       return (
@@ -197,7 +198,7 @@ export default function StyleGate({ children, route: given }: { children: ReactN
 /** 全店の一覧（`/restaurant-test/dashboard?view=stores`）。選んでいる店のスタイルではなく、全アカウントを見られる人か（統括と同じ条件）で決める。 */
 export function AllStoresGate({ children }: { children: ReactNode }) {
   const { identity, failed, retry } = useStaffIdentityLoad()
-  if (!identity) return failed ? <ListState kind="error" title="あなたの権限を確認できませんでした" onRetry={retry} /> : <ListState kind="loading" />
+  if (!identity) return failed ? <ListState kind="error" title="あなたの権限を確認できませんでした" onRetry={retry} /> : <PagePending stage="style" />
   if (identity.accountScope === 'all') return <>{children}</>
   return (
     <section className="rounded-card border border-hairline bg-canvas p-6 shadow-card-surface" data-all-stores-unavailable="">

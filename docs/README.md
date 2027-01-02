@@ -8,6 +8,10 @@
 - [予約枠・メニュー管理・回数券の画面の並びの修正履歴](release-log/unreleased/758-kenta-screen-tidy-0138.md)
 - [飲食店のオートメーション・はじめにやること・分析の見え方の修正履歴](release-log/unreleased/758-kenta-stg-findings7-0128.md)
 - [検証環境で見つかった画面の不具合の修正履歴](release-log/unreleased/758-kenta-stg-findings3-0124.md)
+- [ページを移る時の一瞬の別画面の修正履歴](release-log/unreleased/0000-kenta-page-flash-0142.md)
+- [共通情報を作る画面の見本の修正履歴](release-log/unreleased/0000-kenta-common-preview-0141.md)
+- [一斉配信のリンクの差し込みの修正履歴](release-log/unreleased/0000-kenta-broadcast-link-vars-0144.md)
+- [シナリオなどの送信のリンクの修正履歴](release-log/unreleased/0000-kenta-tap-extras-other-sends-0145.md)
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
 - [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
 - [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
@@ -2585,6 +2589,7 @@
 - [画面の小さな残りの修正履歴](release-log/unreleased/749-kenta-small-0111.md) — 反映履歴、確認 2027-01-01。
 - [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
 - [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
+- [ショッピングのお支払い・郵便番号の反映履歴](release-log/unreleased/757-claude-shopping-checkout.md) — 反映履歴、確認 2027-01-02。
 - [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。
 - [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/758-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
 - [LINE来店フォローのカードの追加履歴](release-log/unreleased/758-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
@@ -2598,6 +2603,7 @@
 - [保存前に離れる確認の統一履歴](release-log/unreleased/758-kenta-leave-dialog-0119.md) — 反映履歴、確認 2027-01-01。
 - [友だち追加時の画面を友だち追加URLにまとめた変更履歴](release-log/unreleased/758-kenta-entry-merge-0119.md) — 反映履歴、確認 2027-01-01。
 - [友だち追加URLの最初のメッセージの保存と送信の修正履歴](release-log/unreleased/758-kenta-entry-first-message-0119.md) — 反映履歴、確認 2027-01-01。
+- [飲食店のダッシュボードの「今日気をつけること」と前回の数字の修正履歴](release-log/unreleased/0000-kenta-dashboard-care-0126.md) — 反映履歴、確認 2027-01-01。
 
 - [シナリオの送信後の動作と選択肢の修正履歴](release-log/unreleased/758-kenta-scenario-after-actions-0122.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つけた予約・住所・機能設定の修正履歴](release-log/unreleased/758-kenta-stg-findings4-0125.md) — 反映履歴、確認 2027-01-01。

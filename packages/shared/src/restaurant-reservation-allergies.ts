@@ -285,7 +285,7 @@ const untrackedClear = (saved: Record<string, unknown>): boolean => !!saved.orig
 
 /**
  * 予約の食事情報の出どころ。お店が後から変えた時だけ、お客さまの答えとお店の変更を分ける。
- * 足しただけなら足した品目を「お店で足した」、答えを外した・置き換えた時は今の内容を「お店で直した」で出す。
+ * お客さまが答えた品目が全部残っていれば増えた品目だけを、それ以外は今の内容全体を、お店の分として出す。
  */
 function reservationAllergySources(
   current: { state: 'unset' | 'none' | 'present'; values: string[] },

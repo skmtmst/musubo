@@ -16,7 +16,7 @@ const paths = process.env.ROUTE_PENDING_PATHS?.split(',')
 const handoverPath = '/accounts/new/handover'
 const handoverAccountId = 'visual-qa-account-new'
 // 移すだけの入口は、着いた先の道を名指しする（id 無しの古い編集の入口は一覧へ移る）。
-const destinations = { '/inflow-links/edit': '/inflow-links' }
+const destinations = { '/inflow-links/edit': '/inflow-links', '/friend-add-settings': '/inflow-links/common' }
 const recipes = Object.entries(ROUTE_PENDING_LAYOUTS)
   .filter(([path]) => path !== '/booking/staff/shifts' && (!paths || paths.includes(path)))
   .map(([path, value]) => ({ path: path === handoverPath ? `${path}?accountId=${handoverAccountId}` : path, ...value, ...(destinations[path] ? { destination: destinations[path] } : {}) }))

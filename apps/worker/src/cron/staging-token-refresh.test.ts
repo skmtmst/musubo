@@ -158,6 +158,22 @@ describe('staging LINE token renewal', () => {
     expect(recovery).toHaveBeenCalledOnce();
   });
 
+  it('検証の5分tickは契約を作ってから金額を合わせ、決済の鍵が無い・外への送信を止めた・別の環境では動かさない', async () => {
+    const contracts = await import('../services/musubo-core-subscription.js');
+    const prices = await import('../services/musubo-recurring-prices.js');
+    vi.spyOn(tokenRefresh, 'refreshLineAccessTokens').mockResolvedValue(undefined as never);
+    const calls: string[] = [];
+    vi.spyOn(contracts, 'sweepMusuboContracts').mockImplementation(async () => { calls.push('contracts'); return { attempted: 1, failed: 1 }; });
+    vi.spyOn(prices, 'sweepMusuboRecurringPrices').mockImplementation(async () => { calls.push('prices'); return { attempted: 1, failed: 1 }; });
+    const env = { ...staging, DB: {} as D1Database, STRIPE_SECRET_KEY: 'sk_test_fixture' };
+    await expect(tick(STAGING_LINE_TOKEN_REFRESH_CRON, env)).resolves.toBeUndefined();
+    expect(calls).toEqual(['contracts', 'prices']);
+    for (const patch of [{ STRIPE_SECRET_KEY: undefined }, { STRIPE_SECRET_KEY: 'sk_live_fixture' }, { STAGING_QA_OUTBOUND_DISABLED: 'true' }, { D1_DATABASE_ID: 'incorrect-db' }, { DEPLOY_ENV: 'production' }]) {
+      await tick(STAGING_LINE_TOKEN_REFRESH_CRON, { ...env, ...patch });
+    }
+    expect(calls).toHaveLength(2);
+  });
+
   it('does not overwrite credentials changed while LINE is issuing a token', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(`INSERT INTO line_accounts (id, name, channel_id, channel_secret, channel_access_token)

@@ -1,3 +1,5 @@
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
+import { sharedLinkResolver } from '../services/shared-link-values.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { testFriendsOffDuty, testRecipientIds, testSelfFriend } from '../services/operator-friend.js';
@@ -369,15 +371,8 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
       error: messageError instanceof Error ? messageError.message : '配信内容を読み取れません',
     }, 400, ["messageContent"]);
   }
-  parts = await autoTrackMessageParts(
-    c.env.DB,
-    parts,
-    c.env.WORKER_URL,
-    accountId,
-    broadcast.track_links !== 0,
-    broadcast.id,
-  );
-
+  const extrasProblem = tapExtrasProblem(parts, broadcast.track_links !== 0);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   const liffId = (account as unknown as { liff_id?: string | null }).liff_id ?? null;
   /*
    * 差し込みの値は、本番の配信と同じものを使う。
@@ -401,6 +396,16 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   }
   // 配信日の起点は「いま」。テスト送信は今すぐ届くので、今日の日付でよい。
   const testSendAt = new Date();
+  const sharedContext = { accountName: account.name, liffId, vars: commonVars, deliveredAt: testSendAt };
+  parts = await autoTrackMessageParts(
+    c.env.DB,
+    parts,
+    c.env.WORKER_URL,
+    accountId,
+    broadcast.track_links !== 0,
+    broadcast.id,
+    sharedLinkResolver(sharedContext),
+  );
 
   let sent = 0;
   let failed = 0;
@@ -410,7 +415,7 @@ export const post__api_broadcasts_id_test_send_3 = async (c: Context<Env, "/api/
   for (const friend of friends.results) {
     try {
       const context=await recipientBroadcastContext(c.env.DB,{friendId:friend.id,accountId,displayName:friend.display_name},allContent,
-        {accountName:account.name,liffId,vars:commonVars,deliveredAt:testSendAt});
+        sharedContext);
       const rendered = renderMessageParts(parts, context);
       assertMessagePartsResolved(rendered);
       const sender=await effectiveBroadcastSender(c.env.DB,broadcast);

@@ -9,6 +9,7 @@ import type {
   RichMenuObject,
   UserProfile,
 } from './types.js';
+import { stripTapExtras } from '@line-crm/shared';
 import { logger, traceRequestInit, tracedFetch } from '@line-crm/shared/server';
 
 const LINE_API_BASE = 'https://api.line.me';
@@ -102,11 +103,13 @@ export class LineClient {
       },
     };
 
-    const guard = messageGuard.getStore();
-    if (guard && method.toUpperCase() === 'POST'
+    if (method.toUpperCase() === 'POST'
       && /^\/v2\/bot\/message\/(push|reply|multicast|broadcast|narrowcast)$/.test(path)
       && body && typeof body === 'object' && 'messages' in body && Array.isArray(body.messages)) {
-      body = { ...body, messages: await guard({ channelAccessToken: this.channelAccessToken, path, messages: body.messages, retryKey: new Headers(requestHeaders).get('X-Line-Retry-Key') }) };
+      const guard = messageGuard.getStore();
+      const messages = guard ? await guard({ channelAccessToken: this.channelAccessToken, path, messages: body.messages, retryKey: new Headers(requestHeaders).get('X-Line-Retry-Key') }) : body.messages;
+      // 送信の控えと照合は元の中身で行うので、画面の設定のためだけの項目はLINEへ出す所で除く。
+      body = { ...body, messages: stripTapExtras(messages) };
     }
 
     if (method !== 'GET' && method !== 'DELETE' && body !== undefined) {

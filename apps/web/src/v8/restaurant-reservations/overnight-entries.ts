@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { seatBoardEntry, type ReservationBoardEntry, type RestaurantOpeningHours } from '@line-crm/shared'
+import { isViewDenied } from '@/lib/previous-view-denied'
 import { restaurantTestApi, type RestaurantReservation } from '@/lib/restaurant-test-api'
 import { INACTIVE_STATUSES, toYmd } from '@/v8/restaurant/reservations/public/format/index'
 
@@ -31,7 +32,7 @@ export function overnightEntries(rows: readonly RestaurantReservation[], date: s
 
 const NONE: RestaurantReservation[] = []
 
-/** 翌日の予約、取得できた営業時間、最後の読み込みに失敗したか。失敗した時も、先に読めた分は残す。 */
+/** 翌日の予約、取得できた営業時間、最後の読み込みに失敗したか。通信に失敗した時は先に読めた分を残し、見る権限が無くなった時は消す。 */
 export type OvernightRows = { rows: RestaurantReservation[]; openingHours: RestaurantOpeningHours | null; failed: boolean; retry: () => void }
 
 /**
@@ -66,7 +67,11 @@ export function useOvernightRows({ accountId, storeId, date, rows, refreshKey }:
         if (!Array.isArray(res?.data?.reservations)) throw new Error('読み込めませんでした')
         if (current) { setNext({ scope, rows: res.data.reservations }); setFailure('') }
       })
-      .catch(() => { if (current) setFailure(scope) /* 当日の盤は出したまま、呼び出し側が知らせる */ })
+      .catch((error: unknown) => {
+        if (!current) return
+        if (isViewDenied(error)) setNext(null)
+        setFailure(scope) /* 当日の盤は出したまま、呼び出し側が知らせる */
+      })
     return () => { current = false }
   }, [past, accountId, storeId, date, scope, refreshKey, attempt])
   return {

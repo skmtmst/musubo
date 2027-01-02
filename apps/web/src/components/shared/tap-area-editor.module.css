@@ -14,7 +14,9 @@
 .body { --tap-area-row-h: 38px; --tap-area-list-h: calc(var(--tap-area-row-h) * 6); display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
 .canvas { flex: none; width: 338px; max-width: 100%; min-width: 0; }
 .canvas[data-tap-area-canvas='image'] { width: auto; }
-.canvas[data-tap-area-canvas='media'] { width: 264px; }
+/* 画像を入れる欄も、面の一覧6行の高さと同じ正方形にする。 */
+.body:has(> .canvas[data-tap-area-canvas='media']) { --tap-area-row-h: 44px; }
+.canvas[data-tap-area-canvas='media'] { width: var(--tap-area-list-h); }
 .side { flex: 1 1 0; display: flex; flex-direction: column; gap: var(--space-16); min-width: 0; }
 .list { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .empty { min-width: 0; }
@@ -70,6 +72,6 @@
   .canvas[data-tap-area-canvas='image'] { width: min(var(--tap-area-list-h), 100%); }
   .image { width: 100%; height: auto; }
   .side { flex: none; width: 100%; }
-  .canvas[data-tap-area-canvas='media'] { width: min(264px, 100%); }
+  .canvas[data-tap-area-canvas='media'] { width: min(var(--tap-area-list-h), 100%); }
 }
 }

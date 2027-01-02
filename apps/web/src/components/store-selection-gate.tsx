@@ -23,7 +23,7 @@ export default function StoreSelectionGate({ children }: { children: React.React
 
   if (decision === 'show') {
     if (!selectedAccountId || isAccountIndependentRoute(pathname)) return <>{children}</>
-    return <LineAccountEntryGate key={selectedAccountId} accountId={selectedAccountId}>{children}</LineAccountEntryGate>
+    return <LineAccountEntryGate key={selectedAccountId} accountId={selectedAccountId} previousHome={pathname === '/'}>{children}</LineAccountEntryGate>
   }
 
   if (decision === 'wait') {

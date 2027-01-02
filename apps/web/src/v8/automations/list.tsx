@@ -679,7 +679,8 @@ export default function AutomationListV8() {
           placeholder="例： 予約・購入"
         />
       </>}
-      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>{createButton(false)}{folderSelect}</>}
+      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:folderSelect}
+      collapsedCreate={foldersError?undefined:createButton(false)}
       toolbar={wideToolbar}
       pagination={pager}
       overlays={<>

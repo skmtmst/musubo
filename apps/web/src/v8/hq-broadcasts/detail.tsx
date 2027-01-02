@@ -26,6 +26,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import TargetMissing from '@/components/shared/target-missing'
+import ReasonList from '@/components/shared/reason-list'
 import StatusBadge from '@/components/shared/status-badge'
 import RowMenu from './row-menu'
 import { DataTable, TableHeadRow, Td, Th, Tr } from '@/components/shared/table'
@@ -33,7 +34,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { hqBroadcastsApi } from '@/lib/hq-broadcasts-api'
 import { chatSafetyApi } from '@/lib/api/helpers/gap1'
-import { type ResultTarget, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightStatusView, previewText, resultStatusView, runStatusView, sendTotals, unknownCount } from './model'
+import { type ResultTarget, blockedReasonLines, canRetry, failedCount, failureLines, fromApiContent, jpDateTime, preflightStatusView, previewText, resultStatusView, runStatusView, sendTotals, unknownCount } from './model'
 import styles from './detail.module.css'
 import detailStyles from '../broadcast-detail/detail.module.css'
 import MessagePhonePreview from '@/components/shared/message-phone-preview'
@@ -180,6 +181,7 @@ export function ResultCard({ run, canManage, lockedReason, onRetry, onRetryAll }
         </tbody>
       </DataTable>
       <FailureReasons run={run} />
+      <ReasonList title="外した理由" items={blockedReasonLines(run.targets.filter((t) => t.excluded || t.status === 'excluded'), '店')} />
     </section>
   )
 }
@@ -191,19 +193,11 @@ function FailureReasons({ run }: { run: HqBroadcastRun }) {
   const hasUnknown = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code === 'delivery_unknown'))
   const hasOther = run.targets.some((t) => !t.excluded && (t.failureReasons ?? []).some((f) => f.code !== 'delivery_unknown'))
   return (
-    <div className={styles.reasons} data-failure-reasons="">
-      <p className={styles.reasonsTitle}>
-        {hasUnknown && !hasOther ? '確認が必要な理由' : hasUnknown ? '確認が必要・送れなかった理由' : '失敗・送れなかった理由'}
-      </p>
-      <ul className={styles.reasonList}>
-        {lines.map((line, i) => (
-          <li key={`${line.accountId}-${i}`} className={styles.reason}>
-            <span className={styles.reasonStore} title={line.store}>{line.store}</span>
-            <span className={styles.reasonText}>{line.text}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <ReasonList
+      data-failure-reasons=""
+      title={hasUnknown && !hasOther ? '確認が必要な理由' : hasUnknown ? '確認が必要・送れなかった理由' : '失敗・送れなかった理由'}
+      items={lines.map((line, i) => ({ id: `${line.accountId}-${i}`, subject: line.store, text: line.text }))}
+    />
   )
 }
 
@@ -225,7 +219,7 @@ function PreparedCard({ run }: { run: HqBroadcastRun }) {
             <Th align="right" className={styles.colNum}>送る人数</Th>
             <Th align="right" className={styles.colNum}>送信枠の残り</Th>
             <Th className={styles.colState}>確かめ</Th>
-            <Th className={styles.colFail}>送るか</Th>
+            <Th className={styles.colSend}>送るか</Th>
           </TableHeadRow>
         </thead>
         <tbody>
@@ -238,12 +232,13 @@ function PreparedCard({ run }: { run: HqBroadcastRun }) {
                 <Td align="right" className={styles.colNum}><span className={styles.num}>{t.audienceCount === null ? emptyValue('unknown') : `${n(t.audienceCount)}人`}</span></Td>
                 <Td align="right" className={styles.colNum}><span className={styles.faint}>{t.remaining === null ? emptyValue('unknown') : `${n(t.remaining)}通`}</span></Td>
                 <Td className={styles.colState}><StatusBadge tone={badge.tone} title={t.blockedReasons.join('・') || undefined}>{badge.label}</StatusBadge></Td>
-                <Td className={styles.colFail}><StatusBadge tone={go ? 'success' : 'neutral'}>{go ? '送る' : '外す'}</StatusBadge></Td>
+                <Td className={styles.colSend}><StatusBadge tone={go ? 'success' : 'neutral'}>{go ? '送る' : '外す'}</StatusBadge></Td>
               </Tr>
             )
           })}
         </tbody>
       </DataTable>
+      <ReasonList title="外す理由" items={blockedReasonLines(run.targets, '店')} />
     </section>
   )
 }

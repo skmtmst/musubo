@@ -44,6 +44,7 @@ import { requirePlatformAdmin, requirePlatformAdminWrite } from '../middleware/p
 import { clientIp } from '../services/admin-session.js';
 import { dbFor } from '../services/db-router.js';
 import { supportReplyMailHtml } from '../services/musubo-notice-mails.js';
+import { signatureName } from '../services/musubo-inquiry-mail.js';
 import { sendPlainMail } from '../services/plain-mail.js';
 import { HQ_SUPPORT_KIND_LABELS } from './hq-support.js';
 
@@ -148,7 +149,7 @@ opsSupport.get('/api/ops/support/templates', async (c) => {
 });
 
 opsSupport.get('/api/ops/support/signature', async (c) => {
-  return c.json({ success: true, data: { ...await getReplySignature(dbFor(c.env)), senderName: c.get('staff').name } });
+  return c.json({ success: true, data: { ...await getReplySignature(dbFor(c.env)), senderName: signatureName(c.get('staff').name) } });
 });
 
 opsSupport.put('/api/ops/support/signature', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {
@@ -157,7 +158,7 @@ opsSupport.put('/api/ops/support/signature', requirePlatformAdminWrite(), inputJ
   const expected = typeof body.expectedUpdatedAt === 'string' ? body.expectedUpdatedAt : null;
   const saved = await saveReplySignature(dbFor(c.env), { text: body.text.trim(), expectedUpdatedAt: expected }, c.get('staff').id);
   if (!saved) return c.json({ success: false, error: 'ほかの担当者が先に署名を変えました。画面を読み直してください' }, 409);
-  return c.json({ success: true, data: { ...saved, senderName: c.get('staff').name } });
+  return c.json({ success: true, data: { ...saved, senderName: signatureName(c.get('staff').name) } });
 });
 
 opsSupport.post('/api/ops/support/template-folders', requirePlatformAdminWrite(), inputJsonBoundary(), async (c) => {

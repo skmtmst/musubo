@@ -21,6 +21,7 @@ import { buildWarnings, hasRecentSimilarBroadcast, previewAudience } from '../fe
 import { canAccessAllLineAccounts } from '../services/account-access.js';
 import { fetchQuotaDetails } from '../features/broadcasts/broadcast-quota-guard/index.js';
 import { canAccessBroadcast, ACCOUNT_ACCESS_ERROR, STANDARD_CONDITION_AXES, BROADCAST_ONLY_CONDITION_AXES, CreateBroadcastBody, UUID_PATTERN, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, sameCreateRequest, serializeBroadcast, recordLifecycle } from './broadcasts-definition.js';
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 import type { Context } from 'hono';
 
 export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/broadcasts/preflight">) => {
@@ -264,6 +265,9 @@ export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">)
       error: `Unsupported broadcast variables: ${unsupported.map((v) => `{{${v}}}`).join(', ')}`,
     }, 400, ["messageContent"]);
   }
+
+  const extrasProblem = saveAsDraft ? null : tapExtrasProblem(messageParts, body.trackLinks !== false);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
 
   if (targetType === 'tag' && !body.targetTagId && !saveAsDraft) {
     return inputError(c, { success: false, error: 'targetTagId is required when targetType is "tag"' }, 400, ["targetType","saveAsDraft","targetTagId"]);

@@ -52,6 +52,29 @@ function referenceSchemaDump(): string {
 }
 
 describe('createTestD1 の出来上がり', () => {
+  test('控えからの復元は独立し、外部キーと試験時計を引き継げる', async () => {
+    const seed = createTestD1({ foreignKeys: true })
+    seed.raw.prepare("INSERT INTO tags(id,name) VALUES('seed','控え')").run()
+    const snapshot = seed.raw.serialize()
+    const bytes = Buffer.from(snapshot)
+    const now = () => new Date('2027-01-01T00:00:00Z')
+    const first = createTestD1({ snapshot, foreignKeys: true, now })
+    const second = createTestD1({ snapshot, foreignKeys: true, now })
+    try {
+      expect(schemaDump(first.raw)).toBe(schemaDump(seed.raw))
+      first.raw.prepare("UPDATE tags SET name='変更' WHERE id='seed'").run()
+      expect(second.raw.prepare("SELECT name FROM tags WHERE id='seed'").get()).toEqual({ name: '控え' })
+      expect(seed.raw.prepare("SELECT name FROM tags WHERE id='seed'").get()).toEqual({ name: '控え' })
+      expect(snapshot.equals(bytes)).toBe(true)
+      expect(first.raw.pragma('foreign_keys', { simple: true })).toBe(1)
+      expect(await second.db.prepare("SELECT datetime('now', '+9 hours') AS clock").first()).toEqual({ clock: '2027-01-01 09:00:00' })
+    } finally {
+      first.raw.close()
+      second.raw.close()
+      seed.raw.close()
+    }
+  })
+
   test('bootstrap.sql をそのまま流したものと、sqlite_master が一致する(:memory:)', () => {
     const { raw } = createTestD1()
     try {

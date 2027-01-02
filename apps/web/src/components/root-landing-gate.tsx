@@ -7,6 +7,7 @@ import PagePending from '@/components/templates/page-pending'
 import { api } from '@/lib/api'
 import { savedLineRegistrationAccount } from '@/lib/line-account-entry'
 import { decideRootLanding, musuboOnboardingResumePath } from '@/lib/hq-navigation'
+import { routePendingForPath } from '@/lib/route-pending'
 import { useIsStoreDevice } from '@/lib/store-device-identity'
 
 export default function RootLandingGate({ children }: { children: React.ReactNode }) {
@@ -59,7 +60,9 @@ export default function RootLandingGate({ children }: { children: React.ReactNod
   }
 
   if (decision.action !== 'show-dashboard' || (storeDevice && pathname === '/')) {
-    return <PagePending stage="root" />
+    // 送り先が決まった後は、送り先の型で待つ。
+    const next = storeDevice && selectedAccountId ? '/restaurant-test/reservations' : decision.action === 'go-hq' && !needsOnboardingLookup ? '/hq' : null
+    return <PagePending stage="root" {...(next ? routePendingForPath(next) : {})} />
   }
 
   return <>{children}</>
