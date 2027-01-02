@@ -1,0 +1,7 @@
+@layer properties, theme, base, components, utilities;
+
+/* 見本のスマホと、その下の読み方の1文。 */
+@layer components {
+  .stack { display: flex; flex-direction: column; gap: var(--tpl-body-gap); min-width: 0; align-self: stretch; }
+  .note { margin: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); line-height: var(--tpl-body-lh); overflow-wrap: anywhere; }
+}

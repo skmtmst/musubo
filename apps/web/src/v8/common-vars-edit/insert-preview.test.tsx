@@ -29,7 +29,7 @@ import CommonVarInsertPreview from './insert-preview'
 const bubble = () => document.querySelector('[data-line-preview-part="message"] [class*="bubbleText"]')!
 const inserted = () => [...document.querySelectorAll('[data-line-preview-part="inserted"]')].map(node => node.textContent)
 const blanks = () => [...document.querySelectorAll('[data-line-preview-part="insert-blank"]')].map(node => node.textContent)
-const note = () => document.querySelector('[data-common-var-preview-note]')!.textContent
+const note = () => document.querySelector('[data-line-preview-note="reading"]')!.textContent
 const input = (id: string, value: string) => fireEvent.change(document.getElementById(id)!, { target: { value } })
 const pickType = (label: string) => fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${label}`) }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
@@ -116,5 +116,5 @@ it('空白だけの中身は、送る時と同じく空白のまま入ると伝�
 
 it('見本は入れた値の例で、実際に届く値とは違う場合があると伝える', () => {
   render(<NewCommonVar />)
-  expect(document.querySelector('[data-common-var-preview-scope]')!.textContent).toMatch(/Google.*使える期間.*予約済み/)
+  expect(document.querySelector('[data-line-preview-note="scope"]')!.textContent).toMatch(/Google.*使える期間.*予約済み/)
 })

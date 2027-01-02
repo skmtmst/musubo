@@ -3,9 +3,9 @@
 import { commonVarCustomerText } from '@line-crm/shared'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
 import { LinePreviewInsertBlank, LinePreviewInserted } from '@/components/shared/line-preview-inserted'
+import LinePreviewNotes from '@/components/shared/line-preview-notes'
 import MusuboMark from '@/components/shared/musubo-mark'
 import { COMMON_VAR_VALUE_REQUIRED } from '@/lib/common-vars'
-import styles from './insert-preview.module.css'
 
 /** 何を入れるとどう出るかの例。種別ごとに、その種別で保存できる形で書く。 */
 const EXAMPLES: Record<string, { name: string; value: string }> = {
@@ -22,6 +22,8 @@ const EXAMPLES: Record<string, { name: string; value: string }> = {
 const DELIVERED_AS: Record<string, string> = {
   image: '文章の中では、画像ではなく、URLの文字が届きます。',
 }
+/** 見本に入れていない物。実際に届く文と違うことがある。 */
+const SCOPE = '入れた中身を文章に入れた例です。Googleから取り込んだ営業時間、使える期間や代わりの値、下書き・停止中、予約済みの配信は反映していないので、実際に届く文と違うことがあります。'
 /** 長い文・URLは、文の途中に挟まず次の行に出す。 */
 const onOwnLine = (type: string, value: string) => ['long_text', 'url', 'image'].includes(type) || value.includes('\n')
 
@@ -37,7 +39,12 @@ export default function CommonVarInsertPreview({ accountName, caption, name, typ
   const exampleText = commonVarCustomerText(type, example.value)
   const title = shownName || <LinePreviewInsertBlank>共通情報名</LinePreviewInsertBlank>
   const body = filled ? <LinePreviewInserted>{shown}</LinePreviewInserted> : <LinePreviewInsertBlank>中身</LinePreviewInsertBlank>
-  return <div className={styles.preview}>
+  const reading = filled
+    ? `緑の所が、共通情報${shownName ? `「${shownName}」` : ''}（${typeLabel}）に置き換わった所です。ほかの文は例です。${blankOnly ? '中身が空白だけなので、文字は何も見えません。' : DELIVERED_AS[type] ?? ''}`
+    : shownName
+      ? `中身を入れると、点線の所に出ます（例：${exampleText}）。${COMMON_VAR_VALUE_REQUIRED.has(type) ? '' : '空のまま使うと、ここには何も出ません。'}`
+      : `例：共通情報名に「${example.name}」、中身に「${exampleText}」と入れると、点線の所がその文字に変わります。`
+  return <LinePreviewNotes notes={[{ id: 'reading', text: reading }, { id: 'scope', text: SCOPE }]}>
     <LinePreview caption={caption} accountName={accountName} note="差し込んだときの見え方です。名前と中身を入れると、ここが変わります。">
       <LinePreviewMessage accountName={accountName} avatar={<MusuboMark />} time="10:00">
         {onOwnLine(type, value)
@@ -45,15 +52,5 @@ export default function CommonVarInsertPreview({ accountName, caption, name, typ
           : <>{'いつもありがとうございます。\n'}{title}{'は '}{body}{' です。'}</>}
       </LinePreviewMessage>
     </LinePreview>
-    <p className={styles.note} data-common-var-preview-note>
-      {filled
-        ? `緑の所が、共通情報${shownName ? `「${shownName}」` : ''}（${typeLabel}）に置き換わった所です。ほかの文は例です。${blankOnly ? '中身が空白だけなので、文字は何も見えません。' : DELIVERED_AS[type] ?? ''}`
-        : shownName
-          ? `中身を入れると、点線の所に出ます（例：${exampleText}）。${COMMON_VAR_VALUE_REQUIRED.has(type) ? '' : '空のまま使うと、ここには何も出ません。'}`
-          : `例：共通情報名に「${example.name}」、中身に「${exampleText}」と入れると、点線の所がその文字に変わります。`}
-    </p>
-    <p className={styles.note} data-common-var-preview-scope>
-      入れた中身を文章に入れた例です。Googleから取り込んだ営業時間、使える期間や代わりの値、下書き・停止中、予約済みの配信は反映していないので、実際に届く文と違うことがあります。
-    </p>
-  </div>
+  </LinePreviewNotes>
 }
