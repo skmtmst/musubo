@@ -790,6 +790,11 @@
   .heading .actions { min-width: 0; max-width: 100%; }
   .heading [data-page-heading-actions] { flex-wrap: wrap; }
 }
+/* 1行に収める道具の一覧は、左の列を畳む狭い板だけ「作る」を題の右に出す。 */
+:global(:root) .narrowHeadingCreate { display: none; }
+@container v8-page (max-width: 1099px) {
+  :global(:root) .narrowHeadingCreate { display: inline-flex; align-items: center; order: 1; }
+}
 
 /* The create flow owns spacing between its notice, preview launcher and columns. */
 :global(:root) .createFlow {

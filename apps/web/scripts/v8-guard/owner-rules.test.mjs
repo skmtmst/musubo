@@ -464,6 +464,11 @@ test('主操作の置き場所と題の副操作は、壊すと落ち、戻す�
     assert.ok((await kinds()).includes('create-action-placement'))
     await page.locator('[data-template-region="toolbar"]').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
     assert.deepEqual(await kinds(), [])
+    // 1行に収める道具の一覧は、狭い板では題の右が正しく、道具の段は違反。
+    await page.locator('[data-template-region="toolbar"]').evaluate(el => el.insertAdjacentHTML('beforeend', '<div data-toolbar-single-row="true"></div>'))
+    assert.ok((await kinds()).includes('create-action-placement'))
+    await page.locator('[data-page-heading-actions]').evaluate(el => el.append(document.querySelector('[data-variant="primary"]')))
+    assert.deepEqual(await kinds(), [])
   } finally { await browser.close() }
 })
 
