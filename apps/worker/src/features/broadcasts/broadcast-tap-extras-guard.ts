@@ -1,5 +1,5 @@
 import { jstNow, type Broadcast } from '@line-crm/db';
-import { convertBroadcastAsset, hasTapExtras, isBroadcastAssetKind, isPerRecipientInterpolation, isRecipientReservationInterpolation, listInterpolations, type TapExtras } from '@line-crm/shared';
+import { convertBroadcastAsset, hasTapExtras, isBroadcastAssetKind, isPerRecipientInterpolation, isRecipientReservationInterpolation, listInterpolations, type AssetPayloadInput, type TapExtras } from '@line-crm/shared';
 import { RELEASE_RESERVATION_PIN_SQL } from '../../services/common-var-snapshot.js';
 import type { BroadcastMessagePart } from './broadcast-message-set.js';
 import { parseMessageTree } from '../../services/tap-extra-links.js';
@@ -53,7 +53,7 @@ export function tapExtrasPlaces(tree: unknown, isPersonal?: (name: string) => bo
 
 export function messageTree(part: Pick<BroadcastMessagePart, 'messageType' | 'messageContent'>): unknown {
   try {
-    const tree = parseMessageTree(part.messageContent) as { assetName?: string };
+    const tree = parseMessageTree(part.messageContent) as AssetPayloadInput & { assetName?: string };
     if (!isBroadcastAssetKind(part.messageType)) return tree;
     const converted = convertBroadcastAsset(part.messageType, tree.assetName ?? '', tree, { template: true });
     return converted.ok ? JSON.parse(converted.message.messageContent) : null;

@@ -3,7 +3,7 @@ import { validateLocalDefinitionReferences, validateQueuedHqDefinitionReferences
 import { assertRecipientInterpolationPlacement } from '../../services/interpolation-placement.js';
 import { mapHqInterpolationReferences } from '../interpolation/index.js';
 import type { HqBroadcastInput, HqBroadcastPreflight } from '@line-crm/shared';
-import { getLineAccountById, isOperationCapabilityStopped } from '@line-crm/db';
+import { getLineAccountById, isOperationCapabilityStopped, type Broadcast } from '@line-crm/db';
 import type { HqMediaRuntime } from '../../services/hq-media.js';
 import { StampError, stampId } from '../../services/visit-stamps.js';
 import { fetchQuota } from '../broadcasts/broadcast-quota-guard/index.js';
@@ -62,7 +62,7 @@ export function mappedHqContent(input:HqBroadcastInput,name:string,liffId?:strin
     altText:input.altText?expandHqVariables(input.altText,name,liffId):null};
 }
 
-export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true,runtime?:HqMediaRuntime,retry?:{accountId:string;broadcast:SnapshotBroadcast & {message_content:string;message_type:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}}):Promise<HqBroadcastPreflight[]> {
+export async function preflightHqBroadcast(db:D1Database,run:RunRow,persist=true,runtime?:HqMediaRuntime,retry?:{accountId:string;broadcast:SnapshotBroadcast & Pick<Broadcast,'track_links'> & {message_content:string;message_type:string;message_bubbles_json?:string|null;message_options_json?:string|null;alt_text?:string|null}}):Promise<HqBroadcastPreflight[]> {
   const input=JSON.parse(run.input_json) as HqBroadcastInput,targets=(await db.prepare('SELECT * FROM hq_broadcast_targets WHERE run_id=? ORDER BY line_account_id').bind(run.id).all<Target>()).results;
   assertHqDeliveryOptions(input);
   const result:HqBroadcastPreflight[]=[];

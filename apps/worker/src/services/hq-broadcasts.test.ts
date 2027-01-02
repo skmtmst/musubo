@@ -237,6 +237,24 @@ it('人ごとに違うタップ先に追加処理が付いた配信は、下書�
  const body=sent.mock.calls.map(call=>String(call[1]?.body)).find(text=>text.includes('"messages"'))!;
  expect(body).toContain('https://example.test/r?n=shop1');expect(body).not.toContain('tapExtras');
 });
+it.each([[1,true],[0,false]] as const)('統括のやり直しは、店の配信に保存した計測のオン・オフ（%i）で追加処理を確かめる',async(trackLinks,allowed)=>{
+ const content={imageUrl:'https://image.test/map/1040',baseUrl:'https://image.test/map',baseSize:{width:1040,height:520},altText:'案内',tapAreas:[{x:0,y:0,width:100,height:100,label:'予約する',actionType:'uri',uri:'https://example.test/r',tapExtras:{tagIds:[],scoreChange:5}}]};
+ const run=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],messageBubbles:[{id:'m',type:'rich_message',content}] as never});
+ const child=(await dispatchHqBroadcast(f.db,run,'owner',1)).targets[0].broadcastId!;
+ // 送り始めた配信は、その時の共通情報の控えを持つ。やり直しは、統括の入力ではなく店の配信の中身を確かめる。
+ const snapshot=JSON.stringify({executionAt:new Date().toISOString(),accounts:{shop1:{values:{},entries:[]}}});
+ f.raw.prepare("UPDATE broadcasts SET status='draft',scheduled_at=NULL,track_links=?,common_var_snapshot=? WHERE id=?").run(trackLinks,snapshot,child);
+ const retry=retryHqBroadcastTarget(f.db,await getHqBroadcastRun(f.db,tenant,run.id),'shop1','owner',1);
+ if(allowed)await retry;else await expect(retry).rejects.toMatchObject({status:409});
+ const {blockedReasons}=JSON.parse((f.raw.prepare("SELECT preflight_json FROM hq_broadcast_targets WHERE run_id=? AND line_account_id='shop1'").get(run.id) as {preflight_json:string}).preflight_json) as {blockedReasons:string[]};
+ expect(blockedReasons).toEqual(allowed?[]:[expect.stringContaining('計測をオンにするか')]);
+ expect(f.raw.prepare('SELECT status FROM broadcasts WHERE id=?').get(child)).toEqual({status:allowed?'scheduled':'draft'});
+});
+it('統括で計測を切った設定は、店ごとの配信にも保存される',async()=>{
+ const run=await prepareHqBroadcast(f.db,tenant,'owner',{...input,accountIds:['shop1'],trackLinks:false});
+ await dispatchHqBroadcast(f.db,run,'owner',1);
+ expect(f.raw.prepare('SELECT track_links FROM broadcasts').all()).toEqual([{track_links:0}]);
+});
 it('店の電話番号と予約ページは決定した共通キーで調べ、空なら送信を止める',async()=>{
  const b={...input,accountIds:['shop1'],messageContent:'{店の電話番号} / {予約ページ}'};const r=await prepareHqBroadcast(f.db,tenant,'owner',b);
  const check=await preflightHqBroadcast(f.db,r);expect(check[0].blockedReasons).toContain('店舗の共通情報を確認してください');
