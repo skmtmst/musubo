@@ -65,9 +65,24 @@ describe('予約の取消の成功（WEB317）', () => {
     const confirm = screen.getAllByRole('button').find((button) => button.textContent?.trim() === '予約を取り消す')
     expect(confirm).toBeTruthy()
     await act(async () => { confirm!.click() })
-    await waitFor(() => expect(screen.getByText('予約を取り消しました。内容は下書きとして残っています。')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('内容は下書きとして残っています')).toBeTruthy())
+    expect(screen.queryByText(/予約中|一斉配信を予約しました|送る前に確かめること/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '予約を取り消す…' })).toBeNull()
+    expect(screen.getByRole('link', { name: '日時を選び直す' }).getAttribute('href')).toBe('/broadcasts/new?draft=bc-1&step=schedule')
     expect(apiMocks.cancelReservation).toHaveBeenCalledWith('bc-1', 1)
     expect(screen.queryByText('予約状態を確認できませんでした')).toBeNull()
+  })
+  it('取り消しの表示は、別の予約を開くと残らない', async () => {
+    apiMocks.cancelReservation.mockResolvedValue({ success: true, data: { ...scheduled, status: 'draft', scheduledAt: null } })
+    const view = render(<Page />)
+    const open = await screen.findByRole('button', { name: '予約を取り消す…' })
+    await act(async () => { open.click() })
+    await act(async () => { screen.getAllByRole('button').find((button) => button.textContent?.trim() === '予約を取り消す')!.click() })
+    await screen.findByText('内容は下書きとして残っています')
+    apiMocks.id = 'bc-2'
+    view.rerender(<Page />)
+    await screen.findByText('一斉配信を予約しました')
+    expect(screen.queryByText('内容は下書きとして残っています')).toBeNull()
   })
   it('別の予約を開いたら古い確認窓を閉じ、別の予約を取り消さない', async () => {
     apiMocks.id = 'bc-1'

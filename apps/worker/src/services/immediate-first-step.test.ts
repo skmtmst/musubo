@@ -478,7 +478,7 @@ describe('decoration — cron parity via the shared decorateForFriendPush pipeli
       'text',
       'welcome!',
       ctx.workerUrl,
-      { lineAccountId: null, friendId: 'friend-1', sourceContent: 'welcome!' },
+      { lineAccountId: null, friendId: 'friend-1', sourceContent: 'welcome!', resolveShared: expect.any(Function) },
     );
     // LINE に届く内容と履歴の両方が、cron と同じ加工後のメッセージになることを確かめる。
     expect(lineClientMock.pushMessage).toHaveBeenCalledWith('U-1', [
@@ -506,7 +506,7 @@ describe('decoration — cron parity via the shared decorateForFriendPush pipeli
       'text',
       'welcome!',
       ctx.workerUrl,
-      { lineAccountId: 'acct-7', friendId: 'friend-1', sourceContent: 'welcome!' },
+      { lineAccountId: 'acct-7', friendId: 'friend-1', sourceContent: 'welcome!', resolveShared: expect.any(Function) },
     );
   });
 
@@ -529,7 +529,7 @@ describe('decoration — cron parity via the shared decorateForFriendPush pipeli
       'text',
       'welcome!',
       ctx.workerUrl,
-      { lineAccountId: 'acct-9', friendId: 'friend-1', sourceContent: 'welcome!' },
+      { lineAccountId: 'acct-9', friendId: 'friend-1', sourceContent: 'welcome!', resolveShared: expect.any(Function) },
     );
   });
 
@@ -548,7 +548,7 @@ describe('decoration — cron parity via the shared decorateForFriendPush pipeli
       'text',
       'welcome!',
       undefined,
-      { lineAccountId: null, friendId: 'friend-1', sourceContent: 'welcome!' },
+      { lineAccountId: null, friendId: 'friend-1', sourceContent: 'welcome!', resolveShared: expect.any(Function) },
     );
     expect(lineClientMock.pushMessage).toHaveBeenCalledWith('U-1', [{ type: 'text', text: 'welcome!' }], undefined);
   });

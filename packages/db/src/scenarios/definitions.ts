@@ -1,3 +1,4 @@
+import { scenarioConditionDeleteGuard } from './condition-references.js';
 import { checkScenarioMoveTarget, ScenarioMoveTargetError } from './move-target.js';
 import type { ScenarioStep } from '../scenario-step-types.js';
 import { sqlIdSet } from '../id-queries.js';
@@ -212,6 +213,10 @@ export async function updateScenario(
  *   参照元の名前を見せてから消す（窓側の役目）。
  */
 export async function deleteScenario(db: D1Database, id: string, confirmation?: { expectedRevision: number; expectedSubscriptions: { activeCount: number; rowIdSum: number; rowIdSquareSum: number }; expectedActiveSubscriptions?: { activeCount: number; rowIdSum: number; rowIdSquareSum: number }; expectedReferrers: Array<{ id: string; revision: number }>; accountIds?: string[]; canSeeUnassigned?: boolean }): Promise<void> {
+  const conditionGuard = scenarioConditionDeleteGuard('?');
+  const refs = Array(2).fill(id);
+  const usable = await db.prepare(`SELECT 1 AS ok WHERE ${conditionGuard}`).bind(...refs).first();
+  if (!usable) throw new Error('SCENARIO_HAS_DEPENDENTS');
   const dependent = await db.prepare(
     `SELECT id FROM affiliate_offers WHERE scenario_id = ? LIMIT 1`,
   ).bind(id).first<{ id: string }>();
@@ -231,6 +236,7 @@ export async function deleteScenario(db: D1Database, id: string, confirmation?: 
   const expectedActive = confirmation?.expectedActiveSubscriptions;
   const expectedReferrers = confirmation ? JSON.stringify(confirmation.expectedReferrers) : null;
   try { await db.batch([
+    db.prepare(`SELECT json(CASE WHEN ${conditionGuard} THEN 'true' ELSE 'scenario_condition_in_use' END)`).bind(...refs),
     confirmation ? db.prepare(`DELETE FROM scenarios WHERE id=? AND content_revision=?
       AND (SELECT COUNT(*) FROM friend_scenarios WHERE scenario_id=scenarios.id)=?
       AND (SELECT COALESCE(SUM(rowid),0) FROM friend_scenarios WHERE scenario_id=scenarios.id)=?
@@ -273,6 +279,7 @@ export async function deleteScenario(db: D1Database, id: string, confirmation?: 
       ]
       : []),
   ]); } catch (error) {
+    if (String(error).includes('malformed JSON') && !await db.prepare(`SELECT 1 AS ok WHERE ${conditionGuard}`).bind(...refs).first()) throw new Error('SCENARIO_HAS_DEPENDENTS');
     if (confirmation && String(error).includes('malformed JSON')) throw new Error('SCENARIO_CONFIRMATION_CONFLICT');
     throw error;
   }

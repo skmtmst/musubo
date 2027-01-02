@@ -479,10 +479,10 @@ export default function BroadcastDetail({
               value={
                 isSent
                   ? formatBroadcastDateTime(broadcast.sentAt)
-                  : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
+                  : scheduledLabel ? `${scheduledLabel} に送る予定` : displayStatus === 'pending_approval' ? '承認されたらすぐに送る' : '未設定'
               }
             />
-            <Row label="送り方" value={isAudienceUnselected(broadcast) ? '送る相手を選んでから決まります' : broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
+            <Row label="送り方" value={isAudienceUnselected(broadcast) ? '送る相手を選んでから決まります' : broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : displayStatus === 'pending_approval' ? '承認後に全員へ一斉送信' : isDraft ? '全員へ一斉送信' : '今すぐ全員へ一斉送信'} />
             <Row label="送り手" value={broadcast.sender?.name??'アカウントの名前'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />
@@ -629,7 +629,7 @@ function metaLine(broadcast: ApiBroadcast, audienceLabel: string, latestApproval
   const when = broadcast.status === 'sent'
     ? (broadcast.sentAt ? `${formatBroadcastDateTime(broadcast.sentAt)} に送信` : displayStatus === 'needs_confirmation' ? '確認が必要' : '送信済み')
     : broadcast.status === 'sending'
-      ? 'いま送っています'
+      ? (displayStatus === 'stopped' ? '途中で止めました' : 'いま送っています')
       : broadcast.scheduledAt
         ? `${formatBroadcastDateTime(broadcast.scheduledAt)} に送る予定`
         : 'まだ送っていません'
@@ -756,6 +756,7 @@ function Overview({
 }) {
   const total = broadcast.totalCount
   const isSent = broadcast.status === 'sent'
+  const started = broadcast.status === 'sending'
   const { status: displayStatus } = displayStatusOf(broadcast, approval.state?.approval.status)
   const delivered = insight?.delivered ?? broadcast.successCount
   const opened = insight?.opens?.count ?? insight?.uniqueImpression ?? null
@@ -835,7 +836,7 @@ function Overview({
       {broadcast.status === 'sending' ? (
         <Progress
           state="active"
-          title="送信中"
+          title={displayStatus === 'stopped' ? '送信を止めました' : '送信中'}
           percent={total !== null && total > 0 ? (broadcast.successCount / total) * 100 : 0}
           countText={`${formatNumber(broadcast.successCount)} / ${total === null ? '未確定' : formatNumber(total)} 件`}
         />
@@ -854,9 +855,9 @@ function Overview({
             <KpiCard title="送信"
               value={broadcast.successCount}
               unit="件"
-              detail={scheduledLabel ? `${scheduledLabel} に送り始めます` : 'まだ送っていません'} presentation="band"
+              detail={started ? (displayStatus === 'stopped' ? '途中で止めました' : '送っています') : scheduledLabel ? `${scheduledLabel} に送り始めます` : 'まだ送っていません'} presentation="band"
             />
-            <KpiCard title="届いた" value={broadcast.successCount} unit="人" detail="送る前のため、まだありません" presentation="band" />
+            <KpiCard title="届いた" value={broadcast.successCount} unit="人" detail={started ? '今までに届いた数' : '送る前のため、まだありません'} presentation="band" />
             <KpiCard title="開いた" value={null} unit="" detail={insightState === 'error' ? '読み込めませんでした' : '—'} presentation="band" />
             <KpiCard title="押した" value={null} unit="" detail={insightState === 'error' ? '読み込めませんでした' : '—'} presentation="band" />
           </>

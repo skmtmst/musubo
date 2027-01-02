@@ -80,6 +80,13 @@ for (const width of [1152,1440,1920]) test(`MFA input and centered auth buttons 
     return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
   })
   await page.goto('/login'); await centered(page.getByRole('button', { name: 'ログイン', exact: true }))
+  // パスワードを入れる間だけ、カードの上のむすぼんが目をつぶる。
+  const eyes = state => page.locator(`[data-auth-mascot="login"] [data-eyes="${state}"]`)
+  await expect(eyes('open')).toBeVisible(); await expect(eyes('closed')).toBeHidden()
+  await page.locator('#login-password').focus()
+  await expect(eyes('closed')).toBeVisible(); await expect(eyes('open')).toBeHidden()
+  await page.locator('#login-email').focus()
+  await expect(eyes('open')).toBeVisible(); await expect(eyes('closed')).toBeHidden()
   // ログインの 1 段目も、二段階認証と同じ公式ロゴを出し、段の数は出さない。
   await expect(page.locator('[data-auth-head]')).not.toContainText('1 / 2')
   const brandSrc = await page.locator('[data-auth-head] img[alt="musubo"]').getAttribute('src')

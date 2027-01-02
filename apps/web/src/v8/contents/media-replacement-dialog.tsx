@@ -1,4 +1,5 @@
 'use client'
+import { isMediaReplacementImpact } from '@/lib/api/response-shapes'
 
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -111,17 +112,7 @@ export default function MediaReplacementDialog({
       if (
         !response.success ||
         !response.data ||
-        typeof response.data.replacement?.id !== 'string' ||
-        typeof response.data.replacement?.filename !== 'string' ||
-        typeof response.data.revision !== 'string' ||
-        typeof response.data.canReplace !== 'boolean' ||
-        typeof response.data.canPartiallyReplace !== 'boolean' ||
-        typeof response.data.replaceableCount !== 'number' ||
-        !Number.isFinite(response.data.replaceableCount) ||
-        typeof response.data.blockedCount !== 'number' ||
-        !Number.isFinite(response.data.blockedCount) ||
-        !Array.isArray(response.data.references) ||
-        (response.data.blockedCount > 0 && (!response.data.blockedByKind || typeof response.data.blockedByKind !== 'object'))
+        !isMediaReplacementImpact(response.data)
       ) {
         throw new Error(response.success ? 'invalid impact' : response.error)
       }
@@ -263,7 +254,7 @@ export default function MediaReplacementDialog({
           <Notice tone="danger" >影響を確認できませんでした。読み直してから、もう一度お試しください。</Notice>
         ) : impact ? (
           <div className="space-y-3">
-            <Notice tone={impact.canReplace ? 'success' : 'danger'}>
+            <Notice tone={impact.canReplace ? 'success' : 'danger'} statusWord={impact.canReplace ? undefined : 'caution'} role={impact.canReplace ? undefined : 'alert'}>
               {impact.canReplace
                 ? `${impact.replaceableCount}か所すべてを差し替えられます。`
                 : impact.canPartiallyReplace

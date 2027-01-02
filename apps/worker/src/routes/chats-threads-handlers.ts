@@ -157,10 +157,13 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
       ? 1
       : beforeUnreadRaw === '0' || beforeUnreadRaw === 'false' ? 0 : null;
     const useCursor = Boolean(beforeAt && beforeId);
-    const channelCursor = Boolean(c.req.query('channel'));
-    const cursorAt = channelCursor && beforeAt ? new Date(inboxTime(beforeAt)).toISOString() : beforeAt;
-    const cursorTimeSql = channelCursor ? 'julianday(?)' : '?';
-    const orderAt = channelCursor ? `COALESCE(${followTimeSql('d.last_message_at')},2440587.5)` : 'd.last_message_at';
+    const parsedBeforeAt = beforeAt ? inboxTime(beforeAt) : Number.NaN;
+    if (useCursor && !Number.isFinite(parsedBeforeAt)) {
+      return c.json({ success: false, error: 'invalid_cursor' }, 400);
+    }
+    const cursorAt = useCursor ? new Date(parsedBeforeAt).toISOString() : beforeAt;
+    const cursorTimeSql = 'julianday(?)';
+    const orderAt = 'COALESCE(d.last_message_time,2440587.5)';
 
     const conditions: string[] = [];
     const conditionBindings: unknown[] = [];
@@ -180,7 +183,7 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
           ON reads.channel = 'line' AND reads.conversation_id = f.id AND reads.staff_id = ?
         WHERE incoming.friend_id = f.id AND incoming.direction = 'incoming'
           AND (incoming.delivery_type IS NULL OR incoming.delivery_type != 'test')
-          AND (reads.last_read_at IS NULL OR incoming.created_at > reads.last_read_at)
+          AND (reads.last_read_at IS NULL OR ${followTimeSql('reads.last_read_at')} IS NULL OR ${followTimeSql('incoming.created_at')} > ${followTimeSql('reads.last_read_at')})
       )`);
       conditionBindings.push(staff.id);
     }
@@ -234,29 +237,30 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
     // page 確定の前に要るので、受信の最新は last_any の集計から取る。
     // 最終段の is_unread_for_staff と同じ定義 (受信なしは既読扱い)。
     const unreadExpr = `CASE
-      WHEN la.last_incoming_at IS NOT NULL
-       AND (sr.last_read_at IS NULL OR la.last_incoming_at > sr.last_read_at)
+      WHEN la.last_incoming_time IS NOT NULL
+       AND (sr.last_read_at IS NULL OR ${followTimeSql('sr.last_read_at')} IS NULL OR la.last_incoming_time > ${followTimeSql('sr.last_read_at')})
       THEN 1 ELSE 0
     END`;
     const sql = `
       WITH last_any AS MATERIALIZED (
         SELECT friend_id,
-          ${channelCursor ? `strftime('%Y-%m-%dT%H:%M:%fZ',MAX(${followTimeSql('COALESCE(line_event_at, created_at)')})) AS last_message_at` : 'MAX(COALESCE(line_event_at, created_at)) AS last_message_at'},
-          MAX(CASE WHEN direction = 'incoming' THEN created_at END) AS last_incoming_at
+          MAX(${followTimeSql('COALESCE(line_event_at, created_at)')}) AS last_message_time,
+          strftime('%Y-%m-%dT%H:%M:%fZ',MAX(${followTimeSql('COALESCE(line_event_at, created_at)')})) AS last_message_at,
+          MAX(CASE WHEN direction = 'incoming' THEN ${followTimeSql('created_at')} END) AS last_incoming_time
         FROM messages_log
         WHERE (delivery_type IS NULL OR delivery_type != 'test')
           AND ${accountFilterSql}
         GROUP BY friend_id
       ),
       deduped AS MATERIALIZED (
-        SELECT friend_id, ${channelCursor ? `last_message_at, MAX(${followTimeSql('last_message_at')}) AS last_message_time` : 'MAX(last_message_at) AS last_message_at'} FROM (
-          SELECT friend_id, last_message_at FROM last_any
+        SELECT friend_id, last_message_at, MAX(last_message_time) AS last_message_time FROM (
+          SELECT friend_id, last_message_at, last_message_time FROM last_any
           UNION ALL
-          SELECT friend_id, last_message_at FROM chats WHERE ${accountFilterSql}
+          SELECT friend_id, last_message_at, ${followTimeSql('last_message_at')} AS last_message_time FROM chats WHERE ${accountFilterSql}
         ) GROUP BY friend_id
       ),
       page AS MATERIALIZED (
-        SELECT d.friend_id, d.last_message_at, ${unreadExpr} AS is_unread
+        SELECT d.friend_id, d.last_message_at, d.last_message_time, ${unreadExpr} AS is_unread
         FROM deduped d
         INNER JOIN friends f ON f.id = d.friend_id
         LEFT JOIN last_any la ON la.friend_id = d.friend_id
@@ -265,7 +269,7 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
          AND sr.conversation_id = d.friend_id
          AND sr.staff_id = ?
         ${pageNeedsChats ? `LEFT JOIN chats c ON c.id = (
-          SELECT id FROM chats WHERE friend_id = f.id ORDER BY created_at DESC LIMIT 1
+          SELECT id FROM chats WHERE friend_id = f.id ORDER BY ${followTimeSql('created_at')} DESC, id DESC LIMIT 1
         )` : ''}
         WHERE 1=1
         ${conditions.length > 0 ? 'AND ' + conditions.join(' AND ') : ''}
@@ -278,19 +282,26 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
         LIMIT ?
       ),
       any_agg AS (
-        SELECT friend_id,
-          CASE
-            WHEN unsent_at IS NOT NULL THEN NULL
-            WHEN message_type = 'text' THEN SUBSTR(content, 1, 200)
-            ELSE NULL
-          END AS content,
-          direction,
-          CASE WHEN unsent_at IS NOT NULL THEN 'unsent' ELSE message_type END AS message_type,
-          MAX(created_at) AS created_at
-        FROM messages_log
-        WHERE (delivery_type IS NULL OR delivery_type != 'test')
-          AND friend_id IN (SELECT friend_id FROM page)
-        GROUP BY friend_id
+        SELECT friend_id, content, direction, message_type, created_at
+        FROM (
+          SELECT friend_id,
+            CASE
+              WHEN unsent_at IS NOT NULL THEN NULL
+              WHEN message_type = 'text' THEN SUBSTR(content, 1, 200)
+              ELSE NULL
+            END AS content,
+            direction,
+            CASE WHEN unsent_at IS NOT NULL THEN 'unsent' ELSE message_type END AS message_type,
+            COALESCE(line_event_at, created_at) AS created_at,
+            ROW_NUMBER() OVER (
+              PARTITION BY friend_id
+              ORDER BY ${followTimeSql('COALESCE(line_event_at, created_at)')} DESC, id DESC
+            ) AS rn
+          FROM messages_log
+          WHERE (delivery_type IS NULL OR delivery_type != 'test')
+            AND friend_id IN (SELECT friend_id FROM page)
+        )
+        WHERE rn = 1
       ),
       latest_incoming AS (
         SELECT friend_id, MAX(created_at) AS last_incoming_at
@@ -338,13 +349,13 @@ const listLineChats = async (c: Context<Env, "/api/chats">, fetchLimit?: number)
         (SELECT COUNT(*) FROM messages_log incoming
          WHERE incoming.friend_id=f.id AND incoming.direction='incoming'
            AND (incoming.delivery_type IS NULL OR incoming.delivery_type!='test')
-           AND (sr.last_read_at IS NULL OR incoming.created_at > sr.last_read_at)) AS unread_count_for_staff,
+           AND (sr.last_read_at IS NULL OR ${followTimeSql('sr.last_read_at')} IS NULL OR ${followTimeSql('incoming.created_at')} > ${followTimeSql('sr.last_read_at')})) AS unread_count_for_staff,
         COALESCE(c.created_at, d.last_message_at) AS created_at,
         COALESCE(c.updated_at, d.last_message_at) AS updated_at
       FROM page d
       INNER JOIN friends f ON f.id = d.friend_id
       LEFT JOIN chats c ON c.id = (
-        SELECT id FROM chats WHERE friend_id = f.id ORDER BY created_at DESC LIMIT 1
+        SELECT id FROM chats WHERE friend_id = f.id ORDER BY ${followTimeSql('created_at')} DESC, id DESC LIMIT 1
       )
       LEFT JOIN recent_msg rm ON rm.friend_id = f.id
       LEFT JOIN latest_incoming ri ON ri.friend_id = f.id

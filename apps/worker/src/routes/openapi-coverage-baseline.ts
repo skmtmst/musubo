@@ -16,6 +16,14 @@ import { COUPONS_BASELINE } from './openapi-coverage-coupons-baseline.js';
  * 後続票で記載を増やしたら、同じ PR でここへ追加する。
  */
 export const BASELINE_DOCUMENTED = new Set<string>([
+  'GET /api/friends/{friendId}/salon-charts',
+  'POST /api/friends/{friendId}/salon-charts',
+  'GET /api/friends/{friendId}/salon-charts/{chartId}',
+  'PUT /api/friends/{friendId}/salon-charts/{chartId}',
+  'DELETE /api/friends/{friendId}/salon-charts/{chartId}',
+  'PUT /api/friends/{friendId}/salon-chart-note',
+  'POST /api/friends/{friendId}/salon-chart-photos',
+  'GET /api/salon-chart-photos/{photoId}/content',
   'GET /api/booking/admin/pass-sales-disclosure',
   'PUT /api/booking/admin/pass-sales-disclosure',
   'GET /api/restaurant-test/reservations/customer-passes',
@@ -721,6 +729,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/booking/admin/notice-templates/candidates',
   'POST /api/booking/admin/notice-templates/validate',
   'PUT /api/booking/admin/notice-templates',
+  'GET /api/booking/admin/hotel-omakase-setting',
   'GET /api/booking/admin/settings',
   'GET /api/broadcast-message-assets/counts',
   'GET /api/broadcasts',
@@ -731,6 +740,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'GET /api/broadcasts/{id}/activity',
   'GET /api/broadcasts/{id}/approval',
   'GET /api/broadcasts/{id}/recipients',
+  'GET /api/chats/oldest-unanswered',
   'GET /api/chats/outbound-failures',
   'GET /api/chats/quick-counts',
   'GET /api/chats/{id}/scheduled',
@@ -1192,6 +1202,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/webhooks/maintenance/secret-backfill',
   'POST /webhook',
   'PUT /api/booking/admin/payment-config',
+  'PUT /api/booking/admin/hotel-omakase-setting',
   'PUT /api/booking/admin/settings',
   'PUT /api/affiliates/{id}',
   'PUT /api/analytics/report-schedules/{id}',

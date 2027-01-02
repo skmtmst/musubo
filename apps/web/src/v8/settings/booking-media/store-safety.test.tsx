@@ -52,6 +52,9 @@ it('選択欄は店名を優先し、候補では同名店舗を ID で見分け
   expect(field.textContent).toContain('見本のお店 渋谷')
   expect(field.textContent).not.toContain('store-one-123456')
   expect(field.querySelector('[title*="見本のお店 渋谷"]')).toBeTruthy()
+  // 固定の幅で店名を切らず、選んだ店名の長さに合わせる。
+  expect((field.closest('[data-entity-picker-field]') as HTMLElement).style.width).toBe('')
+  expect(field.closest('[data-entity-content]')).toBeTruthy()
   fireEvent.click(button)
   const dialog = await screen.findByRole('dialog')
   expect(within(dialog).getByText(/store-one-123456/)).toBeTruthy()
@@ -174,11 +177,13 @@ it('未選択の複数店舗で選んだ店を表示店舗にすると、知ら�
   await waitFor(() => expect(net.tasks).toHaveBeenCalledWith('a', 'second'))
 })
 
-it('閲覧のみでは表示店舗を切り替える操作を出さない', async () => {
+it('閲覧のみでは表示店舗を切り替えるボタンを押せない形で残し、押しても切り替えない', async () => {
   net.role = 'viewer'
   render(<BookingMedia />)
   await screen.findByText('人工媒体')
-  expect(screen.queryByRole('button', { name: 'この店舗を表示店舗にする' })).toBeNull()
+  const button = screen.getByRole('button', { name: 'この店舗を表示店舗にする' }) as HTMLButtonElement
+  expect(button.disabled || button.getAttribute('aria-disabled') === 'true').toBe(true)
+  fireEvent.click(button)
   expect(net.select).not.toHaveBeenCalled()
 })
 

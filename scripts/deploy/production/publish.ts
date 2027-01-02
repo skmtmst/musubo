@@ -8,7 +8,7 @@ export function publishWorker(sha: string): void {
   assertSha(sha);
   const source = unstable_readConfig({ config: 'apps/worker/wrangler.toml' });
   const path = workerArtifactPath(source.name), candidate = JSON.parse(readFileSync(path, 'utf8'));
-  assertWorkerConfig(source, candidate);
+  assertWorkerConfig(source, candidate, { allowStampedVars: true });
   if (candidate.vars?.BUILD_GIT_COMMIT !== sha) throw new Error('artifact_sha');
   command('npx', ['wrangler', 'deploy', '--config', path]);
 }

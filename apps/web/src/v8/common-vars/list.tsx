@@ -92,6 +92,10 @@ function CommonVarsListInner() {
   const [folderFailure, setFolderFailure] = useState<unknown>(null)
   const [folderReloading, setFolderReloading] = useState(false)
   const [listLimited, setListLimited] = useState(false)
+  const [limitedCap, setLimitedCap] = useState(200)
+  const [totalServerCount, setTotalServerCount] = useState<number | null>(null)
+  const [resumeCursor, setResumeCursor] = useState<{ name: string; id: string } | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   const [query, setQuery] = useListUrlValue('q', '')
   const [page, setPage] = useListUrlValue('page', 1)
@@ -115,8 +119,10 @@ function CommonVarsListInner() {
   }
 
   const folderRequestRef = useRef(0)
+  const loadRequestRef = useRef(0)
   useEffect(() => {
     folderRequestRef.current += 1
+    loadRequestRef.current += 1
     setFolderReloading(false)
   }, [selectedAccountId])
 
@@ -152,23 +158,85 @@ function CommonVarsListInner() {
 
   const load = useCallback(async () => {
     const accountAtRequest = selectedAccountId
+    const request = ++loadRequestRef.current
     if (!accountAtRequest) {
       setItems([])
       setLoadedAccountId(null)
+      setResumeCursor(null)
+      setTotalServerCount(null)
+      setLoadingMore(false)
       setLoading(false)
       return
     }
     setItems([])
+    setResumeCursor(null)
+    setTotalServerCount(null)
+    setLoadingMore(false)
     setLoading(true)
     setError('')
     setListFailure(null)
     try {
       const vars = await api.commonVars.list(accountAtRequest)
-      if (accountAtRequest !== latestAccountRef.current) return
+      if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
       if (vars.success) {
-        setItems(vars.data)
+        const merged = [...vars.data]
+        const seenIds = new Set(merged.map((item) => item.id))
+        const pageLimit = Math.max(1, vars.meta?.limit ?? 200)
+        let total = typeof vars.meta?.total === 'number' ? vars.meta.total : null
+        let lastLimited = vars.meta?.limited ?? false
+        let lastBatch = vars.data
+        let cursor =
+          vars.nextCursor
+          ?? (lastLimited && lastBatch.length > 0
+            ? { name: lastBatch[lastBatch.length - 1]!.name, id: lastBatch[lastBatch.length - 1]!.id }
+            : null)
+        const seenCursors = new Set<string>()
+        const maxBatchItems = 5000
+        while (
+          lastLimited
+          && cursor !== null
+          && lastBatch.length >= pageLimit
+          && merged.length < maxBatchItems
+        ) {
+          const cursorKey = `${cursor.name}\u0000${cursor.id}`
+          if (seenCursors.has(cursorKey)) break
+          seenCursors.add(cursorKey)
+          const nextPage = await api.commonVars.list(accountAtRequest, {
+            limit: pageLimit,
+            afterName: cursor.name,
+            afterId: cursor.id,
+          })
+          if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
+          if (!nextPage.success) {
+            throw new ApiError(500, nextPage.error)
+          }
+          lastBatch = nextPage.data
+          if (lastBatch.length === 0) {
+            lastLimited = false
+            cursor = null
+            break
+          }
+          for (const item of lastBatch) {
+            if (!seenIds.has(item.id)) {
+              seenIds.add(item.id)
+              merged.push(item)
+            }
+          }
+          if (typeof nextPage.meta?.total === 'number') total = nextPage.meta.total
+          lastLimited = Boolean(nextPage.meta?.limited || nextPage.nextCursor)
+          cursor =
+            nextPage.nextCursor
+            ?? (lastLimited
+              ? { name: lastBatch[lastBatch.length - 1]!.name, id: lastBatch[lastBatch.length - 1]!.id }
+              : null)
+        }
+        const stillLimited = lastLimited
+        setItems(merged)
         setLoadedAccountId(accountAtRequest)
-        setListLimited(vars.meta?.limited ?? false)
+        setListLimited(stillLimited)
+        setTotalServerCount(total)
+        setResumeCursor(stillLimited ? cursor : null)
+        setLimitedCap(merged.length > 0 ? merged.length : pageLimit)
       } else {
         setItems([])
         setLoadedAccountId(accountAtRequest)
@@ -178,7 +246,7 @@ function CommonVarsListInner() {
     } catch (e) {
       const fieldFailure = saveErrors.capture(e);
 
-      if (accountAtRequest === latestAccountRef.current) {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
         { if (!fieldFailure)
         setListFailure(e) }
         { if (!fieldFailure)
@@ -189,12 +257,84 @@ function CommonVarsListInner() {
       }
     }
     } finally {
-      if (accountAtRequest === latestAccountRef.current) {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
         setLoadedAccountId(accountAtRequest)
         setLoading(false)
       }
     }
   }, [selectedAccountId, saveErrors])
+
+  const loadMore = useCallback(async () => {
+    const accountAtRequest = selectedAccountId
+    const request = loadRequestRef.current
+    if (!accountAtRequest || loadedAccountId !== accountAtRequest || !resumeCursor || loadingMore || loading) return
+    setLoadingMore(true)
+    setError('')
+    try {
+      const merged = [...items]
+      const seenIds = new Set(merged.map((item) => item.id))
+      const pageLimit = 200
+      const targetCap = merged.length + 5000
+      let cursor: { name: string; id: string } | null = resumeCursor
+      let lastLimited = true
+      let total = totalServerCount
+      const seenCursors = new Set<string>()
+      while (lastLimited && cursor !== null && merged.length < targetCap) {
+        const cursorKey = `${cursor.name}\u0000${cursor.id}`
+        if (seenCursors.has(cursorKey)) break
+        seenCursors.add(cursorKey)
+        const nextPage = await api.commonVars.list(accountAtRequest, {
+          limit: pageLimit,
+          afterName: cursor.name,
+          afterId: cursor.id,
+        })
+        if (accountAtRequest !== latestAccountRef.current || request !== loadRequestRef.current) return
+        if (!nextPage.success) {
+          throw new ApiError(500, nextPage.error)
+        }
+        const batch = nextPage.data
+        if (batch.length === 0) {
+          lastLimited = false
+          cursor = null
+          break
+        }
+        for (const item of batch) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id)
+            merged.push(item)
+          }
+        }
+        if (typeof nextPage.meta?.total === 'number') total = nextPage.meta.total
+        lastLimited = Boolean(nextPage.meta?.limited || nextPage.nextCursor)
+        cursor =
+          nextPage.nextCursor
+          ?? (lastLimited
+            ? { name: batch[batch.length - 1]!.name, id: batch[batch.length - 1]!.id }
+            : null)
+        if (batch.length < pageLimit && !nextPage.nextCursor && nextPage.meta?.limited !== true) {
+          lastLimited = false
+          cursor = null
+          break
+        }
+      }
+      setItems(merged)
+      setTotalServerCount(total)
+      setListLimited(lastLimited)
+      setResumeCursor(lastLimited ? cursor : null)
+      setLimitedCap(merged.length)
+    } catch (caught) {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
+        const fieldFailure = saveErrors.capture(caught)
+        if (!fieldFailure) {
+          setError('続きを読み込めませんでした。接続を確かめて、もう一度お試しください。')
+        }
+      }
+    } finally {
+      if (accountAtRequest === latestAccountRef.current && request === loadRequestRef.current) {
+        setLoadingMore(false)
+      }
+    }
+  }, [selectedAccountId, loadedAccountId, resumeCursor, loadingMore, loading, items, totalServerCount, saveErrors])
 
   useEffect(() => {
     if (accountLoading) return
@@ -205,6 +345,9 @@ function CommonVarsListInner() {
   useEffect(() => {
     setSelected(new Set())
     setListLimited(false)
+    setResumeCursor(null)
+    setTotalServerCount(null)
+    setLoadingMore(false)
     setOpenMenuId(null)
     setContextId(null)
   }, [selectedAccountId])
@@ -754,7 +897,7 @@ function CommonVarsListInner() {
   /* ===== フォルダの列 ===== */
   const folderForbidden = folderFailure != null && classifyApiFailure(folderFailure) === 'forbidden'
   const folderFailureNote = folderFailure ? (
-    <Notice tone="danger" action={<> {folderForbidden ? null : (
+    <Notice tone="danger" statusWord={folderForbidden ? 'caution' : undefined} action={<> {folderForbidden ? null : (
         <Button type="button" busy={folderReloading} busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()} disabled={folderReloading}>
           もう一度読み込む
         </Button>
@@ -891,8 +1034,28 @@ function CommonVarsListInner() {
         </Notice>
       ) : null}
       {listLimited && !listFailed ? (
-        <Notice tone="warn" role="status" icon={<TriangleAlert size={16} aria-hidden="true" />}>
-          <span className={styles.alertText}>表示は最初の200件までです。フォルダや検索で絞り込んでください。</span>
+        <Notice
+          tone="warn"
+          role="status"
+          icon={<TriangleAlert size={16} aria-hidden="true" />}
+          action={
+            resumeCursor ? (
+              <Button
+                type="button"
+                variant="secondary"
+                busy={loadingMore}
+                busyLabel="読み込み中…"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+              >
+                続きを読む
+              </Button>
+            ) : undefined
+          }
+        >
+          <span className={styles.alertText}>
+            {`一覧は全部ではありません（${formatNumber(limitedCap)}件まで表示中${typeof totalServerCount === 'number' && totalServerCount > visibleItems.length ? `／全${formatNumber(totalServerCount)}件` : ''}）。集計・フォルダ・検索は読み込み済みの範囲が対象です。`}
+          </span>
         </Notice>
       ) : null}
       {error && !listFailed ? (
@@ -903,7 +1066,7 @@ function CommonVarsListInner() {
   const hasAlerts = Boolean((firstEmpty && !listFailed) || (listLimited && !listFailed) || (error && !listFailed))
 
   /* ===== 一覧の中身（読込中・読み込めない・空・0件を分ける。状態の板 ） ===== */
-  const listBody = renderCommonVarList({ bulkRunner, leadPending: staffRole === null, selectionResetKey, filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items: visibleItems, listFailed, listFailure, load, loading: effectiveLoading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
+  const listBody = renderCommonVarList({ bulkRunner, leadPending: staffRole === null, selectionResetKey, filterActive: Boolean(query.trim() || folderFilter || chip !== 'all'), accountLoading, activeId, allOnPageSelected, canWrite, clearVarFilters, contextItem, contextMenuItems, current, error, filtered, folderDotOf, items: visibleItems, listFailed, listFailure, listLimited, loadingMore, onLoadMore: resumeCursor ? loadMore : null, load, loading: effectiveLoading, narrow, openMenuId, prepareRemoveSelected, rowMenuItems, selected, selectedAccountId, setActiveId, setContextId, setOpenMenuId, setSelected, someOnPageSelected, toggle })
 
   const listPager = listFailed || !selectedAccountId || filtered.length === 0 ? null : (
     <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total: filtered.length, first: (page - 1) * pageSize + 1, last: Math.min(page * pageSize, filtered.length) }} />

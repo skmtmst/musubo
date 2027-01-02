@@ -396,7 +396,7 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
         id: 'gc-1',
         status: 'connected',
         locationName: 'locations/1',
-        locationTitle: '然 渋谷店',
+        locationTitle: '見本 渋谷店',
         googleAccountEmail: 'shop@example.com',
         lastSyncedAt: '2026-10-02T08:00:00.000Z',
         confirmationRevision: 4,
@@ -417,7 +417,7 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
 
       expect(slots.connections).toHaveLength(2)
       expect(slots.connections.map((row) => [row.name, row.primary, row.connectionId, row.version])).toEqual([
-        ['然 渋谷店', true, 'gc-1', 4],
+        ['見本 渋谷店', true, 'gc-1', 4],
         ['然 恵比寿店', false, 'gc-2', 2],
       ])
       expect(slotCountText(slots, 2)).toBe('連携 2個（契約枠 2個）')
@@ -444,7 +444,7 @@ describe('API の返事を一覧の形へ直す（受入条件5）', () => {
     })
 
     it('Google は一覧を読めていないとき1件ぶんの返事から1行だけ作る', () => {
-      const data = googleData({ id: 'gc-1', status: 'connected', locationTitle: '然 渋谷店' })
+      const data = googleData({ id: 'gc-1', status: 'connected', locationTitle: '見本 渋谷店' })
       for (const list of [null, undefined, []] as const) {
         const slots = googleSlots(data, fmt, list)
         expect(slots.connections.map((row) => row.connectionId)).toEqual(['gc-1'])

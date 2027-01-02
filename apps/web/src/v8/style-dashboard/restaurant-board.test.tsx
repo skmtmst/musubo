@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import postcss from 'postcss'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
 import type { RestaurantReservation, RestaurantSnapshot } from '@/lib/restaurant-test-api'
@@ -45,6 +45,8 @@ const storeState = vi.hoisted(() => ({
   loading: false,
   error: null as Error | null,
   reload: vi.fn(async () => {}),
+  /** この端末に残した前回の予約。 */
+  previous: null as unknown[] | null,
 }))
 
 vi.mock('@/v8/onboarding/public/use-first-run/index', () => ({
@@ -105,7 +107,8 @@ vi.mock('@/components/shell/page-chrome', () => ({
 vi.mock('@/v8/restaurant/dashboard/public/use-store-today/index', () => ({
   useStoreToday: () => ({
     accountId: state.account,
-    today: [],
+    today: storeState.previous ?? [],
+    showingPrevious: storeState.previous !== null,
     closeTasks: [],
     media: [],
     snapshot: storeState.snapshot,
@@ -176,6 +179,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 })
 
 import StyleDashboard from './style-dashboard'
+import { ApiError } from '@/lib/api/transport/errors'
 import { jstToday } from './date-range'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
 
@@ -507,6 +511,40 @@ describe('飲食店ダッシュボードの「盤（時間×卓）」', () => {
     } finally {
       setItemSpy.mockRestore()
     }
+  })
+
+  it('開いたまま予約の権限が無くなったら、盤に出していた予約も消す。通信の失敗では残す', async () => {
+    const shown = () => screen.queryAllByText(new RegExp(sampleReservation(todayDate).customer_name)).length > 0
+    render(<StyleDashboard style="restaurant" />)
+    await waitFor(() => expect(shown()).toBe(true))
+    const readAgain = async (error: Error) => {
+      const before = restaurantCalls.reservationsDay.mock.calls.length
+      restaurantCalls.reservationsDay.mockRejectedValue(error)
+      fireEvent.click(screen.getByRole('button', { name: '読み直す' }))
+      await waitFor(() => expect(restaurantCalls.reservationsDay.mock.calls.length).toBeGreaterThan(before))
+      await act(async () => {})
+    }
+    await readAgain(new Error('offline'))
+    expect(shown()).toBe(true)
+    await readAgain(new ApiError(403, '権限がありません'))
+    expect(shown()).toBe(false)
+  })
+
+  it('前回の予約を押しても、アレルギーの無い詳細は開かず、最新を読み終えてから開く', async () => {
+    state.search = 'view=board'
+    const full = sampleReservation(todayDate)
+    storeState.previous = [{ ...full, allergy_note: null, allergies: undefined, allergyState: undefined, customer_phone: null }]
+    let answer!: (value: unknown) => void
+    restaurantCalls.reservationsDay.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    try {
+      render(<StyleDashboard style="restaurant" />)
+      fireEvent.click(await screen.findByRole('button', { name: /山田 太郎 2名 18:00/ }))
+      await act(async () => {})
+      expect(screen.queryByRole('dialog')).toBeNull()
+      await act(async () => answer({ data: { reservations: [full], closures: [] } }))
+      const detail = await screen.findByRole('dialog', { name: /山田 太郎.*2名/ })
+      expect(detail.querySelector('[data-allergy-notice="detail"]')?.textContent).toContain('えび')
+    } finally { storeState.previous = null }
   })
 
   it('停止中の卓は盤に出さず、番号だけでなく「卓」と分かる言葉で知らせる', async () => {

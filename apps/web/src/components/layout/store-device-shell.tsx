@@ -25,16 +25,20 @@ import {
   captureStoreDeviceSessionTarget,
   finishStoreDeviceServerLogout,
   confirmStoreDeviceLogoutAfterReconnect,
+  flushUrgentStoreDeviceServerTouchOnOnline,
+  probeLockedStoreDeviceSessionWithoutTarget,
   returnToStoreDeviceLoginIfDenied,
   notifyStoreDeviceServerTouchIfDue,
   revokeStoreDeviceServerSession,
 } from '@/lib/store-device-session-revoke'
 import {
   STORE_DEVICE_OPERATOR_PROMPT_EVENT,
+  STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
   clearStoreDeviceOperator,
   ensureStoreDeviceLastActiveAt,
   ensureStoreDeviceOperator,
   ensureStoreDeviceSessionStartedAt,
+  getStoreDeviceIdleElapsedMs,
   getStoreDeviceLastActiveAt,
   getStoreDeviceLockReason,
   getStoreDevicePendingLogout,
@@ -112,17 +116,27 @@ export default function StoreDeviceShell({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null)
 
   // 開いた瞬間に30分を超えている場合は初回描画から中身をマウントしない
-  const storedLastActive = getStoreDeviceLastActiveAt()
+  const initialIdleElapsed = getStoreDeviceIdleElapsedMs()
   const expiredOnOpen =
     lockReason === null
     && idleTimeoutMs > 0
-    && storedLastActive !== null
-    && Date.now() - storedLastActive >= idleTimeoutMs
+    && initialIdleElapsed !== null
+    && initialIdleElapsed >= idleTimeoutMs
   const locked = lockReason !== null || expiredOnOpen || bfcacheBlocked
   const effectiveLockReason: 'manual' | 'idle' =
     lockReason ?? (expiredOnOpen ? 'idle' : 'manual')
 
-  useEffect(() => { if (!locked) void captureStoreDeviceSessionTarget() }, [locked])
+  useEffect(() => {
+    if (locked) return
+    void captureStoreDeviceSessionTarget()
+    const onOnline = () => {
+      if (!window.localStorage.getItem('lh_store_device_revoke_target')) {
+        void captureStoreDeviceSessionTarget()
+      }
+    }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+  }, [locked])
 
   const lockScreen = useCallback((reason: 'manual' | 'idle', revoke = true) => {
     cancelPendingStoreDeviceServerTouch()
@@ -141,12 +155,12 @@ export default function StoreDeviceShell({
     document.documentElement.dataset.storeDevice = 'true'
     syncStoreDeviceStateFromStorage()
     const currentLock = getStoreDeviceLockReason()
-    const currentLastActive = getStoreDeviceLastActiveAt()
+    const currentIdleElapsed = getStoreDeviceIdleElapsedMs()
     if (
       currentLock === null
       && idleTimeoutMs > 0
-      && currentLastActive !== null
-      && Date.now() - currentLastActive >= idleTimeoutMs
+      && currentIdleElapsed !== null
+      && currentIdleElapsed >= idleTimeoutMs
     ) {
       lockScreen('idle')
     } else if (currentLock === null) {
@@ -177,8 +191,8 @@ export default function StoreDeviceShell({
         }
         return
       }
-      const lastActive = getStoreDeviceLastActiveAt()
-      if (idleTimeoutMs > 0 && lastActive !== null && Date.now() - lastActive >= idleTimeoutMs) {
+      const resumeIdleElapsed = getStoreDeviceIdleElapsedMs()
+      if (idleTimeoutMs > 0 && resumeIdleElapsed !== null && resumeIdleElapsed >= idleTimeoutMs) {
         lockScreen('idle')
       }
     }
@@ -204,10 +218,16 @@ export default function StoreDeviceShell({
   useEffect(() => {
     if (!locked || !pendingLogout) return
     const flushPendingLogout = async () => {
-      const result = awaitingReloginRef.current ? await confirmStoreDeviceLogoutAfterReconnect() : null
+      const hasTarget = Boolean(window.localStorage.getItem('lh_store_device_revoke_target'))
+      const result = awaitingReloginRef.current
+        ? await confirmStoreDeviceLogoutAfterReconnect()
+        : !hasTarget
+          ? await probeLockedStoreDeviceSessionWithoutTarget()
+          : null
       if (result === 'active') { setSessionExpired(false); setReloginNeedsConfirmation(true); return }
       const revoked = result === null ? await revokeStoreDeviceServerSession(true) : result === 'done'
       if (revoked) {
+        setReloginNeedsConfirmation(false)
         setReloginWaitingOnline(false)
         if (awaitingReloginRef.current) {
           awaitingReloginRef.current = false
@@ -283,15 +303,17 @@ export default function StoreDeviceShell({
     const scheduleFromLatestActive = () => {
       window.clearTimeout(timerId)
       const now = Date.now()
-      const lastActive = getStoreDeviceLastActiveAt() ?? ensureStoreDeviceLastActiveAt(now)
-      const remaining = idleTimeoutMs - (now - lastActive)
+      if (getStoreDeviceLastActiveAt() === null) {
+        ensureStoreDeviceLastActiveAt(now)
+      }
+      const elapsed = getStoreDeviceIdleElapsedMs(now) ?? 0
+      const remaining = idleTimeoutMs - elapsed
       if (remaining <= 0) {
         lockScreen('idle')
         return
       }
       timerId = window.setTimeout(() => {
-        const latest = getStoreDeviceLastActiveAt() ?? lastActive
-        if (Date.now() - latest >= idleTimeoutMs) {
+        if ((getStoreDeviceIdleElapsedMs() ?? 0) >= idleTimeoutMs) {
           lockScreen('idle')
         } else {
           scheduleFromLatestActive()
@@ -306,17 +328,23 @@ export default function StoreDeviceShell({
       touchStoreDeviceLastActiveAt(now)
       scheduleFromLatestActive()
       if (event.type !== 'focusin') {
-        notifyStoreDeviceServerTouchIfDue(now)
+        notifyStoreDeviceServerTouchIfDue(now, STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS, idleTimeoutMs)
       }
+    }
+
+    const onOnline = () => {
+      flushUrgentStoreDeviceServerTouchOnOnline(Date.now(), STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS, idleTimeoutMs)
     }
 
     const events = ['pointerdown', 'keydown', 'touchstart', 'wheel', 'input', 'click', 'focusin'] as const
     for (const eventName of events) {
       window.addEventListener(eventName, onHumanActivity, { passive: true })
     }
+    window.addEventListener('online', onOnline)
     return () => {
       window.clearTimeout(timerId)
       cancelPendingStoreDeviceServerTouch()
+      window.removeEventListener('online', onOnline)
       for (const eventName of events) {
         window.removeEventListener(eventName, onHumanActivity)
       }

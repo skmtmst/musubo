@@ -3,6 +3,7 @@ import type { BroadcastApprovalState, HqBroadcastPreflight } from '@line-crm/sha
 import { getBroadcastApprovalThreshold } from '../broadcasts/broadcast-approval/index.js';
 import { StampError } from '../../services/visit-stamps.js';
 import { preflightHqBroadcast, getHqBroadcastRun } from './preflight.js';
+import { TAP_EXTRAS_CONFLICT } from '../broadcasts/broadcast-tap-extras-guard/index.js';
 
 type Run=Awaited<ReturnType<typeof getHqBroadcastRun>>;
 type Approval=BroadcastApprovalState['approval'];
@@ -27,7 +28,12 @@ export async function hqBroadcastApprovalState(db:D1Database,run:Run,actorId:str
 }
 export async function updateHqApproval(db:D1Database,run:Run,actorId:string,action:'request'|'approve'|'reject'|'cancel',body:Record<string,unknown>) {
   if(run.status!=='prepared'||!Number.isSafeInteger(body.expectedVersion))throw new StampError('下書きと版を確認してください',409);
-  const state=await hqBroadcastApprovalState(db,run,actorId),now=new Date().toISOString();
+  const checks=await preflightHqBroadcast(db,run,false);
+  if(action==='request'){
+    const conflict=checks.filter(t=>!t.excluded).flatMap(t=>t.blockedReasons).find(reason=>reason.includes(TAP_EXTRAS_CONFLICT));
+    if(conflict)throw new StampError(conflict);
+  }
+  const state=await hqBroadcastApprovalState(db,run,actorId,checks),now=new Date().toISOString();
   let approval:Approval={...state.approval};
   if(action==='request') {
     const candidates=await hqBroadcastApprovalCandidates(db,run.tenant_id);

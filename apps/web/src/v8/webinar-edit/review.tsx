@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Check, Play, Send } from 'lucide-react'
 import { CreatePage } from '@/components/templates'
 import Button from '@/components/shared/button'
+import { useInAppNavigate } from '@/components/shared/list-navigation'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useTestRecipients } from './use-test-recipients'
@@ -40,6 +41,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
   const { webinar, editor, readOnly } = ctx
   const localOpsRef = useRef(new Set<string>())
   const opsSet = inFlightOps ?? localOpsRef.current
+  const navigate = useInAppNavigate()
   const aliveRef = useRef(true)
   const webinarIdRef = useRef(webinar.id)
   webinarIdRef.current = webinar.id
@@ -148,7 +150,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
       await webinarApi.publish(targetId, checked.data.version)
       if (!aliveRef.current || webinarIdRef.current !== targetId) return
       ctx.onPublished()
-      window.location.assign(`/webinars/published?id=${encodeURIComponent(targetId)}`)
+      navigate(`/webinars/published?id=${encodeURIComponent(targetId)}`)
     } catch (cause) {
       if (aliveRef.current && webinarIdRef.current === targetId) {
         const fieldFailure = saveErrors.capture(cause)

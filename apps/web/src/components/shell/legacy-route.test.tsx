@@ -12,6 +12,7 @@ vi.mock('@/components/shared/list-navigation', async importOriginal => ({
 afterEach(() => { cleanup(); state.replace.mockClear(); window.history.replaceState(null, '', '/') })
 
 it.each([
+  ['/restaurant-test/stores/new', 'step=2&channelId=old', '/accounts/new', 'LINEアカウントを登録'],
   ['/conversions', 'tab=offers&q=春', '/affiliates?tab=offers&q=%E6%98%A5', '成果とアフィリエイト'],
   ['/affiliate-offers', 'q=a', '/affiliates?q=a&tab=offers', '成果とアフィリエイト'],
   ['/settings/features', '', '/settings', '機能設定'],

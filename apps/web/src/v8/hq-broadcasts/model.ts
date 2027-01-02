@@ -7,6 +7,7 @@ import { scheduledJstIso } from '@/lib/jst-datetime'
  * 口の形は `@line-crm/shared` の HqBroadcast*（正本は apps/worker/src/services/hq-broadcasts.ts）。
  */
 import type { HqBroadcastPreflight, HqBroadcastRun } from '@line-crm/shared'
+import type { ReasonListItem } from '@/components/shared/reason-list'
 import type { StatusBadgeTone } from '@/components/shared/status-badge'
 import type { InsertTokenSpec } from '@/components/shared/insert-tokens'
 import { formatNumber as polishFormatNumber } from '@/lib/format'
@@ -68,6 +69,9 @@ export function runTitle(body: string): string {
 export function preflightStatusView(p: HqBroadcastPreflight, body = ''): { label: string; tone: StatusBadgeTone } {
   const reasons = p.blockedReasons
   if (reasons.length === 0) return { label: '足りる', tone: 'success' }
+  // 追加処理の理由にはボタンの名前が入るので、ほかの言葉より先に見分ける。
+  const tapExtras = reasons.find((r) => r.includes('押されたときの追加処理が付いているため'))
+  if (tapExtras) return { label: tapExtras.includes('クリックの計測がオフ') ? 'リンクの計測がオフ' : '追加処理が使えない', tone: 'warning' }
   if (p.paused || reasons.some((r) => r.includes('停止'))) return { label: '配信を止めている', tone: 'neutral' }
   if (reasons.some((r) => r.includes('LINEに接続'))) return { label: 'LINE の接続切れ', tone: 'danger' }
   if (reasons.some((r) => r.includes('送信枠が足りません'))) {
@@ -116,10 +120,8 @@ export type ResultTarget = HqBroadcastRun['targets'][number]
 
 /** 送った結果の店ごとの札。 */
 export function resultStatusView(t: ResultTarget): { label: string; tone: StatusBadgeTone } {
-  if (t.excluded || t.status === 'excluded') {
-    const why = excludedReason(t)
-    return { label: why ? `外した（${why}）` : '外した', tone: 'neutral' }
-  }
+  /* 送らない理由は、札ではなく表の下の一覧（blockedReasonLines）に全文で出す。 */
+  if (t.excluded || t.status === 'excluded') return { label: '外した', tone: 'neutral' }
   if (!['cancelled', 'draft', 'prepared', 'scheduled', 'sending', 'sent', 'needs_confirmation', 'failed', 'partial_failed'].includes(t.status)) return { label: '状態を確認できません', tone: 'neutral' }
   if (t.status === 'cancelled') return { label: '取り消した', tone: 'neutral' }
   if (t.stopped && t.status !== 'sent' && t.status !== 'needs_confirmation') return { label: '止めた', tone: 'neutral' }
@@ -133,17 +135,19 @@ export function resultStatusView(t: ResultTarget): { label: string; tone: Status
   return { label: '下書き', tone: 'neutral' }
 }
 
-/** 除外理由の短い表現（API の blockedReasons から組み立てる）。 */
-export function excludedReason(t: Pick<HqBroadcastPreflight, 'blockedReasons' | 'paused'>): string {
-  const reasons = t.blockedReasons
-  if (reasons.length === 0) return ''
-  if (t.paused || reasons.some((r) => r.includes('停止'))) return '配信を止めている'
-  if (reasons.some((r) => r.includes('LINEに接続'))) return 'LINE の接続切れ'
-  if (reasons.some((r) => r.includes('送信枠'))) return '枠が足りない'
-  if (reasons.some((r) => r.includes('タグ'))) return 'タグが無い'
-  if (reasons.some((r) => r.includes('共通情報'))) return '共通情報が無い'
-  if (reasons.some((r) => r.includes('友だちが0人'))) return '友だちが0人'
-  return ''
+/**
+ * 送らない理由の全文を、表の下の一覧に出す形へ並べる。同じ文の店は1行にまとめる。
+ * `unit` は「ほか 2店」の数え方。
+ */
+export function blockedReasonLines(targets: readonly Pick<HqBroadcastPreflight, 'accountName' | 'blockedReasons'>[], unit: '店' | 'アカウント'): ReasonListItem[] {
+  const stores = new Map<string, string[]>()
+  for (const t of targets) for (const reason of new Set(t.blockedReasons)) stores.set(reason, [...(stores.get(reason) ?? []), t.accountName])
+  return [...stores].map(([text, names]) => ({
+    id: text,
+    subject: names.length > 1 ? `${names[0]} ほか ${names.length - 1}${unit}` : names[0],
+    subjectFull: names.join('・'),
+    text,
+  }))
 }
 
 /** 届いたか確かめられなかった人数（送達不明）。失敗と混ぜない。 */

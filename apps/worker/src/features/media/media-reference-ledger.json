@@ -1861,6 +1861,11 @@
     "payload_json"
    ]
   },
+  "salon_visit_chart_photos": {
+   "otherStore": [
+    "r2_key"
+   ]
+  },
   "saved_search_revisions": {
    "notMedia": [
     "conditions_json"

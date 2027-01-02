@@ -1,3 +1,5 @@
+import { tapExtrasErrorBody } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
+import { scenarioTapExtrasProblem } from '../features/scenarios/scenario-tap-extras/index.js';
 import { prepareQuestionActionsDetail, questionInheritedActions } from '../services/question-choice-actions.js';
 import { jstCalendar as japanCalendar, type SegmentCondition } from '@line-crm/shared';
 import { validateConditionForStorage } from './scenario-condition-validation.js';
@@ -201,6 +203,18 @@ export const put__api_scenarios_id_steps_stepId_1 = async (c: Context<Env, "/api
     if (!message.ok) {
       const { ok: _ok, ...failure } = message;
       return inputError(c, { success: false, ...failure }, 422, ["messageType","messageContent"]);
+    }
+
+    // 下書きの通は途中の中身で残せる。中身を変える時と、下書きを外す時に確かめる。
+    const touchesMessage = effectiveMessageType !== undefined || body.isDraft === false;
+    if (touchesMessage && body.isDraft !== true && !body.question) {
+      const saved = await c.env.DB.prepare('SELECT message_type, message_content, is_draft, question_json FROM scenario_steps WHERE id = ? AND scenario_id = ?')
+        .bind(stepId, scenarioId).first<{ message_type: string; message_content: string; is_draft: number | null; question_json: string | null }>();
+      const sends = body.isDraft === false || !saved?.is_draft;
+      const asksQuestion = body.question === undefined && Boolean(saved?.question_json);
+      const extrasProblem = saved && sends && !asksQuestion
+        ? scenarioTapExtrasProblem(effectiveMessageType ?? saved.message_type, effectiveMessageContent ?? saved.message_content) : null;
+      if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 422, ['messageContent']);
     }
 
     let targetJson: string | null | undefined;

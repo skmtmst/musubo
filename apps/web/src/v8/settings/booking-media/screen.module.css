@@ -23,6 +23,8 @@
 
 .headActions {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: var(--tpl-e49-gap-s);
 }

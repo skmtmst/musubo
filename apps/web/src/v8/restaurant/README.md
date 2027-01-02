@@ -22,7 +22,7 @@
 - `/restaurant-test/tables` → [app/restaurant-test/tables/page.tsx](../../app/restaurant-test/tables/page.tsx)
 - `/restaurant-test/terms` → [app/restaurant-test/terms/page.tsx](../../app/restaurant-test/terms/page.tsx)
 
-本体：[approvals/approvals.tsx](approvals/approvals.tsx)、[close-tasks/close-tasks.tsx](close-tasks/close-tasks.tsx)、[dashboard/entry.tsx](dashboard/entry.tsx)、[delivery/delivery.tsx](delivery/delivery.tsx)、[google/google.tsx](google/google.tsx)、[inventory/inventory.tsx](inventory/inventory.tsx)、[line-followup/line-followup.tsx](line-followup/line-followup.tsx)、[menu/edit.tsx](menu/edit.tsx)、[menu/menu.tsx](menu/menu.tsx)、[organization/organization.tsx](organization/organization.tsx)、[reservations/reservations.tsx](reservations/reservations.tsx)、[seat-waitlist/seat-waitlist-page.tsx](seat-waitlist/seat-waitlist-page.tsx)、[store-new/store-new.tsx](store-new/store-new.tsx)、[tables/tables.tsx](tables/tables.tsx)、[terms/terms.tsx](terms/terms.tsx)
+本体：[approvals/approvals.tsx](approvals/approvals.tsx)、[close-tasks/close-tasks.tsx](close-tasks/close-tasks.tsx)、[dashboard/entry.tsx](dashboard/entry.tsx)、[delivery/delivery.tsx](delivery/delivery.tsx)、[google/google.tsx](google/google.tsx)、[inventory/inventory.tsx](inventory/inventory.tsx)、[line-followup/line-followup.tsx](line-followup/line-followup.tsx)、[menu/edit.tsx](menu/edit.tsx)、[menu/menu.tsx](menu/menu.tsx)、[organization/organization.tsx](organization/organization.tsx)、[reservations/reservations.tsx](reservations/reservations.tsx)、[seat-waitlist/seat-waitlist-page.tsx](seat-waitlist/seat-waitlist-page.tsx)、[tables/tables.tsx](tables/tables.tsx)、[terms/terms.tsx](terms/terms.tsx)
 
 ## 外に見せる名前（index.ts）
 
@@ -59,7 +59,7 @@
 - [seat-waitlist/index.ts](seat-waitlist/index.ts)：`SeatWaitlistPage`・`useSeatWaitlistToday`・`TODAY_WAITLIST_ROWS`・`SeatWaitlistToday`・`seatWaitlistHref`
 - [seat-waitlist/public/links/index.ts](seat-waitlist/public/links/index.ts)：`seatWaitlistHref`
 - [seat-waitlist/public/today/index.ts](seat-waitlist/public/today/index.ts)：`useSeatWaitlistToday`・`TODAY_WAITLIST_ROWS`・`SeatWaitlistToday`
-- [store-new/index.ts](store-new/index.ts)：`StoreNewV8`・`TermsBody`・`termsSectionId`
+- [store-new/index.ts](store-new/index.ts)：`TermsBody`・`termsSectionId`
 - [store-new/public/terms-body/index.ts](store-new/public/terms-body/index.ts)：`TermsBody`・`termsSectionId`
 - [tables/index.ts](tables/index.ts)：`TablesPage`
 - [terms/index.ts](terms/index.ts)：`TermsV8`
@@ -122,7 +122,6 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [reservations/reservations.test.tsx](reservations/reservations.test.tsx)
 - [seat-waitlist/model.test.ts](seat-waitlist/model.test.ts)
 - [seat-waitlist/seat-waitlist-page.test.tsx](seat-waitlist/seat-waitlist-page.test.tsx)
-- [store-new/terms-state.test.ts](store-new/terms-state.test.ts)
 - [tables/tables.test.tsx](tables/tables.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/restaurant`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

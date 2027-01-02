@@ -481,6 +481,11 @@ async function purgeOneTenant(
   out: OneTenantResult,
   pass: PurgePass,
 ): Promise<OneTenantResult> {
+  if (await env.DB.prepare(`SELECT 1 FROM salon_visit_chart_photos p JOIN line_accounts a ON a.id=p.line_account_id WHERE a.tenant_id=? AND p.purge_status='uploading' AND julianday(p.upload_expires_at)>julianday(?) LIMIT 1`).bind(tenant.id,now).first()) {
+    out.finished = false;
+    out.failure = { table: 'salon_visit_chart_photos', failureCode: 'upload_lease_running', r2DeletedBeforeFailure: 0 };
+    return out;
+  }
   const allowed=await env.DB.prepare(`SELECT 1 WHERE 1=1${pass.still}`).bind(...pass.stillParams).first();
   if(allowed && !pass.loginOnly) {
     const accounts=(await env.DB.prepare('SELECT id FROM line_accounts WHERE tenant_id=? UNION SELECT line_account_id AS id FROM affiliate_payout_batches WHERE organization_id=?').bind(tenant.id,tenant.id).all<{id:string}>()).results;

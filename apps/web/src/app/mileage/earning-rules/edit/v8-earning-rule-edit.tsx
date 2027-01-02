@@ -42,6 +42,7 @@ import { PREVIEW_SAMPLE } from '@/components/shared/preview-sample'
 import { useInsertTokenNames } from '@/lib/use-insert-token-names'
 import { ApiError, api, type MileageEarningRuleV6 } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
+import { useInAppNavigate } from '@/components/shared/list-navigation'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { useResponseGate } from '@/lib/use-response-gate'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
@@ -60,6 +61,7 @@ import { emptyValue } from '@/components/shared/empty-value'
 type LoadState = 'loading' | 'ready' | 'error' | 'missing'
 
 function EditInner() {
+  const navigate = useInAppNavigate()
   const role = useStaffRole()
   const permitted = canManageRole(role)
   const lockReason = usePermissionLockReason(permitted, 'manager')
@@ -194,7 +196,7 @@ function EditInner() {
     notification: { enabled: notifyFriend, messageTemplate },
   }
   const dirty = canEdit && state === 'ready' && JSON.stringify(draftPayload) !== originalDraft
-  const { leaveTarget, confirmLeave, cancelLeave } = useUnsavedGuard({ dirty, busy: saving })
+  const { leaveTarget, confirmLeave, cancelLeave, disarm } = useUnsavedGuard({ dirty, busy: saving })
 
   /* 保存で落ちた欄は、その欄の真下に理由を出して移る。 */
   const fields = useFormErrors()
@@ -222,7 +224,8 @@ function EditInner() {
         draft: draftPayload,
       })
       if (!res.success) throw new Error(res.error)
-      window.location.href = '/mileage?tab=earning-rules'
+      disarm()
+      navigate('/mileage?tab=earning-rules')
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setConflict(true)

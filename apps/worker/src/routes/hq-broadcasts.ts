@@ -37,7 +37,7 @@ hqBroadcasts.onError((e, c) => {
 hqBroadcasts.use('/api/hq/broadcasts/*',requireRole('owner','admin'),async(c,next)=>{await hqBroadcastAuthority(dbFor(c.env),c.get('staff'),['GET','HEAD'].includes(c.req.method));await next();});
 hqBroadcasts.get('/api/hq/broadcasts',async c=>{
   const db=dbFor(c.env),a=await hqBroadcastAuthority(db,c.get('staff'),['GET','HEAD'].includes(c.req.method));
-  const result=await listHqBroadcasts(db,a.tenantId,{from:c.req.query('from'),to:c.req.query('to'),q:c.req.query('q'),status:c.req.query('status'),folderId:c.req.query('folderId'),limit:c.req.query('limit'),cursor:c.req.query('cursor'),sort:c.req.query('sort')});
+  const result=await listHqBroadcasts(db,a.tenantId,{from:c.req.query('from'),to:c.req.query('to'),q:c.req.query('q'),status:c.req.query('status'),folderId:c.req.query('folderId'),limit:c.req.query('limit'),cursor:c.req.query('cursor'),afterAt:c.req.query('afterAt'),afterId:c.req.query('afterId'),sort:c.req.query('sort')});
   return c.json(buildOffsetListResponse({ success:true,...result, items: result.data, total: result.pagination.total, paging: { limit: result.pagination.limit }, sort: [{field:'at',direction:c.req.query('sort') === 'oldest' ? 'asc' : 'desc'},{field:'id',direction:c.req.query('sort') === 'oldest' ? 'asc' : 'desc'}] }));
 });
 hqBroadcasts.get('/api/hq/broadcasts/test-recipients',async c=>{

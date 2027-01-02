@@ -42,6 +42,7 @@ import StopNotice, { StopFixButton } from '@/components/shared/stop-notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card';
 import { RequiredBadge } from '@/components/shared/form-controls';
 import FolderSelect from '@/components/shared/folder-select';
+import ReasonList from '@/components/shared/reason-list'
 import StatusBadge from '@/components/shared/status-badge';
 import { CreatePage } from '@/components/templates/create-page';
 import { CreatePreviewNote, CreateSummaryCard } from '@/components/templates/create-parts';
@@ -61,7 +62,7 @@ import { useStaffRole } from '@/lib/staff-role';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
 import RowMenu from './row-menu';
-import { ASSET_KIND, STORE_INSERT_CHIPS, type HqKind, jpDateTime, preflightStatusView, previewText, runPeople, sendTotals, splitPreflightRows, toApiContent } from './model';
+import { ASSET_KIND, STORE_INSERT_CHIPS, type HqKind, blockedReasonLines, jpDateTime, preflightStatusView, previewText, runPeople, sendTotals, splitPreflightRows, toApiContent } from './model';
 import { HQ_KIND_LABEL, bubbleFromTemplate, emptyContent, fromApiBubble, hqBubbleProblem, previewBubbleOf, bubbleFromHostContent, hostContentOfBubble, templateContentOfBubble, hqBubbleSummary, notYetText, toApiBubble } from './bubbles';
 import HqTemplatePicker from './template-picker';
 import HqBroadcastSourcePicker, { broadcastPickerItem } from './source-picker';
@@ -1168,7 +1169,7 @@ export default function HqBroadcastCreate() {
                                 <RowMenu
                                   subjectName={p.accountName}
                                   items={p.blockedReasons.length > 0
-                                    ? [{ id: 'why', label: `外す理由：${p.blockedReasons.join('・')}`, disabled: true, disabledReason: '直すと次から送れます', onSelect: () => {} }]
+                                    ? [{ id: 'why', label: `外す理由：${statusView.label}`, disabled: true, disabledReason: '直すと次から送れます', onSelect: () => {} }]
                                     : [{ id: 'toggle', label: p.excluded ? 'このアカウントに送る' : 'このアカウントを外す', onSelect: () => void toggleExclude(p) }]}
                                 />
                               </Td>
@@ -1189,6 +1190,7 @@ export default function HqBroadcastCreate() {
                         ) : null}
                       </tbody>
                     </DataTable>
+                    <ReasonList title="外す理由" items={blockedReasonLines(checks, 'アカウント')} />
                     {totals ? (
                       <p className={styles.totals}>
                         <span className={styles.totalSend}>{`送る：${formatNumber(totals.sendStores)}アカウント・${formatNumber(totals.sendPeople)} 人`}</span>
@@ -1298,7 +1300,7 @@ export default function HqBroadcastCreate() {
         title="テンプレートとして保存する"
         description={`${openBubble + 1} 通目の吹き出しを保存します。ほかの吹き出しは含みません。保存したテンプレートはアカウントへ配れます。`}
         confirmLabel="保存する"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         busy={saveTplBusy}
         error={saveTplError || undefined}
         onConfirm={() => saveAsTemplate()}
@@ -1312,7 +1314,7 @@ export default function HqBroadcastCreate() {
         title="詳細条件で絞り込む"
         description="条件に当てはまる友だちに送ります。タグ・シナリオは、送るアカウントごとに同じ名前のものを使います。"
         confirmLabel="この条件にする"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         onCancel={() => { setConditionOpen(false); if (!pruneCondition(condition) && !savedName) setAudience('all') }}
         onConfirm={() => { setCondition(conditionDraft); setConditionOpen(false); setAudience('advanced') }}
       >

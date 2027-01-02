@@ -122,6 +122,9 @@ function sentText(): string | undefined {
   return (line.broadcasts.at(-1)?.[0] as { text?: string } | undefined)?.text;
 }
 
+/** 送信権を取った直後に、送信準備が最初に流す更新。失敗や停止をここで起こす。 */
+const SEND_PREP_SQL = "UPDATE broadcasts SET status='sending' WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?";
+
 describe('予約配信の共通情報は予約したときの版で送る', () => {
   let store: SqliteD1;
 
@@ -574,14 +577,14 @@ describe('予約配信の共通情報は予約したときの版で送る', () =
     const pinnedBefore = row(store, reserved.id)!;
     store.raw.prepare(`UPDATE common_vars SET value = '予約後の店名', version = 4 WHERE id = 'var-shop'`).run();
 
-    // 送信権を取った直後の送信準備（updateBroadcastStatus）で失敗させる。
+    // 送信権を取った直後の送信準備で失敗させる。
     let failOnce = true;
     const failingDb = new Proxy(store.db, {
       get(target, property, receiver) {
         if (property === 'prepare') {
           return (sql: string) => {
             const stmt = target.prepare(sql);
-            if (failOnce && sql.trim() === 'UPDATE broadcasts SET status = ? WHERE id = ?') {
+            if (failOnce && sql.trim() === SEND_PREP_SQL) {
               failOnce = false;
               return new Proxy(stmt, {
                 get(sTarget, sProp, sReceiver) {
@@ -667,7 +670,7 @@ describe('予約配信の共通情報は予約したときの版で送る', () =
         if (property === 'prepare') {
           return (sql: string) => {
             const stmt = target.prepare(sql);
-            if (!intervened && sql.trim() === 'UPDATE broadcasts SET status = ? WHERE id = ?') {
+            if (!intervened && sql.trim() === SEND_PREP_SQL) {
               intervened = true;
               return new Proxy(stmt, {
                 get(sTarget, sProp, sReceiver) {
@@ -734,7 +737,7 @@ describe('予約配信の共通情報は予約したときの版で送る', () =
         if (property === 'prepare') {
           return (sql: string) => {
             const stmt = target.prepare(sql);
-            if (!intervened && sql.trim() === 'UPDATE broadcasts SET status = ? WHERE id = ?') {
+            if (!intervened && sql.trim() === SEND_PREP_SQL) {
               intervened = true;
               return new Proxy(stmt, {
                 get(sTarget, sProp, sReceiver) {

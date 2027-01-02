@@ -28,20 +28,19 @@ import { useTableDefinition } from '../booking-kit/use-table-definition'
 import type { RestaurantTableDefinition } from '../booking-kit/table-definition'
 import { toYmd } from '@/v8/restaurant/front-desk/public/slots/index'
 import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snapshot'
+import { denyPreviousView, isPreviousViewDenied, isViewDenied, usePreviousViewDenied } from '@/lib/previous-view-denied'
+import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
+import { staffIdentityGeneration } from '@/lib/staff-identity-state'
+import type { StoreMedium } from './store-medium'
+import { slimStoreTodaySnapshot, type StoreTodaySnapshot } from './store-today-snapshot'
+
+export type { StoreMedium } from './store-medium'
 
 /** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
 const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
-type StoreTodaySnapshot = { snapshot: RestaurantSnapshot; storeId: string; today: RestaurantReservation[] | null; rotation: RestaurantRotation | null; media: StoreMedium[] | null; closeTasks: RestaurantChannelCloseTask[] | null; hours: RestaurantOpeningDay[] | null }
-export function storeTodaySnapshotKey(accountId: string, day: string): string {
-  return `store-today:${accountId}|${day}`
-}
-
-/** 予約サイト・グルメ媒体の1行。リンク（店舗ページ・管理画面）は「予約サイト・グルメ媒体」の設定（media-links）で保存したもの。 */
-export type StoreMedium = {
-  code: string
-  name: string
-  storePageUrl?: string | null
-  adminUrl?: string | null
+/** 前回の表示の鍵。予約のお名前を含むので、本人と権限が同じ時だけ読めるように分ける。 */
+export function storeTodaySnapshotKey(accountId: string, owner: string, day: string): string {
+  return `store-today:${accountId}|${owner}|${day}`
 }
 
 type ChannelRow = { code: string; name: string; receiveMethod?: string; storePageUrl?: string | null; adminUrl?: string | null }
@@ -64,10 +63,27 @@ export type StoreToday = {
   settled?: boolean
   /** 最新を読み終えるまで、この端末に残した前回の表示を出している。 */
   showingPrevious?: boolean
+  /** サーバーで確かめた、いま選んでいる店。確かめ終わるまで・確かめられない時は空。 */
+  confirmedStoreId?: string
   loading: boolean
   error: unknown
   updatedAt: Date | null
   reload: () => Promise<void>
+  /** 今日の予約の読み取りだけの結果。媒体や知らせを読めない時も、予約が読めていれば入る。どの店の何日の物かを一緒に持つ。 */
+  dayReservations?: DayReservations | null
+  /** 最後の今日の予約の読み取りに失敗した。dayReservations が残っていても最新ではない。 */
+  dayReservationsFailed?: boolean
+}
+
+export type DayReservations = {
+  accountId: string
+  storeId: string
+  /** 読んだ予約の日（YYYY-MM-DD）。 */
+  day: string
+  rows: RestaurantReservation[]
+  readAt: Date
+  /** この端末に残した前回の内容。 */
+  previous: boolean
 }
 
 /** 受信の口だけの物（手入力・レストランボード・レス在庫）は媒体の一覧に出さない。 */
@@ -127,6 +143,8 @@ export function selectAccountStore(stores: RestaurantStore[], accountId: string,
 export function useStoreToday(accountId: string | null): StoreToday {
   const [snapshot, setSnapshot] = useState<RestaurantSnapshot | null>(null)
   const [storeSelection, setStoreSelection] = useState<{ account: string; id: string } | null>(null)
+  // いま選んでいる店だけを先に確かめた結果。前回の表示を出してよいかにだけ使い、操作の店は storeSelection で決める。
+  const [confirmedSelection, setConfirmedSelection] = useState<{ account: string; id: string } | null>(null)
   const storeId = storeSelection?.account === accountId ? storeSelection.id : ''
   const scope = useRef({ accountId, generation: 0 })
   if (scope.current.accountId !== accountId) scope.current = { accountId, generation: scope.current.generation + 1 }
@@ -134,6 +152,10 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const storeRequest = useRef(0)
   const { begin, accept, tableDefinition } = useTableDefinition(accountId, snapshot)
   const [today, setToday] = useState<RestaurantReservation[] | null>(null)
+  const [dayRead, setDayRead] = useState<DayReservations | null>(null)
+  const dayReadRef = useRef(dayRead)
+  dayReadRef.current = dayRead
+  const [dayReadFailed, setDayReadFailed] = useState(false)
   const [rotation,setRotation]=useState<RestaurantRotation|null>(null)
   const [media, setMedia] = useState<StoreMedium[] | null>(null)
   const [closeTasks, setCloseTasks] = useState<RestaurantChannelCloseTask[] | null>(null)
@@ -175,9 +197,15 @@ export function useStoreToday(accountId: string | null): StoreToday {
     }
     setLoading(true)
     try {
+      const current = () => generation === scope.current.generation && request === snapshotRequest.current
+      const context = Promise.resolve().then(() => restaurantTestApi.storeContext(accountId))
+      void context.then((result) => {
+        const id = result.data.selectedStore?.id
+        if (current()) setConfirmedSelection(id ? { account: accountId, id } : null)
+      }).catch(() => { if (current()) setConfirmedSelection(null) })
       const [snapshotResult, contextResult] = await Promise.allSettled([
         restaurantTestApi.snapshot(accountId, { from: range.from, to: range.to, limit: 500, offset: 0 }),
-        restaurantTestApi.storeContext(accountId),
+        context,
       ])
       if (generation !== scope.current.generation || request !== snapshotRequest.current) return
       if (snapshotResult.status === 'rejected') throw snapshotResult.reason
@@ -187,10 +215,14 @@ export function useStoreToday(accountId: string | null): StoreToday {
       if (contextResult.status === 'rejected') throw contextResult.reason
       const selected = selectAccountStore(snap.data.stores, accountId, contextResult.value.data.selectedStore?.id)
       setStoreSelection(selected ? { account: accountId, id: selected } : null)
+      setConfirmedSelection(selected ? { account: accountId, id: selected } : null)
       setError(null)
       return selected
     } catch (caught) {
-      if (generation === scope.current.generation && request === snapshotRequest.current) { setStoreSelection(null); setError(caught) }
+      if (generation === scope.current.generation && request === snapshotRequest.current) {
+        if (isViewDenied(caught)) { denyPreviousView(accountId); setSnapshot(null); setDayRead(null) }
+        setStoreSelection(null); setConfirmedSelection(null); setError(caught)
+      }
     } finally {
       if (generation === scope.current.generation && request === snapshotRequest.current) { setLoading(false); setSettledGeneration(generation) }
     }
@@ -200,42 +232,77 @@ export function useStoreToday(accountId: string | null): StoreToday {
     if (!accountId || !storeId) return
     const generation = scope.current.generation
     const request = ++storeRequest.current
+    const session = staffIdentityGeneration()
     const day = toYmd(new Date())
+    const readDay = async () => {
+      const current = () => generation === scope.current.generation && request === storeRequest.current
+      try {
+        const res = await restaurantTestApi.reservationsDay(accountId, storeId, day)
+        if (!Array.isArray(res.data?.reservations)) throw new Error('invalid_store_response')
+        if (current()) { setDayRead({ accountId, storeId, day, rows: res.data.reservations, readAt: new Date(), previous: false }); setDayReadFailed(false) }
+        return res
+      } catch (caught) {
+        if (current()) {
+          setDayReadFailed(true)
+          // 見る権限が無くなった人には、前に読めた内容も出さない。
+          if (isViewDenied(caught)) setDayRead(null)
+        }
+        throw caught
+      }
+    }
     try {
       const [rotation, reservations, media, tasks] = await Promise.all([
         Promise.resolve().then(()=>restaurantTestApi.rotation(accountId,storeId,day)).then(r=>r.data).catch(()=>null),
-        restaurantTestApi.reservationsDay(accountId, storeId, day),
+        readDay(),
         loadStoreMedia(accountId, storeId),
         restaurantTestApi.channelCloseTasks(accountId, storeId),
       ])
-      if (!Array.isArray(reservations.data?.reservations) || !Array.isArray(tasks.data)) throw new Error('invalid_store_response')
+      if (!Array.isArray(tasks.data)) throw new Error('invalid_store_response')
       if (generation !== scope.current.generation || request !== storeRequest.current) return
       setRotation(rotation); setToday(reservations.data.reservations); setMedia(media); setCloseTasks(tasks.data)
       setError(null); setUpdatedAt(new Date())
       const shownSnapshot = latest.current.snapshot
-      if (shownSnapshot) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, day), { snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours })
-    } catch (caught) { if (generation === scope.current.generation && request === storeRequest.current) setError(caught) }
+      const reader = readPreviousViewOwner()
+      if (shownSnapshot && reader && !isPreviousViewDenied(accountId) && session === staffIdentityGeneration()) writeDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, reader, day), slimStoreTodaySnapshot({ snapshot: shownSnapshot, storeId, today: reservations.data.reservations, rotation, media, closeTasks: tasks.data, hours: latest.current.hours }))
+    } catch (caught) {
+      if (generation !== scope.current.generation || request !== storeRequest.current) return
+      // どれかを見る権限が無いと分かったら、まとめて読んだ物と控えの両方を消す。
+      if (isViewDenied(caught)) { denyPreviousView(accountId); setToday(null); setRotation(null); setMedia(null); setCloseTasks(null) }
+      setError(caught)
+    }
 
   }, [accountId, storeId])
 
   useEffect(() => {
     setSnapshot(null)
     setStoreSelection(null)
+    setConfirmedSelection(null)
     setError(null)
     setUpdatedAt(null)
     void loadSnapshot()
   }, [loadSnapshot])
 
-  // 前回の表示（この端末に12時間）。最新の店舗の確認と今日の予約が届くまでの間だけ出す。
-  const previous = useMemo(
-    () => (accountId ? readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, toYmd(new Date())), STORE_TODAY_SNAPSHOT_MAX_AGE)?.value ?? null : null),
-    [accountId],
-  )
+  // 前回の表示（この端末に12時間）。同じ本人・同じ権限の物だけを、最新の店舗の確認と今日の予約が届くまでの間だけ出す。
+  const owner = usePreviousViewOwner()
+  // 最新を読めた後に店の確認からやり直す時は、入場時の控えではなく、読めた時に残した控えを読み直す。
+  const unread = updatedAt === null
+  const previousRead = useMemo(() => {
+    if (!accountId || !owner || !unread) return null
+    const day = toYmd(new Date())
+    const stored = readDeviceSnapshot<StoreTodaySnapshot>(storeTodaySnapshotKey(accountId, owner, day), STORE_TODAY_SNAPSHOT_MAX_AGE)
+    return stored ? { ...stored, day } : null
+  }, [accountId, owner, unread])
+  const previousDenied = usePreviousViewDenied(accountId)
+  const previous = previousRead?.value ?? null
 
   useEffect(() => {
     let current = true
     let hoursSeq = 0
     setToday(null)
+    // 店の確かめ直しに失敗して同じ店へ戻る間は、読めていた今日の予約を「最新でない」印つきで残す。ほかの店・アカウントの物は残さない。
+    const kept = dayReadRef.current && dayReadRef.current.accountId === accountId && (!storeId || dayReadRef.current.storeId === storeId) ? dayReadRef.current : null
+    setDayRead(kept)
+    setDayReadFailed(kept !== null)
     setRotation(null)
     setMedia(null)
     setCloseTasks(null)
@@ -275,8 +342,9 @@ export function useStoreToday(accountId: string | null): StoreToday {
     return () => { current = false }
   }, [accountId])
 
-  // 最新の今日の予約が届くまで、同じ店舗の前回の表示を出す（別の店舗の控えは出さない）。
-  const showingPrevious = Boolean(previous) && !updatedAt && (!storeId || previous!.storeId === storeId)
+  // 最新の今日の予約が届くまで、いま選んでいる店と同じと確かめた時だけ前回の表示を出す。確かめ終わるまで・確かめられない時は出さない。
+  const confirmedStoreId = confirmedSelection && confirmedSelection.account === accountId ? confirmedSelection.id : ''
+  const showingPrevious = Boolean(previous) && !previousDenied && !updatedAt && confirmedStoreId !== '' && previous!.storeId === confirmedStoreId && (!storeId || storeId === confirmedStoreId)
   const shownSnapshot = snapshot ?? (showingPrevious ? previous!.snapshot : null)
   const shownStoreId = storeId || (showingPrevious ? previous!.storeId : '')
   const store = shownSnapshot?.stores.find((s) => s.id === shownStoreId) ?? null
@@ -284,7 +352,10 @@ export function useStoreToday(accountId: string | null): StoreToday {
   const reload = useCallback(async () => { const selected = await loadSnapshot(); if (selected && selected === storeId) await loadStore() }, [loadSnapshot, loadStore, storeId])
 
   const pick = <T,>(fresh: T | null, old: T | null | undefined): T | null => fresh ?? (showingPrevious ? old ?? null : null)
+  const dayReservations: DayReservations | null = dayRead && dayRead.accountId === accountId && (dayRead.storeId === shownStoreId || (!shownStoreId && Boolean(error))) ? dayRead
+    : showingPrevious && accountId && Array.isArray(previous!.today) ? { accountId, storeId: previous!.storeId, day: previousRead!.day, rows: previous!.today, readAt: new Date(previousRead!.savedAt), previous: true } : null
   return {
+    dayReservations, dayReservationsFailed: dayReadFailed, confirmedStoreId,
     accountId: accountId ?? '', tableDefinition, snapshot: shownSnapshot, store,
     today: pick(today, previous?.today), rotation: pick(rotation, previous?.rotation), media: pick(media, previous?.media),
     closeTasks: pick(closeTasks, previous?.closeTasks), hours: pick(hours, previous?.hours),

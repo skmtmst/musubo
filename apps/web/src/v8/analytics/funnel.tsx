@@ -413,7 +413,7 @@ export default function FunnelV8({
         },
       }) : null}
       {listError ? <ListState kind="error" density="compact" error={listErrorCause} forbiddenDescription={forbiddenMessageForRole(staffRole, 'store', { error: listErrorCause })} title="ファネルを読み込めませんでした。" description={listErrorCause instanceof ApiError && (listErrorCause.status === 403 || listErrorCause.status === 429) ? undefined : '通信が切れたか、サーバが応えませんでした。登録した内容は消えていません。'} onRetry={() => setFunnelsReload((n) => n + 1)} />
-        : funnels.length === 0 ? <ListState kind="empty" title="ファネルがまだありません" description={canManage ? '段を2つ以上つないで、どこで離れているかを見られます。' : '段を2つ以上つないで、どこで離れているかを見られます。作成は統括・管理者へ依頼してください。'} action={<PermissionGatedButton allowed={canManage} need="manager" variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>} />
+        : funnels.length === 0 ? <ListState kind="empty" title="ファネルがまだありません" description={canManage ? '段を2つ以上つないで、どこで離れているかを見られます。' : '段を2つ以上つないで、どこで離れているかを見られます。作成はオーナー・管理者へ依頼してください。'} action={<PermissionGatedButton allowed={canManage} need="manager" variant="secondary" onClick={() => requestUnsavedAction(() => setCreating(true))}><Plus size={16} aria-hidden="true" />ファネルを作る</PermissionGatedButton>} />
         : <>
           <ListToolbarFrame><ListToolbarRow><RangePickerV8 customRange={customRange} onRangeChange={(range) => { setRange(range); setPicked(null) }} size="small" days={funnelDays} onChange={(days) => { setFunnelDays(days); setPicked(null); setRunning(false) }} /></ListToolbarRow></ListToolbarFrame>
           <div className={styles.controls}>

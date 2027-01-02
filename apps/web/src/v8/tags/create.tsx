@@ -47,11 +47,11 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
 export { tagNameProblem } from './tag-name'
 
 /** 付け方の3つ。行き先では作ったタグを選べるよう、先にタグを作ってから移る。 */
-type Way = { key: 'forms' | 'automations' | 'linked'; title: string; note: string; Icon: typeof Link2; href: (tagId: string) => string; next: string }
+type Way = { key: 'forms' | 'automations' | 'linked'; label: string; note: string; Icon: typeof Link2; href: (tagId: string) => string; next: string }
 const WAYS: readonly Way[] = [
-  { key: 'forms', title: '回答フォーム', note: '答えに合わせて付ける', Icon: ClipboardList, href: () => '/form-submissions', next: '付けたいフォームを開き、答えの動きでこのタグを選びます。' },
-  { key: 'automations', title: 'オートメーション', note: '決まりで自動に付ける', Icon: Workflow, href: () => '/automations', next: 'ルールを作るか開いて、行うことでこのタグを選びます。' },
-  { key: 'linked', title: 'タグ連動', note: '付いたら次の動きをする', Icon: Link2, href: (tagId: string) => `/tags/edit?id=${encodeURIComponent(tagId)}`, next: 'このタグの編集で、付いたときの動きを足します。' },
+  { key: 'forms', label: '回答フォーム', note: '答えに合わせて付ける', Icon: ClipboardList, href: () => '/form-submissions', next: '付けたいフォームを開き、答えの動きでこのタグを選びます。' },
+  { key: 'automations', label: 'オートメーション', note: '決まりで自動に付ける', Icon: Workflow, href: () => '/automations', next: 'ルールを作るか開いて、行うことでこのタグを選びます。' },
+  { key: 'linked', label: 'タグ連動', note: '付いたら次の動きをする', Icon: Link2, href: (tagId: string) => `/tags/edit?id=${encodeURIComponent(tagId)}`, next: 'このタグの編集で、付いたときの動きを足します。' },
 ]
 
 export default function TagCreateV8() {
@@ -331,12 +331,12 @@ function TagCreate() {
           <CardHeader size="stacked" title="付け方（どこで付けるか）" titleId="tag-new-ways" meta="押すと、このタグを作ってから設定の画面へ進みます。あとからでも決められます" />
           <div className={styles.waysRow}>
             {WAYS.map((item) => (
-              <GoCard key={item.key} title={item.title} note={item.note} Icon={item.Icon} onPress={() => openWay(item)} />
+              <GoCard key={item.key} title={item.label} note={item.note} Icon={item.Icon} onPress={() => openWay(item)} />
             ))}
           </div>
         </Card>
       </CreatePage>
-      <ConfirmDialog open={way !== null} title={`「${name.trim()}」を作ってから、${way?.title ?? ''}へ進みますか？`} description={`入力した内容でタグを作ります。${way?.next ?? ''}`} confirmLabel="タグを作って進む" cancelLabel="入力を続ける" busy={saving} busyLabel="作っています…" onCancel={() => setWay(null)} onConfirm={() => { if (way) requestSave(false, way) }} />
+      <ConfirmDialog open={way !== null} title={`「${name.trim()}」を作ってから、${way?.label ?? ''}へ進みますか？`} description={`入力した内容でタグを作ります。${way?.next ?? ''}`} confirmLabel="タグを作って進む" cancelLabel="入力を続ける" busy={saving} busyLabel="作っています…" onCancel={() => setWay(null)} onConfirm={() => { if (way) requestSave(false, way) }} />
       <UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="入力したタグ" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     </></SaveErrorScope>
   )

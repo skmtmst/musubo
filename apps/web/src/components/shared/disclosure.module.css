@@ -325,6 +325,9 @@
   text-overflow: ellipsis;
 }
 
+.itemSummary[data-wrap] { align-items: baseline; }
+.itemSummary[data-wrap] .itemSummaryText { white-space: normal; overflow-wrap: anywhere; }
+
 .itemDot {
   flex: 0 0 var(--polish-status-dot-size);
   inline-size: var(--polish-status-dot-size);

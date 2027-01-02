@@ -102,6 +102,7 @@ export function DisclosureNote({ children }: { children: ReactNode }) {
 export function DisclosureItem({
   title,
   summary,
+  summaryWrap = false,
   tone,
   empty = false,
   help,
@@ -118,6 +119,8 @@ export function DisclosureItem({
   badge?: ReactNode
   /** 閉じている時に見出しの下へ出す要約。開くと消える。 */
   summary?: string | null
+  /** 要約を1行に省略せず、折り返して全部見せる（閉じていても見落とせない中身の時だけ）。 */
+  summaryWrap?: boolean
   /** 要約の前の色の点。注意が要る中身があるときだけ渡す。 */
   tone?: 'danger' | 'warning'
   /** 要約が中身の無いこと（なし・—）を示す時。灰色で出す。 */
@@ -152,7 +155,7 @@ export function DisclosureItem({
           <ChevronDown aria-hidden="true" className={styles.itemChevron} data-center-row-part="icon" />
         </div>
         {shownSummary ? (
-          <p id={summaryId} className={styles.itemSummary} data-empty={empty || undefined} title={shownSummary}>
+          <p id={summaryId} className={styles.itemSummary} data-empty={empty || undefined} data-wrap={summaryWrap || undefined} title={shownSummary}>
             {tone ? <span className={styles.itemDot} data-tone={tone} aria-hidden="true" /> : null}
             <span className={styles.itemSummaryText}>{shownSummary}</span>
           </p>

@@ -524,6 +524,19 @@ describe('ルール一覧の読み込みと表示', () => {
     await render(<AutomationListV8 />)
     expect([...host.querySelectorAll('[data-row-id]')].map(row => row.getAttribute('data-row-id'))).toEqual(['large', 'small'])
   })
+
+  it('1人で試す窓はキャンセルで閉じ、テスト実行を送らない', async () => {
+    await render(<AutomationListV8 />)
+    await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="ルール「問い合わせを担当へ知らせる」の操作"]')!.click() })
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node => node.textContent?.trim() === '1人で試す')!
+    expect(item).toBeTruthy()
+    await act(async () => { item.click() })
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog?.textContent).toContain('「問い合わせを担当へ知らせる」を1人で試す')
+    const cancel = within(dialog).getByRole('button', { name: 'キャンセル' })
+    await act(async () => { cancel.click() })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
 })
 
 it('共通アクションが空のときも閲覧のみには作成入口と理由を示し、移動しない', async () => {

@@ -22,6 +22,7 @@ import { api, ApiError, type AnalyticsCrossAxis, type AnalyticsCrossResult } fro
 import { formatNumber, formatTime } from '@/lib/format'
 import { downloadCsv, periodCaption, useRegisterExport } from './parts'
 import styles from './analytics.module.css'
+import { CompactHeatmapCell } from '@/components/shared/heatmap-table'
 import PeriodPicker, { useReportPeriod } from '@/components/shared/period-picker'
 import { Field } from '@/components/shared/form-controls'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -514,12 +515,8 @@ export default function CrossV8({
                 const cell = lookup.get(`${row.key}\u0000${col.key}`)
                 const n = cell?.value ?? 0
                 // 濃さはその表の最大を基準にする（表ごとに桁が違うため）。
-                const strength = summary && summary.max > 0 ? n / summary.max : 0
-                const active = picked?.rowKey === row.key && picked?.columnKey === col.key
-                return <button key={col.key} type="button" className={styles.gridCell} data-active={active || undefined} data-strong={strength > 0.5 || undefined} data-empty={n === 0 || undefined} disabled={n === 0} aria-pressed={active}
-                  aria-label={`${row.label} × ${col.label} ${formatNumber(n)} ${unit}`}
-                  onClick={() => setPickedKey({ rowKey: row.key, columnKey: col.key })}
-                  style={n > 0 ? { backgroundColor: `color-mix(in srgb, var(--color-accent) ${Math.round((0.16 + strength * 0.7) * 100)}%, transparent)` } : undefined}>{formatNumber(n)}</button>
+                return <CompactHeatmapCell key={col.key} label={`${row.label} × ${col.label} ${formatNumber(n)} ${unit}`} value={n} max={summary?.max ?? 0}
+                  selected={picked?.rowKey === row.key && picked?.columnKey === col.key} onSelect={() => setPickedKey({ rowKey: row.key, columnKey: col.key })} />
               })}
               <span className={styles.gridTotal}>{formatNumber(rowTotals.get(row.key) ?? 0)}</span>
             </div>)}
@@ -533,7 +530,7 @@ export default function CrossV8({
             {picked && canManage ? <>
               <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('friends'))} busy={audienceBusy === 'friends'} busyLabel="処理中…"><Users size={16} aria-hidden="true" />対象者を開く</Button></span>
               <span><Button variant="secondary" widthReserve="idle" disabled={audienceBusy !== null} onClick={() => requestUnsavedAction(() => void openAudience('broadcast'))} busy={audienceBusy === 'broadcast'} busyLabel="処理中…"><Send size={16} aria-hidden="true" />この対象者へ配信を作る</Button></span>
-            </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、統括・管理者だけが行えます。</p> : null}
+            </> : picked ? <p className={styles.caption}>結果の保存と対象者づくりは、オーナー・管理者だけが行えます。</p> : null}
             {readings.length > 0 ? <>
               <h3 className={styles.compareTitle}>この表から読めること</h3>
               {readings.map((reading) => <p key={reading} className={styles.observation}>{`・${reading}`}</p>)}

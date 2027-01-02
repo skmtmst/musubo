@@ -147,6 +147,8 @@ jobs:
           grep -q 'database_name = "nen-line-stg"' apps/worker/wrangler.staging.toml
           node scripts/deploy/staging-cron-policy.mjs apps/worker/wrangler.staging.toml
 
+      # 統合後の全件合格、または未完了時だけ全ファイル同一の PR 全件合格を確認する。
+      # 統合後の失敗・取消・時間切れや試行の不一致は停止する。
       - name: Require V8 behavior guard pass before staging apply
         if: env.DELIVERY_MODE == 'apply' && env.WORKER_CONFIG_REPLAY != 'true' && env.PAGES_CONFIG_REPLAY != 'true'
         env:

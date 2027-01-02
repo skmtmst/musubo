@@ -437,25 +437,56 @@ for (const width of [1024, 1152, 1440, 1920]) {
               const cs = getComputedStyle(el)
               return (cs.textOverflow === 'ellipsis' || cs.overflowX === 'hidden') && el.scrollWidth > el.clientWidth + 1
             }).map((el) => ({ text: el.textContent.trim(), cw: el.clientWidth, sw: el.scrollWidth }))
+            const wrappedCells = [...table.querySelectorAll('tbody td *')].filter((el) => {
+              if (el.children.length || !el.textContent.trim() || el.closest('.sr-only')) return false
+              const range = document.createRange()
+              range.selectNodeContents(el)
+              const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5).map((r) => Math.round(r.top)))
+              return tops.size > 1
+            }).map((el) => el.textContent.trim())
             return {
               docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
               wrappedHeaders,
               clippedCells,
+              wrappedCells,
             }
           })
           const clean = await measureDuplicates()
           assert.equal(clean.docOverflow, false, `${route} ${width}: 横はみ出しがない`)
           assert.deepEqual(clean.wrappedHeaders, [], `${route} ${width}: 見出しを折り返さない`)
           assert.deepEqual(clean.clippedCells, [], `${route} ${width}: セルの文字を省略しない`)
+          assert.deepEqual(clean.wrappedCells, [], `${route} ${width}: セルの文字を途中で折り返さない`)
 
-          if (width === 1152) {
-            const fault = await page.addStyleTag({
-              content: 'table[aria-label="重複の候補"] col:nth-child(4) { width: 110px !important; }',
+          // 固定の幅では並べ方が変わると足りてしまう。列ごとに、いま出ている一番長い文字より狭くして崩す。
+          for (const [column, label] of [[3, '根拠'], [4, 'アカウント']]) {
+            const narrow = await page.evaluate((nth) => {
+              const cells = [...document.querySelectorAll(`table[aria-label="重複の候補"] tbody td:nth-child(${nth})`)]
+              const widths = cells.flatMap((cell) => {
+                const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+                const found = []
+                for (let node; (node = walker.nextNode());) {
+                  const range = document.createRange()
+                  range.selectNodeContents(node)
+                  found.push(range.getBoundingClientRect().width)
+                }
+                return found
+              })
+              const style = getComputedStyle(cells[0])
+              return Math.floor(Math.max(...widths) + Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight) - 8)
+            }, column)
+            const squeezed = `table[aria-label="重複の候補"] col:nth-child(${column}) { width: ${narrow}px !important; }`
+            const clip = await page.addStyleTag({ content: squeezed })
+            assert.ok((await measureDuplicates()).clippedCells.length > 0, `${route} ${width}: ${label}の列幅不足の省略を検出する`)
+            await clip.evaluate((el) => el.remove())
+
+            const wrap = await page.addStyleTag({
+              content: `${squeezed} table[aria-label="重複の候補"] tbody td:nth-child(${column}) * { white-space: normal !important; }`,
             })
-            const broken = await measureDuplicates()
-            assert.ok(broken.clippedCells.length > 0, `${route} ${width}: 列幅不足の省略を検出する`)
-            await fault.evaluate((el) => el.remove())
-            assert.deepEqual((await measureDuplicates()).clippedCells, [], `${route} ${width}: 復元後に省略がない`)
+            assert.ok((await measureDuplicates()).wrappedCells.length > 0, `${route} ${width}: ${label}の途中の折り返しを検出する`)
+            await wrap.evaluate((el) => el.remove())
+
+            const restored = await measureDuplicates()
+            assert.deepEqual([restored.clippedCells, restored.wrappedCells], [[], []], `${route} ${width}: 復元後に${label}の崩れがない`)
           }
         } finally {
           await page.close()

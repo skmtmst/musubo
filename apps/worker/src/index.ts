@@ -85,6 +85,8 @@ import { businessAuditMiddleware } from './middleware/business-audit.js';
 import { featureEnforcementMiddleware } from './middleware/feature-enforcement.js';
 import { webhook } from './routes/webhook.js';
 import { friends } from './routes/friends.js';
+import { salonChartPhotos } from './routes/salon-chart-photos.js';
+import { salonCharts } from './routes/salon-charts.js';
 import { friendBulkRuns } from './routes/friend-bulk-runs.js';
 import { friendMigrations } from './routes/friend-migrations.js';
 import { tags } from './routes/tags.js';
@@ -402,6 +404,8 @@ app.route('/', friendMigrations);
 // duplicates（本人候補・統合ユーザー）は friends の GET /:id より先でないと
 // people を友だちIDと読んで404になる。broadcastApprovals と同じ考え方。
 app.route('/', duplicates);
+app.route('/', salonChartPhotos);
+app.route('/', salonCharts);
 app.route('/', friends);
 app.route('/', tags);
 app.route('/', scenarios);

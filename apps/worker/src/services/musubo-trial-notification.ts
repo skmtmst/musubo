@@ -66,7 +66,10 @@ export async function deliverMusuboTrialNotice(env: WorkerBindings, tenantId: st
   const quote = quoteRow ? musuboQuoteFromRecord(quoteRow) : null;
   const trialPeriod = quote?.trialPeriod ?? condition.trialPeriod;
   const activatedDateJst = jstDate(new Date(billing.first_line_activated_at));
-  if (musuboTrialDates(activatedDateJst, trialPeriod).firstChargeDate !== billing.first_charge_date) {
+  const promised = musuboTrialDates(activatedDateJst, trialPeriod).firstChargeDate;
+  // 無料の期間が終わった後に始めた契約。無料の期間の案内は送らない。
+  if (billing.first_charge_date > promised) return false;
+  if (promised !== billing.first_charge_date) {
     throw new Error('Saved first charge date differs from the accepted trial period');
   }
   const subscriptions = await Promise.all([

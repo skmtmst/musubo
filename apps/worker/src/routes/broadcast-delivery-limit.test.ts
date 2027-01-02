@@ -160,3 +160,20 @@ it('UNS-08: 配信を並行して2回確定しても配信開始は一度だけ'
  expect(d.raw.prepare("SELECT COUNT(*) n FROM broadcast_send_claims WHERE broadcast_id='limited'").get()).toEqual({n:2});
  expect(sends.recipients).toEqual([]);expect(sends.all).toBe(0);
 });
+
+it.each(['すぐ送る','予約し直す'] as const)('固定済み未送信の配信が枠不足で下書きへ戻った後も%sで同じ宛先を一度だけ送る',async mode=>{
+ const {holdLimitedBroadcast}=await import('../features/broadcasts/broadcast-delivery-limit.js');
+ const {processQueuedBroadcasts}=await import('../features/broadcasts/broadcast.js');
+ seed();expect((await call('/api/broadcasts/limited/send',{expectedVersion:1,confirmedRecipientCount:2})).status).toBe(200);
+ const before=(await getBroadcastById(d.db,'limited'))!;const fixed=d.raw.prepare("SELECT friend_id FROM broadcast_send_claims WHERE broadcast_id='limited' ORDER BY friend_id").all();expect(fixed).toHaveLength(2);
+ await holdLimitedBroadcast(d.db,before,'試験：一時的に枠を確認できません');expect((await getBroadcastById(d.db,'limited'))!.status).toBe('draft');
+ if(mode==='すぐ送る')expect((await call('/api/broadcasts/limited/send',{expectedVersion:1,confirmedRecipientCount:2})).status).toBe(200);
+ else{
+  expect((await call('/api/broadcasts/limited',{expectedVersion:1,scheduledAt:new Date(Date.now()+3600000).toISOString(),confirmedRecipientCount:2},'PUT')).status).toBe(200);
+  d.raw.prepare("UPDATE broadcasts SET scheduled_at=? WHERE id='limited'").run(new Date(Date.now()-60000).toISOString());
+  const {processScheduledBroadcasts}=await import('../features/broadcasts/broadcast.js');await processScheduledBroadcasts(d.db,{} as never);
+ }
+ await processQueuedBroadcasts(d.db,{} as never);await processQueuedBroadcasts(d.db,{} as never);
+ expect(sends.recipients).toHaveLength(2);expect(new Set(sends.recipients).size).toBe(2);expect(sends.all).toBe(0);
+ expect(d.raw.prepare("SELECT friend_id FROM broadcast_send_claims WHERE broadcast_id='limited' ORDER BY friend_id").all()).toEqual(fixed);
+});

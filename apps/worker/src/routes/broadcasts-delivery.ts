@@ -1,3 +1,4 @@
+import { broadcastConditionNotice, holdUnavailableBroadcastCondition } from '../features/broadcasts/index.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
@@ -35,6 +36,7 @@ import { getLineAccountById } from '@line-crm/db';
 import { isOperationCapabilityStopped } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 
 import { hasStaffPermission } from '../middleware/role-guard.js';
 import { BROADCAST_DEFINITION_PUBLISH_KEY } from '@line-crm/shared';
@@ -105,6 +107,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   if (existing.target_type === 'tag' && !existing.target_tag_id) {
     return inputError(c, { success: false, error: '送る相手を選んでください' }, 400, ["targetTagId"]);
   }
+  if (await holdUnavailableBroadcastCondition(c.env.DB,existing)) return c.json({success:false,error:await broadcastConditionNotice(c.env.DB,id,'条件を確認できないため')},422);
   // 絞り込み配信は承認・人数確認より前に条件の参照所有者を確認し、消えたタグや他店IDで全員へ広がるのを止める。
   if (existing.target_type === 'segment') {
     const rawConditions = (existing as unknown as Record<string, unknown>).segment_conditions as string | null;
@@ -174,6 +177,8 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
     }
     if(existing.correction_of_broadcast_id)approvedCorrectionCount=approvalGate.gate.recipientCount;
     const abResponse=await maybeStartAb(c,id,sendBody);if(abResponse)return abResponse;
+    const extrasProblem=tapExtrasProblem(deliveryParts(existing),existing.track_links!==0);
+    if(extrasProblem)return inputError(c,tapExtrasErrorBody(extrasProblem),400,[]);
     if(sendBody?.expectedVersion!==undefined && existing.line_account_id) {
       if(sendBody.scheduledAt!==undefined && (typeof sendBody.scheduledAt!=='string'||!Number.isFinite(Date.parse(sendBody.scheduledAt))||Date.parse(sendBody.scheduledAt)<=Date.now()))return c.json({success:false,error:'invalid_scheduled_at'},400);
       const at=typeof sendBody.scheduledAt==='string'?sendBody.scheduledAt:new Date().toISOString();
@@ -552,13 +557,13 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 一意に確定する (rollback 時の status 復元に使用)。
   let claimedStatus: 'draft' | 'scheduled' | null = null;
   const draftClaim = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (draftClaim.meta.changes) {
     claimedStatus = 'draft';
   } else {
     const schedClaim = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (schedClaim.meta.changes) {
       claimedStatus = 'scheduled';
@@ -575,7 +580,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // ただし停止や別更新が先に入った場合は上書きせず、現在の状態を優先する。
   const claimedLockVersion = existing.lock_version ?? 1;
   try {
-    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount});
+    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount}, claimedLockVersion);
   } catch (err) {
     if (claimedStatus === 'scheduled') {
       await c.env.DB.prepare(
@@ -720,6 +725,9 @@ export const post__api_broadcasts_id_send_segment_3 = async (c: Context<Env, "/a
       error: `Unsupported broadcast variables: ${unsupported.map((v) => `{{${v}}}`).join(', ')}`,
     }, 400, ["messageContent"]);
   }
+
+  const extrasProblem = tapExtrasProblem(segmentParts, existing.track_links !== 0);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
 
   if (listInterpolations(combinedMessageContent(segmentParts)).includes('name')) {
     const { buildPublicSegmentQuery } = await import('../services/segment-query.js');

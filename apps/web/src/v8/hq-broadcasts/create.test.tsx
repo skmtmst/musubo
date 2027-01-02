@@ -63,6 +63,7 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
   return { ...actual, api: { ...actual.api, tagGroups: { ...actual.api.tagGroups, list: async () => ({ success: true, data: [] }) }, folders: { ...actual.api.folders, list: async () => ({ success: true, data: [] }) }, lineAccounts: { list: accounts }, lineAccountFolders: { list: folders }, tags: { list: tagList }, broadcastMessageAssets: { list: assets, upload }, scenarios: { list: async () => ({ success: true, data: [] }) }, segmentPresets: { list: async () => ({ success: true, data: [] }) } } }
 })
 vi.mock('@/lib/staff-role', () => ({ useTenantWideAccess: () => role.value === 'owner' || role.value === 'admin', useStaffRole: () => role.value, canManageRole: (r: string | null) => r === 'owner' || r === 'admin' }))
+vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: null, accounts: [], loading: false }), useOptionalAccount: () => ({ selectedAccountId: null, accounts: [], loading: false }) }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: () => {}, usePageCrumbs: () => {} }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }), useSearchParams: () => params.value }))
 vi.mock('next/link', () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => React.createElement('a', { href }, children) }))
@@ -660,6 +661,11 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     await toMessage('定休日')
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: '{店名}は明日お休みです' } })
     fireEvent.click(screen.getByRole('button', { name: /保存してテンプレートにする/ }))
+    const tplDialog = await screen.findByRole('dialog', { name: 'テンプレートとして保存する' })
+    fireEvent.click(within(tplDialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'テンプレートとして保存する' })).toBeNull())
+    expect(tpl.create).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /保存してテンプレートにする/ }))
     fireEvent.click(await screen.findByRole('button', { name: '保存する' }))
     await waitFor(() => expect(tpl.create).toHaveBeenCalledTimes(1))
     const [body] = tpl.create.mock.calls[0]
@@ -705,6 +711,47 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     render(<HqBroadcastCreate />)
     expect(screen.getByText(/統括全体の編集権限がある人/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /下書きを保存する|予約する|今すぐ送る/ })).toBeNull()
+  })
+
+  it('詳細条件の絞り込み窓はキャンセルで閉じ、全員送りに戻す', async () => {
+    render(<HqBroadcastCreate />)
+    fireEvent.change(screen.getByLabelText('配信名'), { target: { value: '1月の配信' } })
+    fireEvent.click(screen.getByRole('button', { name: '対象設定へ' }))
+    await selectAccounts('銀座店')
+    fireEvent.click(screen.getByRole('radio', { name: /詳細条件で絞り込んで配信する/ }))
+    const condDialog = await screen.findByRole('dialog', { name: '詳細条件で絞り込む' })
+    fireEvent.click(within(condDialog).getByRole('button', { name: 'キャンセル' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '詳細条件で絞り込む' })).toBeNull())
+    expect((screen.getByRole('radio', { name: /友だち全員に配信する/ }) as HTMLInputElement).checked).toBe(true)
+  })
+})
+
+describe('送らない理由の全文', () => {
+  const reason = '吹き出し1の「停止中のタグを見る」のリンク（名前）は、人によって変わる値が入ったまま押されたときの追加処理が付いているため、送れません。かっこの中の値か、追加処理のどちらかを外してください。'
+  const listed = async (name: string) => within(await screen.findByRole('list', { name })).getAllByRole('listitem').map((row) => row.textContent)
+
+  it('作る画面の確かめ：札と「…」は短い言葉、表の下に全文を出す', async () => {
+    hq.preflight.mockResolvedValue({ data: [check('a1', '銀座店', 6120), { ...check('a2', '新宿店', 10, [reason]), paused: false }] })
+    render(<HqBroadcastCreate />)
+    await fillToConfirm()
+    expect(await listed('外す理由')).toEqual([`新宿店${reason}`])
+    expect(screen.getByText('追加処理が使えない')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '新宿店のその他操作' }))
+    expect(await screen.findByText('外す理由：追加処理が使えない')).toBeTruthy()
+  })
+
+  it.each([['prepared', '外す理由', '追加処理が使えない'], ['scheduled', '外した理由', '外した']] as const)('詳細（%s）：表の下に全文を出し、札は短い言葉にする', async (status, title, label) => {
+    params.value = new URLSearchParams('id=run-why')
+    const sent = { totalCount: 10, successCount: 10, version: 1, retryableCount: 0, stopped: false }
+    const off = status === 'prepared' ? { status: 'prepared' } : { excluded: true, status: 'excluded' }
+    hq.get.mockResolvedValue({ data: { id: 'run-why', title: '配信', status, version: 1, scheduledAt: '2026-01-15T02:00:00.000Z', input: { messageType: 'text', messageContent: '本文' }, targets: [
+      { ...check('a1', '銀座店', 50), ...sent, status: status === 'prepared' ? 'prepared' : 'sent' },
+      { ...check('a2', '新宿店', 10, [reason]), ...sent, paused: false, ...off },
+      { ...check('a3', '横浜店', 10, [reason]), ...sent, paused: false, ...off },
+    ] } })
+    render(<HqBroadcastDetail />)
+    expect(await listed(title)).toEqual([`新宿店 ほか 1店${reason}`])
+    expect(within(document.querySelector('table')!).getAllByText(label)).toHaveLength(2)
   })
 })
 

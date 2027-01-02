@@ -1,7 +1,9 @@
 'use client'
 import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
+import CopyTextButton from '@/components/shared/copy-text-button'
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { ArrowLeft, CircleCheck, Copy, List, MessageCircle, MessageSquare, Star, Workflow, Zap } from 'lucide-react'
@@ -46,6 +48,10 @@ import ActionsTab from './actions-tab'
 import MilesTab from './miles-tab'
 import StampsTab from './stamps-tab'
 import RichMenuTab from './rich-menu-tab'
+import SalonChartTab from './salon-chart-tab'
+import { SALON_CHART_PROBE_CURSOR } from './salon-chart-model'
+import { salonChartsApi } from '@/lib/api/salon-charts'
+import { useAccountStyle } from '@/hooks/use-account-style'
 import styles from './detail.module.css'
 import { PageHeading } from '@/components/templates/page-frame'
 import { forbiddenMessageForRole } from '@/components/shared/role-forbidden-message'
@@ -68,6 +74,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
 export const FRIEND_DETAIL_TABS = [
   { key: 'timeline', label: '概要' },
   { key: 'history', label: '履歴' },
+  { key: 'charts', label: 'カルテ' },
   { key: 'info', label: '情報欄' },
   { key: 'forms', label: '回答フォーム' },
   { key: 'scenario', label: '配信・シナリオ' },
@@ -89,7 +96,50 @@ function FriendDetailV8Inner() {
   const rawTab = params.get('tab')
   const tab: TabKey = (FRIEND_DETAIL_TABS.find((t) => t.key === rawTab)?.key ?? 'timeline') as TabKey
   const group = params.get('group') ?? ALL_GROUP
+  const chartIdParam = params.get('chartId')
+  const bookingIdParam = params.get('bookingId')
   const { selectedAccountId, selectedAccount } = useAccount()
+  const accountStyle = useAccountStyle(selectedAccountId)
+  const isSalonStore = accountStyle.data?.style === 'salon'
+  const [chartMeta, setChartMeta] = useState<{ scope: string; hasAnyContent: boolean; exactChartCount?: number } | null>(null)
+  const [chartReadOnlyScope, setChartReadOnlyScope] = useState<string | null>(null)
+  const chartDraftCopy = useRef('')
+  const chartDraftScope = useRef('')
+  const chartScope = `${friendId}::${selectedAccountId ?? ''}`
+  const currentChartMeta = chartMeta?.scope === chartScope ? chartMeta : null
+  const chartReadOnly = chartReadOnlyScope === chartScope
+
+  // サロン以外の店舗でも、スタイル変更前や引き継ぎ前の保存済みカルテがある友だちには「カルテ」タブを出す。
+  useEffect(() => {
+    if (!friendId || !selectedAccountId) return
+    if (accountStyle.status !== 'ready' || accountStyle.data?.style === 'salon') return
+    let active = true
+    const controller = new AbortController()
+    void salonChartsApi
+      .overview(friendId, {
+        limit: 1,
+        cursor: SALON_CHART_PROBE_CURSOR,
+        accountId: selectedAccountId,
+        signal: controller.signal,
+      })
+      .then((res) => {
+        if (!active || !res?.success) return
+        setChartMeta((prev) => ({
+          scope: chartScope,
+          hasAnyContent: Boolean(res.data?.hasAnyContent),
+          exactChartCount: prev?.scope === chartScope ? prev.exactChartCount : undefined,
+        }))
+      })
+      .catch(() => {
+        // 補助確認の失敗で友だち詳細の他タブ表示を妨げない。
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [accountStyle.data?.style, accountStyle.status, chartScope, friendId, selectedAccountId])
+
+  const showChartsTab = isSalonStore || Boolean(currentChartMeta?.hasAnyContent) || tab === 'charts'
   // 情報欄タブは friend_fields の画面。オフのアカウントではタブごと出さない。
   const visibility = useFeatureVisibility(selectedAccountId)
   const fieldsEnabled = visibility.enabled('friend_fields')
@@ -100,7 +150,7 @@ function FriendDetailV8Inner() {
   // マイルの読み込みでサーバーが機能オフと返した店だけ、マイルのタブと入口を出さない（失敗・読み込み中は出したまま）。
   const mileageOff = data.mileageStatus === 'disabled'
   const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
-    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && (!stampsOff || t.key !== 'stamps') && !LINK_ONLY_TABS.includes(t.key))
+    (showChartsTab || t.key !== 'charts') && (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && (!stampsOff || t.key !== 'stamps') && !LINK_ONLY_TABS.includes(t.key))
   const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const perms = useFriendDetailPermissions()
   const { friend } = data
@@ -156,7 +206,7 @@ function FriendDetailV8Inner() {
   const primaryActions: ActionMenuItem[] = [
     ...(perms.editSupport ? [{ id: 'support', label: '対応状況を編集', icon: <CircleCheck size={16} />, onSelect: () => void support.openEditor() }] : []),
     ...(fieldsEnabled && perms.saveFields
-      ? [{ id: 'fields', label: '情報欄を編集', icon: <List size={16} />, onSelect: () => router.push(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`) }]
+      ? [{ id: 'fields', label: '情報欄を編集', icon: <List size={16} />, onSelect: () => requestUnsavedAction(() => router.push(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=info`)) }]
       : []),
     ...(perms.manage ? [{ id: 'scenario-enroll', label: 'シナリオに登録する', icon: <Workflow size={16} />, onSelect: () => void scenario.openPicker() }] : []),
     {
@@ -164,16 +214,16 @@ function FriendDetailV8Inner() {
       label: 'テンプレートを送る',
       icon: <MessageSquare size={16} />,
       dividerBefore: perms.editSupport || perms.manage || (fieldsEnabled && perms.saveFields),
-      onSelect: () => router.push(inbox),
+      onSelect: () => requestUnsavedAction(() => router.push(inbox)),
     },
   ]
   // 「…」＝関連する画面を開く。別の画面へ移るものは ↗（external）。
   const secondaryActions: ActionMenuItem[] = [
-    { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => router.push('/templates') },
-    { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => router.push('/scenarios') },
-    { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => router.push(friendFilterHref('/reminders', friendId)) },
-    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => router.push('/mileage') }]),
-    { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => router.push('/duplicates') },
+    { id: 'templates', label: 'テンプレート一覧を見る', icon: <List size={16} />, external: false, href: '/templates', onSelect: () => requestUnsavedAction(() => router.push('/templates')) },
+    { id: 'scenarios', label: 'シナリオ一覧を見る', icon: <List size={16} />, external: false, href: '/scenarios', onSelect: () => requestUnsavedAction(() => router.push('/scenarios')) },
+    { id: 'reminders', label: 'この友だちのリマインダを見る', icon: <List size={16} />, external: false, href: friendFilterHref('/reminders', friendId), onSelect: () => requestUnsavedAction(() => router.push(friendFilterHref('/reminders', friendId))) },
+    ...(mileageOff ? [] : [{ id: 'mileage', label: 'マイルを確認', icon: <Star size={16} />, external: false, href: '/mileage', onSelect: () => requestUnsavedAction(() => router.push('/mileage')) }]),
+    { id: 'duplicates', label: '重複候補を確認', icon: <Copy size={16} />, external: false, href: '/duplicates', onSelect: () => requestUnsavedAction(() => router.push('/duplicates')) },
     ...(perms.manage ? [{ id: 'delete-friend-data', label: '友だちのデータを削除する', tone: 'danger' as const, onSelect: () => {
       if (!deletionMounted.current || !canDelete.current || deletion.busy || currentScope !== deletionScope.current || data.loading || !friend || friend.id !== friendId) return
       const ticket = {}; deletionTicket.current = ticket
@@ -181,19 +231,24 @@ function FriendDetailV8Inner() {
       setDeletionContext({ scope: currentScope, ticket, targetAccountId: friend.lineAccountId ?? '', friendName: friend.displayName })
       deletion.open({ id: friendId, name: 'この友だちのデータ', kind: 'friend_data', path: `/api/friends/${encodeURIComponent(friendId)}/data` })
     } }] : []),
-    { id: 'back-to-list', label: '友だち一覧へ戻る', icon: <ArrowLeft size={16} />, dividerBefore: true, onSelect: () => router.push('/friends') },
+    { id: 'back-to-list', label: '友だち一覧へ戻る', icon: <ArrowLeft size={16} />, dividerBefore: true, onSelect: () => requestUnsavedAction(() => router.push('/friends')) },
   ]
 
   // ---- 開けないとき（白い板の中に1つだけ。題・タブは出さない） ----
   if (!friendId) {
     return <TargetMissing kind="unspecified" title="見る友だちが指定されていません" description="友だちの一覧から、見たい人を選び直してください。" backHref="/friends" backLabel="友だち一覧へ戻る" />
   }
+  const protectedCopy = [
+    ...data.fields.filter(f => (data.values[f.id] ?? '') !== (f.value ?? '')).map(f => `${f.name}: ${data.values[f.id] ?? ''}`),
+    ...(chartDraftScope.current === chartScope ? [chartDraftCopy.current] : []),
+  ].filter(Boolean).join('\n')
+  const copyDraft = protectedCopy ? <CopyTextButton value={protectedCopy} variant="secondary" size="standard" label="下書きをコピーする" aria-label="下書きをコピーする" /> : null
   if (!data.loading && data.loadForbidden) {
-    // 403 は見つからない案内より先に分ける（監査 228-003）。押しても直らないので再試行は出さない。
-    return <TargetMissing kind="error" title="この友だちを見る権限がありません" description={forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })} backHref="/friends" backLabel="友だち一覧へ戻る" />
+    // 403 は見つからない案内より先に分ける（監査 228-003）。
+    return <TargetMissing kind="error" title="この友だちを見る権限がありません" onRetry={() => void data.loadFriend()} description={`${forbiddenMessageForRole(staffRole, 'store', { error: data.loadForbiddenError })}${protectedCopy ? ' 書きかけの内容が残っています。読み込み直すと書きかけは消えます。先にコピーしてください。' : ''}`} backHref="/friends" backLabel="友だち一覧へ戻る" actionLayout="row" action={copyDraft ? <>{copyDraft}<Button variant="secondary" onClick={() => void data.loadFriend()}>もう一度読み込む</Button><Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
   }
   if (!data.loading && (data.friendMissing || (!data.error && !friend))) {
-    return <TargetMissing kind="not-found" title="この友だちは見つかりません" description="削除されたか、別の LINE アカウントの人です。一覧から選び直してください。" accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" />
+    return <TargetMissing kind="not-found" title="この友だちは見つかりません" description={`削除されたか、別の LINE アカウントの人です。一覧から選び直してください。${protectedCopy ? ' 書きかけの内容が残っています。必要ならコピーしてから戻ってください。' : ''}`} accountName={selectedAccount?.name} backHref="/friends" backLabel="友だち一覧へ戻る" actionLayout="row" action={copyDraft ? <>{copyDraft}<Button variant="secondary" href="/friends">友だち一覧へ戻る</Button></> : undefined} />
   }
   if (!data.loading && !friend) {
     return <TargetMissing kind="error" title="友だちを読み込めませんでした" description="通信が切れたか、サーバが応えませんでした。しばらくしてから、もう一度読み込んでください。" onRetry={() => data.loadFriend()} />
@@ -235,6 +290,10 @@ function FriendDetailV8Inner() {
         <div className={styles.band}>
           <ReadOnlyNotice >閲覧のみで見ています。変える操作は管理者に頼んでください。</ReadOnlyNotice>
         </div>
+      ) : tab === 'charts' && data.friend && chartReadOnly ? (
+        <div className={styles.band}>
+          <ReadOnlyNotice >閲覧のみで見ています。変える操作はオーナーか管理者に頼んでください。</ReadOnlyNotice>
+        </div>
       ) : null}
 
       <div className={styles.tabs}>
@@ -242,6 +301,7 @@ function FriendDetailV8Inner() {
           label="友だち詳細の中身"
           items={[...visibleTabs, ...(activeLinkOnlyTab ? [activeLinkOnlyTab] : [])].map((t) => ({
             label: t.label,
+            count: t.key === 'charts' ? currentChartMeta?.exactChartCount : undefined,
             href: `/friends/detail?id=${encodeURIComponent(friendId)}&tab=${t.key}${group === ALL_GROUP ? '' : `&group=${encodeURIComponent(group)}`}`,
             current: tab === t.key,
           }))}
@@ -274,6 +334,36 @@ function FriendDetailV8Inner() {
         />
       ) : tab === 'history' ? (
         <HistoryTab friend={friend} friendId={friendId} data={data} />
+      ) : tab === 'charts' ? (
+        <SalonChartTab
+          onDraftCopy={(text) => { chartDraftScope.current = chartScope; chartDraftCopy.current = text }}
+          friendId={friendId}
+          accountId={selectedAccountId}
+          initialChartId={chartIdParam}
+          initialBookingId={bookingIdParam}
+          onClearUrlTarget={() => {
+            if (!chartIdParam && !bookingIdParam) return
+            router.replace(`/friends/detail?id=${encodeURIComponent(friendId)}&tab=charts${group === ALL_GROUP ? '' : `&group=${encodeURIComponent(group)}`}`)
+          }}
+          onOverviewMeta={(meta) => {
+            setChartMeta((prev) => {
+              if (
+                prev?.scope === chartScope
+                && prev.hasAnyContent === meta.hasAnyContent
+                && prev.exactChartCount === meta.exactChartCount
+              ) {
+                return prev
+              }
+              return {
+                scope: chartScope,
+                hasAnyContent: meta.hasAnyContent,
+                exactChartCount: meta.exactChartCount,
+              }
+            })
+            const nextReadOnlyScope = meta.readOnly ? chartScope : null
+            setChartReadOnlyScope((prev) => (prev === nextReadOnlyScope ? prev : nextReadOnlyScope))
+          }}
+        />
       ) : tab === 'info' ? (
         fieldsEnabled ? (
           /* ：情報欄タブも左に概要と同じ要点（顧客情報・対応・タグ・マイル・メモ）を置く。 */

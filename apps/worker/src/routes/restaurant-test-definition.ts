@@ -17,7 +17,6 @@ import { adminSessionTokenHashFromRequest } from '../middleware/auth.js';
 import { canAccessLineAccount, getVisibleLineAccountScope } from '../services/account-access.js';
 import { finishExpiredWaitlists } from '../features/booking/booking-waitlist/index.js';
 import { dbFor } from '../services/db-router.js';
-import { type LineTokenIssueFailure } from '../services/token-refresh.js';
 import { DEFAULT_STAY_MINUTES } from '../services/restaurant-reservation-email.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import {
@@ -242,19 +241,6 @@ export async function updateSelectedRestaurantStore(
       new Date().toISOString(),
     ).run();
   return Boolean(result.meta.changes);
-}
-
-export function lineConnectionMessage(reason: LineTokenIssueFailure): string {
-  if (reason === 'credentials') {
-    return 'チャネルIDまたはチャネルシークレットが違う可能性があります。LINE Developersの「チャネル基本設定」からコピーし直してください。';
-  }
-  if (reason === 'rate_limited') {
-    return 'LINE側の利用回数制限に達しました。少し時間を置いてから、もう一度お試しください。';
-  }
-  if (reason === 'network' || reason === 'temporary') {
-    return 'LINEへ一時的に接続できませんでした。通信状況を確認し、少し時間を置いてからもう一度お試しください。';
-  }
-  return 'LINEから接続確認に必要な情報を取得できませんでした。チャネルIDとチャネルシークレットを確認してください。';
 }
 
 export async function acquireLock(db: D1Database, key: string, owner: string): Promise<boolean> {

@@ -22,6 +22,9 @@ const DIRTY_SIGNATURE = /dirty|unsaved|savedSnapshot|未保存/i
 
 /** 番兵を持つ画面。`useUnsavedGuard` と離脱確認ダイアログの両方が必要。 */
 const GUARDED = [
+  'v8/friend-detail/detail.tsx',
+  'v8/friend-detail/salon-chart-tab.tsx',
+  'v8/friend-detail/salon-chart-note-card.tsx',
   'components/scenarios/action-editor.tsx',
   'components/friends/advanced-search-dialog.tsx',
   'components/friend-fields/support-mark-rules-panel.tsx',
@@ -171,7 +174,6 @@ const GUARDED = [
   'v8/restaurant/google/posts.tsx',
   'v8/restaurant/google/reviews.tsx',
   'v8/restaurant/reservations/phone.tsx',
-  'v8/restaurant/store-new/store-new.tsx',
   'v8/hq-broadcasts/create.tsx',
   'v8/settings/booking-media/screen.tsx',
   'v8/template-edit/asset.tsx',
@@ -355,6 +357,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
 const EXEMPTIONS: Record<string, string> = {
   'v8/ops/pricing-condition-management.tsx':
     '条件の読み込みと保存だけを持つ。書きかけは billing-condition-editor.tsx（GUARDED）が持つ',
+  'components/shared/list-navigation.tsx': '入力は持たない移動の部品。書きかけの確かめは requestUnsavedAction で画面側の番兵に任せる',
   'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
   'components/shared/bulk-run-dialog.tsx': '選んだ行へ1つの操作を実行する共通の窓。行き先の選択は実行するまでの一時条件で、Dialogのdirtyが閉じる前に破棄を確かめる。実行した後は結果だけを見せる。',
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',

@@ -376,8 +376,8 @@ function sideFor(style: IndustryStyle, s: StyleSnapshot, sch: StyleSchedule, hre
   // 席のキャンセル待ちは予約の口とは別の口（キャンセル待ちの一覧）から画面が読む。ここは読めるまでの形（「—」と一覧への行き先）。
   const seatWaitlist: StyleSideCard = { id: 'waitlist', title: '席のキャンセル待ち', rows: [{ label: '待っている人', value: '—' }], link: { label: 'すべて見る', href: '/restaurant-test/reservations/waitlist' }, summary: UNKNOWN_SUMMARY }
   if (style === 'restaurant') {
-    // くわしく見る先はまだ無いので、ボタンは出さない（12/21 Masato：今は隠して、あとで作る）。
-    const { action: _unbuilt, ...care } = waiting('care', '今日気をつけること', ['アレルギー', '記念日', '無断歴あり'], 'くわしく見る')
+    // 中身は今日の予約の口から画面が重ねる（today-care.tsx）。重ねる前も「なし」「—」にせず、確認できないことを出す。
+    const care: StyleSideCard = { id: 'care', title: '今日気をつけること', rows: [{ label: 'アレルギー', value: '確認できません' }], summary: { text: 'アレルギーを確認できません', tone: 'warning' }, unreadable: true }
     cards.push(care, seatWaitlist)
   }
   if (style === 'salon') cards.push(waiting('rebook', '次回予約がまだ', ['今日来た人のうち次の予約がまだ'], 'LINE で次回を案内する'))

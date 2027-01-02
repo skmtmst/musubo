@@ -1,5 +1,6 @@
 'use client'
 
+import { STORE_DEVICE_IDLE_LOCK_MS } from '@line-crm/shared'
 import { adminSessionHeaders, clearAdminSession } from './admin-session'
 import { forgetAuthCheck } from './auth-check-marker'
 import { clearCommonCaches } from './common-caches'
@@ -11,45 +12,252 @@ import {
   setStoreDevicePendingLogout,
 } from './store-device-operator-state'
 
+type MonotonicTouchPoint = {
+  wallMs: number
+  monoMs: number
+  deferredUntilUrgent?: boolean
+}
+
 let manualReloginRequired = false
 let lastRevokeStatus: number | null = null
 let revokeInFlight: Promise<boolean> | null = null
+
+// 操作時刻のサーバー通知は「未確認の最後の人間操作1件（pendingTouch）」と「タイマー1本（touchTimerId）」だけで管理する
 let touchInFlight = false
-let trailingTouchTimerId: ReturnType<typeof setTimeout> | null = null
-let pendingHumanTouchAtMs: number | null = null
-let lastFailedTouchAtMs: number | null = null
-const FAILED_TOUCH_BACKOFF_MS = 60_000
+let pendingTouch: MonotonicTouchPoint | null = null
+let touchTimerId: ReturnType<typeof setTimeout> | null = null
+let lastTouchCompleted: MonotonicTouchPoint | null = null
+let failedTouchState: { at: MonotonicTouchPoint; attempts: number } | null = null
+
+const NORMAL_FAILED_TOUCH_BACKOFF_MS = 60_000
+const URGENT_FAILED_TOUCH_BACKOFF_MS = 2_000
+const URGENT_REMAINING_WINDOW_MS = 10 * 60_000
+const URGENT_RETRY_DELAYS_MS = [3_000, 10_000, 25_000] as const
+
+function readMonoMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : 0
+}
+
+function captureTouchPoint(
+  wallMs: number = Date.now(),
+  deferredUntilUrgent = false,
+): MonotonicTouchPoint {
+  return { wallMs, monoMs: readMonoMs(), deferredUntilUrgent }
+}
+
+/**
+ * 壁時計の差と単調増加時計（performance.now）の差の大きい方で経過時間を測る。
+ * 端末の時計が戻されても30分を超えた古い操作は送らず、スリープ復帰で壁時計が進んだ場合も正しく失効扱いにする。
+ */
+function monotonicElapsedMs(
+  from: MonotonicTouchPoint,
+  nowWallMs: number = Date.now(),
+  nowMonoMs: number = readMonoMs(),
+): number {
+  return Math.max(0, nowWallMs - from.wallMs, nowMonoMs - from.monoMs)
+}
+
+function clearTouchTimer(): void {
+  if (touchTimerId !== null) {
+    clearTimeout(touchTimerId)
+    touchTimerId = null
+  }
+}
 
 export function cancelPendingStoreDeviceServerTouch(): void {
-  if (trailingTouchTimerId !== null) {
-    clearTimeout(trailingTouchTimerId)
-    trailingTouchTimerId = null
-  }
-  pendingHumanTouchAtMs = null
+  clearTouchTimer()
+  pendingTouch = null
+  failedTouchState = null
 }
 
 export function resetStoreDeviceServerTouchStateForTest(): void {
   cancelPendingStoreDeviceServerTouch()
   touchInFlight = false
-  lastFailedTouchAtMs = null
+  lastTouchCompleted = null
 }
 
-function canSendStoreDeviceServerTouch(): boolean {
+function isUnlockedAndVisible(): boolean {
   if (typeof window === 'undefined') return false
   if (getStoreDeviceLockReason() !== null) return false
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
   return true
 }
 
-async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs): Promise<void> {
-  if (touchInFlight || !canSendStoreDeviceServerTouch()) return
+function isNavigatorOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false
+}
+
+function urgentTouchThresholdMs(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): number {
+  return Math.max(minIntervalMs, idleLimitMs - URGENT_REMAINING_WINDOW_MS)
+}
+
+function isServerTouchUrgent(
+  nowWallMs: number,
+  nowMonoMs: number = readMonoMs(),
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): boolean {
+  const threshold = urgentTouchThresholdMs(minIntervalMs, idleLimitMs)
+  if (lastTouchCompleted !== null && monotonicElapsedMs(lastTouchCompleted, nowWallMs, nowMonoMs) >= threshold) {
+    return true
+  }
+  const lastConfirmed = getStoreDeviceLastServerTouchAt()
+  if (lastConfirmed === null) return true
+  return nowWallMs - lastConfirmed >= threshold
+}
+
+function remainingThrottleMs(
+  nowWallMs: number,
+  nowMonoMs: number,
+  minIntervalMs: number,
+): number {
+  let remaining = 0
+  if (lastTouchCompleted !== null) {
+    const elapsed = monotonicElapsedMs(lastTouchCompleted, nowWallMs, nowMonoMs)
+    if (elapsed < minIntervalMs) {
+      remaining = Math.max(remaining, minIntervalMs - elapsed)
+    }
+  }
+  const lastConfirmed = getStoreDeviceLastServerTouchAt()
+  if (lastConfirmed !== null && nowWallMs >= lastConfirmed) {
+    const wallElapsed = nowWallMs - lastConfirmed
+    if (wallElapsed < minIntervalMs) {
+      remaining = Math.max(remaining, minIntervalMs - wallElapsed)
+    }
+  }
+  return remaining
+}
+
+function scheduleSingleTouchTimer(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): void {
+  clearTouchTimer()
+  if (touchInFlight || pendingTouch === null) return
+  if (!isUnlockedAndVisible()) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+
+  const nowWall = Date.now()
+  const nowMono = readMonoMs()
+  const humanElapsed = monotonicElapsedMs(pendingTouch, nowWall, nowMono)
+  if (idleLimitMs > 0 && humanElapsed >= idleLimitMs) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+
+  const remainingWindow = idleLimitMs > 0 ? idleLimitMs - humanElapsed : Number.POSITIVE_INFINITY
+  const urgent = isServerTouchUrgent(nowWall, nowMono, minIntervalMs, idleLimitMs)
+  let delayMs: number | null = null
+
+  if (!isNavigatorOnline() || pendingTouch.deferredUntilUrgent) {
+    if (isNavigatorOnline() && urgent) {
+      if (failedTouchState === null) {
+        void sendPendingStoreDeviceServerTouch(minIntervalMs, idleLimitMs)
+        return
+      }
+      if (failedTouchState.attempts <= URGENT_RETRY_DELAYS_MS.length) {
+        const baseDelay =
+          URGENT_RETRY_DELAYS_MS[failedTouchState.attempts - 1]
+          ?? URGENT_RETRY_DELAYS_MS[URGENT_RETRY_DELAYS_MS.length - 1]
+        const sinceFail = monotonicElapsedMs(failedTouchState.at, nowWall, nowMono)
+        const waitMs = Math.max(1, baseDelay - sinceFail)
+        delayMs = idleLimitMs > 0 ? Math.min(waitMs, Math.max(50, remainingWindow - 50)) : waitMs
+      }
+    } else if (!urgent) {
+      const lastConfirmed = getStoreDeviceLastServerTouchAt()
+      if (lastConfirmed !== null) {
+        const dueInMs = lastConfirmed + urgentTouchThresholdMs(minIntervalMs, idleLimitMs) - nowWall
+        if (dueInMs > 0 && dueInMs < remainingWindow) {
+          delayMs = Math.max(1, dueInMs)
+        }
+      }
+    }
+  } else if (failedTouchState !== null) {
+    if (urgent) {
+      if (failedTouchState.attempts <= URGENT_RETRY_DELAYS_MS.length) {
+        const baseDelay =
+          URGENT_RETRY_DELAYS_MS[failedTouchState.attempts - 1]
+          ?? URGENT_RETRY_DELAYS_MS[URGENT_RETRY_DELAYS_MS.length - 1]
+        const sinceFail = monotonicElapsedMs(failedTouchState.at, nowWall, nowMono)
+        const waitMs = Math.max(1, baseDelay - sinceFail)
+        delayMs = idleLimitMs > 0 ? Math.min(waitMs, Math.max(50, remainingWindow - 50)) : waitMs
+      }
+    } else {
+      const lastConfirmed = getStoreDeviceLastServerTouchAt()
+      if (lastConfirmed !== null) {
+        const dueInMs = lastConfirmed + urgentTouchThresholdMs(minIntervalMs, idleLimitMs) - nowWall
+        if (dueInMs > 0 && dueInMs < remainingWindow) {
+          delayMs = Math.max(1, dueInMs)
+        }
+      }
+    }
+  } else {
+    const throttleWait = remainingThrottleMs(nowWall, nowMono, minIntervalMs)
+    if (throttleWait <= 0) {
+      void sendPendingStoreDeviceServerTouch(minIntervalMs, idleLimitMs)
+      return
+    }
+    if (throttleWait < remainingWindow) {
+      delayMs = Math.max(1, throttleWait)
+    }
+  }
+
+  if (delayMs === null) return
+  touchTimerId = setTimeout(() => {
+    touchTimerId = null
+    void sendPendingStoreDeviceServerTouch(minIntervalMs, idleLimitMs)
+  }, delayMs)
+}
+
+async function sendPendingStoreDeviceServerTouch(
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): Promise<void> {
+  if (touchInFlight) return
+  const touch = pendingTouch
+  if (touch === null) return
+
+  // 送信直前に「ロック状態・表示状態・オンライン状態・操作からの単調経過時間」を必ず確かめる
+  if (!isUnlockedAndVisible()) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+  const nowWall = Date.now()
+  const nowMono = readMonoMs()
+  const elapsedMs = monotonicElapsedMs(touch, nowWall, nowMono)
+  if (idleLimitMs > 0 && elapsedMs >= idleLimitMs) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+  if (!isNavigatorOnline()) {
+    pendingTouch = { ...touch, deferredUntilUrgent: true }
+    scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
+    return
+  }
+  const latestConfirmed = getStoreDeviceLastServerTouchAt()
+  if (
+    latestConfirmed !== null
+    && touch.wallMs <= latestConfirmed
+    && nowWall >= latestConfirmed
+    && nowWall - latestConfirmed < minIntervalMs
+  ) {
+    pendingTouch = null
+    clearTouchTimer()
+    return
+  }
+
+  clearTouchTimer()
   touchInFlight = true
-  // タブをまたいだ二重送信を避けるため送信開始時点で時刻を記録する
-  setStoreDeviceLastServerTouchAt(sentAtMs)
   try {
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
-    const response = await fetch(`${apiUrl}/api/auth/session?touch=1&elapsedMs=${Math.max(0, Date.now() - humanAtMs)}`, {
+    const response = await fetch(`${apiUrl}/api/auth/session?touch=1&elapsedMs=${elapsedMs}`, {
       method: 'GET',
       credentials: 'include',
       cache: 'no-store',
@@ -58,55 +266,121 @@ async function sendStoreDeviceServerTouch(sentAtMs: number, humanAtMs = sentAtMs
       },
     })
     if (response.ok) {
-      lastFailedTouchAtMs = null
+      failedTouchState = null
+      lastTouchCompleted = captureTouchPoint(Date.now())
+      const prevConfirmed = getStoreDeviceLastServerTouchAt()
+      setStoreDeviceLastServerTouchAt(
+        prevConfirmed !== null ? Math.max(prevConfirmed, touch.wallMs) : touch.wallMs,
+      )
+      if (
+        pendingTouch !== null
+        && pendingTouch.monoMs <= touch.monoMs
+        && pendingTouch.wallMs <= touch.wallMs
+      ) {
+        pendingTouch = null
+      }
+      try {
+        const body = await response.json()
+        const target = body?.data?.sessionTarget
+        if (
+          typeof target === 'string'
+          && /^[a-f0-9]{64}$/.test(target)
+          && getStoreDeviceLockReason() === null
+        ) {
+          window.localStorage.setItem('lh_store_device_revoke_target', target)
+        }
+      } catch {
+        // 応答本文が空でも操作時刻の更新自体は成功している
+      }
+    } else if (response.status === 401) {
+      cancelPendingStoreDeviceServerTouch()
     } else {
-      lastFailedTouchAtMs = Date.now()
+      if (pendingTouch !== null) {
+        pendingTouch = { ...pendingTouch, deferredUntilUrgent: true }
+      }
+      failedTouchState = {
+        at: captureTouchPoint(Date.now()),
+        attempts: (failedTouchState?.attempts ?? 0) + 1,
+      }
     }
   } catch {
-    // 通信断のときは溜めず、次の実際の人間操作まで何もしない
-    lastFailedTouchAtMs = Date.now()
-    cancelPendingStoreDeviceServerTouch()
+    // 通信失敗時は送信済み時刻を進めず、未確認の最後の操作1件だけを保持する
+    if (pendingTouch !== null) {
+      pendingTouch = { ...pendingTouch, deferredUntilUrgent: true }
+    }
+    failedTouchState = {
+      at: captureTouchPoint(Date.now()),
+      attempts: (failedTouchState?.attempts ?? 0) + 1,
+    }
   } finally {
     touchInFlight = false
+    if (pendingTouch !== null) {
+      scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
+    }
   }
 }
 
 /**
+ * 通信復旧時、サーバーの30分失効期限が迫っている未達の人間操作が1件ある場合だけ即座に伝える。
+ * 通常の短い通信断では送らず、次の人間操作または期限10分前の補完タイマーまで待つ。
+ */
+export function flushUrgentStoreDeviceServerTouchOnOnline(
+  nowMs: number = Date.now(),
+  minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
+): void {
+  if (!isUnlockedAndVisible() || !isNavigatorOnline() || pendingTouch === null) return
+  const nowMono = readMonoMs()
+  if (idleLimitMs > 0 && monotonicElapsedMs(pendingTouch, nowMs, nowMono) >= idleLimitMs) {
+    cancelPendingStoreDeviceServerTouch()
+    return
+  }
+  if (!isServerTouchUrgent(nowMs, nowMono, minIntervalMs, idleLimitMs)) {
+    scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
+    return
+  }
+  failedTouchState = null
+  clearTouchTimer()
+  void sendPendingStoreDeviceServerTouch(minIntervalMs, idleLimitMs)
+}
+
+/**
  * 人が画面を触ったときだけ、5分に1回までの間隔でサーバーへ「操作あり」を伝える。
- * 自動の読み直し・ロック中・非表示タブでは送らず、通信断の間は溜めて連打しない。
+ * 自動の読み直し・ロック中・非表示タブでは送らず、通信断の間は未確認の最後の1件だけ保持する。
  */
 export function notifyStoreDeviceServerTouchIfDue(
   nowMs: number = Date.now(),
   minIntervalMs: number = STORE_DEVICE_SERVER_TOUCH_INTERVAL_MS,
+  idleLimitMs: number = STORE_DEVICE_IDLE_LOCK_MS,
 ): void {
-  if (!canSendStoreDeviceServerTouch()) {
+  if (!isUnlockedAndVisible()) {
     cancelPendingStoreDeviceServerTouch()
-    return
-  }
-  if (lastFailedTouchAtMs !== null && nowMs - lastFailedTouchAtMs < FAILED_TOUCH_BACKOFF_MS) {
-    return
-  }
-  const lastTouch = getStoreDeviceLastServerTouchAt()
-  if (lastTouch === null || nowMs - lastTouch >= minIntervalMs) {
-    cancelPendingStoreDeviceServerTouch()
-    void sendStoreDeviceServerTouch(nowMs)
     return
   }
 
-  pendingHumanTouchAtMs = nowMs
-  if (trailingTouchTimerId !== null) return
-  const delayMs = Math.max(1, minIntervalMs - (nowMs - lastTouch))
-  trailingTouchTimerId = setTimeout(() => {
-    trailingTouchTimerId = null
-    const pendingAt = pendingHumanTouchAtMs
-    pendingHumanTouchAtMs = null
-    if (pendingAt === null || !canSendStoreDeviceServerTouch()) return
-    const latestTouch = getStoreDeviceLastServerTouchAt()
-    if (latestTouch !== null && pendingAt <= latestTouch) return
-    const fireAt = Date.now()
-    if (latestTouch !== null && fireAt - latestTouch < minIntervalMs) return
-    void sendStoreDeviceServerTouch(fireAt, pendingAt)
-  }, delayMs)
+  const online = isNavigatorOnline()
+  const touchPoint = captureTouchPoint(nowMs, !online)
+  pendingTouch = touchPoint
+
+  if (!online) {
+    failedTouchState = null
+    scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
+    return
+  }
+
+  if (failedTouchState !== null) {
+    const urgent = isServerTouchUrgent(nowMs, touchPoint.monoMs, minIntervalMs, idleLimitMs)
+    const backoffMs = urgent ? URGENT_FAILED_TOUCH_BACKOFF_MS : NORMAL_FAILED_TOUCH_BACKOFF_MS
+    if (monotonicElapsedMs(failedTouchState.at, nowMs, touchPoint.monoMs) >= backoffMs) {
+      failedTouchState = null
+    } else {
+      pendingTouch = { ...touchPoint, deferredUntilUrgent: true }
+      scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
+      return
+    }
+  }
+
+  scheduleSingleTouchTimer(minIntervalMs, idleLimitMs)
 }
 
 /**
@@ -173,6 +447,33 @@ export async function revokeStoreDeviceServerSession(verifyCompatibility = false
     }
   })()
   return revokeInFlight
+}
+
+/**
+ * 初回起動からオフラインのまま30分ロックに入り sessionTarget が未取得だった場合、
+ * 復帰時は読み取りだけで既に失効済み（401）かを確かめ、別ログインを勝手に消さない。
+ */
+export async function probeLockedStoreDeviceSessionWithoutTarget(): Promise<'done' | 'active' | 'waiting'> {
+  cancelPendingStoreDeviceServerTouch()
+  try {
+    const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/+$/, '')
+    const response = await fetch(`${apiUrl}/api/auth/session`, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: adminSessionHeaders(),
+    })
+    if (response.status === 401) {
+      forgetAuthCheck()
+      clearCommonCaches()
+      setStoreDevicePendingLogout(false)
+      return 'done'
+    }
+    setStoreDevicePendingLogout(true)
+    return response.ok ? 'active' : 'waiting'
+  } catch {
+    setStoreDevicePendingLogout(true)
+    return 'waiting'
+  }
 }
 
 /** ロック前に現在のログインを照合する。秘密値は保存しない。 */

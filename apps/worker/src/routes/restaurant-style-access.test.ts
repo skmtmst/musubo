@@ -52,7 +52,7 @@ function request(path: string, options: { staff?: Env['Variables']['staff']; env
   }, { DB: db.db, DEPLOY_ENV: options.environment ?? 'test', RESTAURANT_TEST_ENABLED: String(options.featureEnabled ?? true) } as Env['Bindings']);
 }
 
-function selectRestaurant(accountId = 'restaurant', options: { staff?: Env['Variables']['staff']; featureEnabled?: boolean; expectedVersion?: number } = {}) {
+function selectRestaurant(accountId = 'restaurant', options: { staff?: Env['Variables']['staff']; featureEnabled?: boolean; environment?: string; expectedVersion?: number } = {}) {
   return request(`/api/dashboard/style?account_id=${accountId}`, {
     ...options,
     method: 'PUT', body: { expectedVersion: options.expectedVersion ?? 0, style: 'restaurant', answers: { image: { mode: 'later' } } },
@@ -364,27 +364,27 @@ it('保存済みの飲食店スタイルが店舗画面と機能設定を有効�
   expect((await request('/api/dashboard/style/summary?account_id=restaurant&style=restaurant')).status).toBe(200);
 });
 
-it('飲食店の保存から統括と空の内部店舗を用意し、座席管理を開ける', async () => {
+it.each(['test', 'production'])('飲食店の保存・再開でも店舗は一つで座席管理を開ける (%s)', async (environment) => {
   db.raw.exec(`INSERT INTO staff_members(id,name,role,api_key,tenant_id,account_scope)
     VALUES ('outside-owner','Outside Owner','owner','fixture-outside-owner','outside','all')`);
   const staff = { ...owner, id: 'outside-owner', tenantId: 'outside' };
   expect((await selectRestaurant('outside')).status).toBe(404);
-  expect((await selectRestaurant('outside', { staff, expectedVersion: 1 })).status).toBe(409);
+  expect((await selectRestaurant('outside', { staff, environment, expectedVersion: 1 })).status).toBe(409);
   expect(db.raw.prepare('SELECT id FROM rt_organizations WHERE tenant_id=?').get('outside')).toBeUndefined();
 
-  expect((await selectRestaurant('outside', { staff })).status).toBe(200);
+  expect((await selectRestaurant('outside', { staff, environment })).status).toBe(200);
   const store = db.raw.prepare(`SELECT s.id,s.name,s.code,s.capacity,s.line_status,s.google_status,o.tenant_id
     FROM rt_stores s JOIN rt_organizations o ON o.id=s.organization_id WHERE s.line_account_id=?`).get('outside') as { id: string };
   expect(store).toEqual({ id: expect.any(String), name: 'Outside', code: 'line-outside', capacity: 0,
     line_status: 'unconfigured', google_status: 'unconfigured', tenant_id: 'outside' });
-  const result = await request(`${snapshot}?account_id=outside`, { staff });
+  const result = await request(`${snapshot}?account_id=outside`, { staff, environment });
   expect(result.status).toBe(200);
   expect(await result.json()).toMatchObject({ data: { stores: [{ id: store.id, capacity: 0 }], tables: [] } });
   expect((await request('/api/restaurant-test/tables?account_id=outside', {
-    staff, method: 'POST',
+    staff, environment, method: 'POST',
     body: { storeId: store.id, code: '01', label: 'テーブル1', seatType: 'table', minCapacity: 1, maxCapacity: 2 },
   })).status).toBe(201);
-  expect((await selectRestaurant('outside', { staff, expectedVersion: 1 })).status).toBe(200);
+  expect((await selectRestaurant('outside', { staff, environment, expectedVersion: 1 })).status).toBe(200);
   expect(db.raw.prepare('SELECT COUNT(*) AS count FROM rt_stores WHERE line_account_id=?').get('outside')).toEqual({ count: 1 });
   expect(db.raw.prepare('SELECT COUNT(*) AS count FROM line_accounts WHERE tenant_id=?').get('outside')).toEqual({ count: 1 });
   expect(db.raw.prepare('SELECT COUNT(*) AS count FROM rt_organization_agreements').get()).toEqual({ count: 0 });
@@ -420,42 +420,23 @@ it('内部店舗を保存できない場合は飲食店スタイルも確定し�
   expect(db.raw.prepare('SELECT style FROM account_styles WHERE line_account_id=?').get('outside')).toBeUndefined();
 });
 
-it.each([false, true])('新規店舗のウィザードで同じ登録済みLINEを結び、卓を作成できる（従来設定あり: %s）', async (legacy) => {
-  if (legacy) db.raw.exec(`UPDATE tenants SET feature_packs='["restaurant"]' WHERE id='tenant'`);
-  db.raw.exec(`INSERT INTO line_accounts(id,tenant_id,channel_id,name,channel_access_token,channel_secret)
-    VALUES ('fresh','tenant','test-fresh','Fresh','','')`);
-  expect((await selectRestaurant('fresh', { featureEnabled: false })).status).toBe(200);
-  const path = '/api/restaurant-test/stores/connect?account_id=fresh';
-  const input = { name: '新しい店', alias: 'fresh', channelId: 'test-fresh', channelSecret: 'fixture-correct' };
-  if (!legacy) {
-    expect((await request(path, { method: 'POST', body: { ...input, channelId: 'test-sibling' } })).status).toBe(400);
-    expect(fetch).not.toHaveBeenCalled();
-  }
-
-  vi.mocked(fetch).mockImplementation(async (url, init) => {
-    if (String(url).endsWith('/v2/oauth/accessToken')) {
-      const payload = new URLSearchParams(String(init?.body));
-      if (payload.get('client_secret') !== 'fixture-correct') return new Response(null, { status: 401 });
-      return Response.json({ access_token: 'fixture-token', expires_in: 600 });
+it.each(['test', 'staging', 'production'])('廃止した店舗接続は設定・役割によらず通信・保存しない (%s)', async (environment) => {
+  expect((await selectRestaurant()).status).toBe(200);
+  for (const staff of [owner, { ...owner, role: 'admin' as const }, { ...owner, role: 'staff' as const }, { ...owner, role: 'staff' as const, readOnly: true }]) {
+    for (const suffix of ['', '?account_id=restaurant', '?account_id=outside']) {
+      const savedRows = () => ['line_accounts', 'rt_stores', 'rt_organizations', 'rt_organization_agreements']
+        .map(table => db.raw.prepare(`SELECT * FROM ${table} ORDER BY id`).all());
+      const before = savedRows();
+      const response = await request(`/api/restaurant-test/stores/connect${suffix}`, {
+        environment, staff, method: 'POST',
+        body: { name: '新しい店', channelId: 'fixture-new', channelSecret: 'fixture-secret' },
+      });
+      if (suffix === '?account_id=restaurant' && ['owner', 'admin'].includes(staff.role) && !('readOnly' in staff && staff.readOnly)) expect(response.status).toBe(410);
+      else expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(savedRows()).toEqual(before);
     }
-    return Response.json({ displayName: '新しい店のLINE' });
-  });
-  expect((await request(path, { method: 'POST', body: { ...input, channelSecret: 'fixture-incorrect' } })).status).toBe(400);
-  expect(db.raw.prepare('SELECT 1 FROM rt_stores WHERE line_account_id=?').get('fresh')).toBeUndefined();
-  const result = await request(path, { method: 'POST', body: input });
-  expect(result.status).toBe(201);
-  const { data } = await result.json<{ data: { store: { id: string } } }>();
-  expect(db.raw.prepare('SELECT line_account_id FROM rt_stores WHERE id=?').get(data.store.id)).toEqual({ line_account_id: 'fresh' });
-  expect(db.raw.prepare('SELECT COUNT(*) AS count FROM line_accounts WHERE tenant_id=?').get('tenant')).toEqual({ count: 3 });
-  expect((await request(path, { method: 'POST', body: input })).status).toBe(409);
-  expect((await request(`/api/restaurant-test/stores/${data.store.id}/select?account_id=fresh`, { method: 'POST' })).status).toBe(200);
-
-  const table = { code: '01', label: 'テーブル1', seatType: 'table', minCapacity: 1, maxCapacity: 2 };
-  const tablePath = '/api/restaurant-test/tables?account_id=fresh';
-  expect((await request(tablePath, { method: 'POST', body: { ...table, storeId: 'sibling-store' } })).status).toBe(400);
-  expect((await request(tablePath, { method: 'POST', body: { ...table, storeId: data.store.id } })).status).toBe(201);
-  const saved = await request(`${snapshot}?account_id=fresh`);
-  expect(await saved.json()).toMatchObject({ data: { tables: [{ store_id: data.store.id, code: '01' }] } });
+  }
 });
 
 it('同じ統括でも別のLINEや店舗、セッションに残った別店舗を使えない', async () => {

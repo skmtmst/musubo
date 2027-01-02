@@ -775,3 +775,14 @@ it('承認状態の読み直し失敗時に失敗の知らせと「読み直す�
   await act(async () => { retry!.click() })
   expect(onApprovalReload).toHaveBeenCalledTimes(1)
 })
+
+it('途中で止まった配信は、「いま送っています」「まだ送っていません」と出さず、止めたことと届いた数を出す', async () => {
+  await act(async () => { root.render(<BroadcastDetail {...detailProps({ broadcast: broadcast({
+    status: 'sending', stopped: true, displayStatus: 'stopped', displayStatusLabel: '停止', draftStep: null, totalCount: 18, successCount: 5,
+  }) })} />) })
+  const text = host.textContent ?? ''
+  expect(text).toContain('途中で止めました')
+  expect(text).toContain('送信を止めました')
+  expect(text).toContain('今までに届いた数')
+  expect(text).not.toMatch(/いま送っています|まだ送っていません|まだありません/)
+})

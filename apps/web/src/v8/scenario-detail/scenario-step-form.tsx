@@ -280,7 +280,8 @@ export function ScenarioStepForm({
               <CarouselPicker
                 accountId={scenario?.lineAccountId ?? null}
                 value={stepForm.templateId ?? ''}
-                onChange={(id, tpl) =>
+                onChange={(id, tpl) => {
+                  stepFields.clear('content')
                   setStepForm((prev) => ({
                     ...prev,
                     templateId: id || null,
@@ -288,7 +289,7 @@ export function ScenarioStepForm({
                     // これが使われるので、要約では送れなくなる。
                     messageContent: tpl?.messageContent ?? '',
                   }))
-                }
+                }}
               />
             ) : isStructuredKind(stepForm.messageType) ? (
               <MessageKindFields
@@ -296,6 +297,7 @@ export function ScenarioStepForm({
                 mediaAccountId={folderAccountId}
                 value={kindState}
                 onChange={(next) => {
+                  stepFields.clear('content')
                   setKindState(next)
                   const json = serializeMessageKind(stepForm.messageType as MessageKind, next)
                   setStepForm((prev) => ({ ...prev, messageContent: json ?? '' }))

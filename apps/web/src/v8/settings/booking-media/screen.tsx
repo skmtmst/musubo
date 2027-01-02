@@ -19,6 +19,7 @@ import { usePermissionLockReason } from '@/components/shared/use-permission-lock
 import Dialog from '@/components/shared/dialog'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import SectionHeader from '@/components/shared/section-header'
 import Select from '@/components/shared/select'
 import StatusBadge, { type StatusBadgeTone } from '@/components/shared/status-badge'
@@ -231,6 +232,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
   const lockReason = usePermissionLockReason(canManage, 'manager')
   /* 表示中の店舗を変えるのも書き込みなので、閲覧のみの人には理由を出す。 */
   const storeLock = usePermissionLockReason(role !== 'viewer')
+  const readOnlyNotice = role === 'viewer' ? <ReadOnlyNotice /> : undefined
 
   const { stores, storeId } = storeSelection
   const setStoreId = storeSelection.choose
@@ -634,11 +636,11 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
         onConfirm={() => { if (pendingStoreId) setStoreId(pendingStoreId); setPendingStoreId(null) }}
       />)
   const storePicker = stores.length > 1 || (!storeSelection.id && stores.length > 0) ? (
-    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta width={240} value={storeSelection.id} disabled={storeSelection.switching || role === null} lockedReason={storeLock} onChange={(value) => { if (storeLock || value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
+    <EntitySelect aria-label="店舗" noun="店舗" placeholder="店舗を選んでください" valuePrefix="店舗：" hideSelectedMeta size="content" value={storeSelection.id} disabled={storeSelection.switching || role === null} lockedReason={storeLock} onChange={(value) => { if (storeLock || value === storeSelection.id) return; if (changes > 0) setPendingStoreId(value); else setStoreId(value) }} options={[...stores.map(store => ({ ...entityOptionMetadata(store), value: store.id, label: store.name, hint: `${store.status === 'paused' ? '一時停止' : '現役'} · ID: ${store.id}` }))]} />
   ) : null
   if (!storeId) {
     const desired = stores.find(store => store.id === storeSelection.id)
-    return <><SettingsPage layout="narrow-nav" boardId="aSmph" title="予約サイト・グルメ媒体" actions={storePicker} navigation={<SettingsInnerNav inline />}>
+    return <><SettingsPage layout="narrow-nav" boardId="aSmph" title="予約サイト・グルメ媒体" notice={readOnlyNotice} actions={storePicker} navigation={<SettingsInnerNav inline />}>
       {storeSelection.status === 'loading' ? <ListState kind="loading" title="店舗を確認しています" />
         : storeSelection.status === 'error' ? <ListState kind="error" title="店舗を読み込めませんでした" error={storeSelection.error} onRetry={storeSelection.refresh} />
         : <>
@@ -777,6 +779,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           saveActions={showSaveBar ? saveBarActions : undefined}
           saveStatus={showSaveBar ? saveBarStatus : undefined}
           title="予約サイト・グルメ媒体"
+          notice={readOnlyNotice}
           help="店ごとに、予約サイト・グルメ媒体の店舗ページと管理画面（ログイン）の URL を持ちます。管理画面の URL は「今日のお店」と「空きを閉じるお知らせ」の［管理画面を開く］に使います。"
       explanation="他の予約サイトの空き枠は自動で変更しません。LINE や電話で予約が入ったら、他のサイトの同じ時刻の空きを閉じるお知らせを出します。"
           actions={(
@@ -786,7 +789,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
           )}
         >
         <div className={styles.body}>
-          {storeSelection.contextId === null && storeSelection.id && (role === 'owner' || role === 'admin' || role === 'staff') ? <Notice tone="info" action={<Button widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</Button>}>この画面では「{stores.find(store => store.id === storeSelection.id)?.name}」の設定を表示しています。ほかの予約画面でも使う場合は、表示店舗に指定できます。</Notice> : null}
+          {storeSelection.contextId === null && storeSelection.id && role !== null ? <Notice tone="info" action={<PermissionGatedButton allowed={role !== 'viewer' && !storeLock} widthReserve="idle" onClick={() => storeSelection.switchContext(true)} busy={storeSelection.switching}>この店舗を表示店舗にする</PermissionGatedButton>}>この画面では「{stores.find(store => store.id === storeSelection.id)?.name}」の設定を表示しています。ほかの予約画面でも使う場合は、表示店舗に指定できます。</Notice> : null}
           {conflict ? (
             <Notice tone="warn" role="alert" action={<Button size="compact" onClick={() => load()} busyLabel="読み込んでいます…" widthReserve="idle">もう一度読み込む</Button>}>
               ほかの人が先にこの店の媒体の設定を変えました。読み直してから、もう一度変えてください。
@@ -798,10 +801,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               key={`${item.code}-${item.kind}`}
               tone="warn"
               role="status"
-              action={item.kind === 'upcoming' && canManage && !item.enabled && (item.channel?.heldCount ?? 0) > 0 ? (
-                <Button size="compact" onClick={() => openResumeDialog(item.row, item.channel)}>
+              action={item.kind === 'upcoming' && role !== null && !item.enabled && (item.channel?.heldCount ?? 0) > 0 ? (
+                <PermissionGatedButton size="compact" allowed={canManage} need="manager" onClick={() => openResumeDialog(item.row, item.channel)}>
                   つなぎ直す・保管を選ぶ
-                </Button>
+                </PermissionGatedButton>
               ) : undefined}
             >
               {item.kind === 'overdue'
@@ -896,7 +899,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
               <span className={styles.switchText}>
                 <span className={styles.switchTitle}>LINE・電話で予約が入ったら、ほかの予約サイトの空きを閉じるよう知らせる</span>
                 {closeOn && bookable.some((row) => !row.closeOnBooking)
-                  ? <span className={styles.switchSub}>{`いまは${closeTargets.join('・')}だけ知らせます`}{canManage ? <Button variant="text" onClick={() => setAllClose(true)}>全部の媒体にする</Button> : null}</span>
+                  ? <span className={styles.switchSub}>{`いまは${closeTargets.join('・')}だけ知らせます`}{role !== null ? <PermissionGatedButton variant="text" allowed={canManage} need="manager" onClick={() => setAllClose(true)}>全部の媒体にする</PermissionGatedButton> : null}</span>
                   : <span className={styles.switchSub}>ダッシュボードの上に出ます</span>}
               </span>
             </div>
@@ -912,8 +915,10 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
             </div>
             <div className={styles.targetRow}>
               <span className={styles.targetLabel}>知らせる相手</span>
-              {canManage && notice ? (
-                <Button
+              {role !== null && notice ? (
+                <PermissionGatedButton
+                  allowed={canManage}
+                  need="manager"
                   align="start"
                   className={styles.targetControl}
                   title={recipientText(notice, members)}
@@ -921,7 +926,7 @@ function BookingMediaBody({ storeSelection }: { storeSelection: ReturnType<typeo
                   onClick={() => { setPicking({ recipientMode: notice.recipientMode, membershipIds: notice.membershipIds }); setPickError('') }}
                 >
                   {recipientText(notice, members)}
-                </Button>
+                </PermissionGatedButton>
               ) : (
                 <span className={styles.targetValue} title={recipientText(notice ?? { recipientMode: 'responsible', membershipIds: [] }, members)}>
                   {recipientText(notice ?? { recipientMode: 'responsible', membershipIds: [] }, members)}

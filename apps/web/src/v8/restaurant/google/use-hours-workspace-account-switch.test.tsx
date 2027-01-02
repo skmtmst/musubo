@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyHoursWorkspace, HOURS_WEEKDAYS, type HoursWorkspace, type OpeningWeek } from '@line-crm/shared'
 import type { GoogleProfileData } from '@/lib/restaurant-google-api'
@@ -174,3 +174,14 @@ describe('useHoursWorkspace のアカウント切替・古い応答の守り', (
     expect(screen.getByTestId('save-error').textContent).toBe('')
   })
 })
+
+it('特別日だけの変更でも未入力曜日があれば確認APIへ進まない',async()=>{
+ const profile=makeProfile('a','A');profile.profile.regularHoursKnown=false;
+ profile.profile.regularHours=Object.fromEntries(HOURS_WEEKDAYS.map(d=>[d,[]])) as OpeningWeek;
+ mocks.profile.mockResolvedValue(profile);mocks.hoursWorkspace.mockResolvedValue(makeWorkspaceData(''));
+ const {result}=renderHook(()=>useHoursWorkspace('a'));
+ await waitFor(()=>expect(result.current.loading).toBe(false));
+ act(()=>result.current.update({...result.current.workspace,draft:{...result.current.workspace.draft,days:[{date:'2099-01-02',closed:true,periods:[]}]}}));
+ await expect(result.current.review()).rejects.toThrow('7曜日すべての営業時間を入れてください。');
+ expect(mocks.reviewHoursWorkspace).not.toHaveBeenCalled();
+});

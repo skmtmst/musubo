@@ -23,8 +23,11 @@ const cases = [
   { from: '/inflow-links/edit', to: '/inflow-links' },
   { from: '/restaurant-test', to: '/hq', server: true },
   { from: '/restaurant-test/stores', to: '/hq', server: true },
+  { from: '/restaurant-test/stores/new?step=2&channelId=old', to: '/accounts/new' },
   { from: '/ops', to: '/ops/tenants', server: true },
 ]
+const selectedCases = process.env.CANONICAL_FROM ? cases.filter(entry => new URL(entry.from, base).pathname === process.env.CANONICAL_FROM) : process.env.CANONICAL_PROBE === '1' ? cases.slice(0, 1) : cases
+assert.ok(selectedCases.length > 0, '指定した転送の検査対象がありません')
 const rows = []
 mkdirSync(output, { recursive: true })
 after(() => writeFileSync(join(output, 'summary.json'), JSON.stringify(rows, null, 2)))
@@ -44,6 +47,11 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`正規の入
       requestAnimationFrame(record)
     }
     requestAnimationFrame(record)
+  })
+  if (process.env.V8_GUARD_CANONICAL_FAULT === 'store-query') await page.addInitScript(() => {
+    setInterval(() => {
+      if (location.pathname === '/accounts/new' && !location.search) history.replaceState(history.state, '', '/accounts/new?channelId=old')
+    }, 20)
   })
   if (process.env.V8_GUARD_CANONICAL_FAULT === '1') await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {
@@ -75,6 +83,7 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`正規の入
       await page.waitForTimeout(250)
       const actual = new URL(page.url())
       assert.equal(actual.pathname, expected.pathname)
+      if (entry.from.startsWith('/restaurant-test/stores/new')) assert.equal(actual.search, '')
       for (const [key, value] of expected.searchParams) assert.equal(actual.searchParams.get(key), value)
       const frames = await page.evaluate(() => window.routeFrames)
       assert.ok(frames.length > 1)
@@ -98,7 +107,7 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`正規の入
     }
   }
   try {
-    for (const entry of process.env.CANONICAL_PROBE === '1' ? cases.slice(0, 1) : cases) {
+    for (const entry of selectedCases) {
       await page.goto(base + '/templates', { waitUntil: 'domcontentloaded' })
       await waitForNavigationContent(page, pending)
       await observe(entry, async () => {
@@ -119,7 +128,7 @@ for (const width of [1152, 1440]) for (const delay of delays) test(`正規の入
         writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...row }))
       }
     }
-    if (process.env.CANONICAL_PROBE !== '1') {
+    if (process.env.CANONICAL_PROBE !== '1' && !process.env.CANONICAL_FROM) {
       await page.goto(base + '/templates', { waitUntil: 'domcontentloaded' })
       await waitForNavigationContent(page, pending)
       const sidebar = page.locator('aside:has(nav[data-sidebar-scroll]):visible')

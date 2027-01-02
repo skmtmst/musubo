@@ -134,7 +134,7 @@ function ConnectDialog({
       title={`${staff.displayName}の Google カレンダーをつなぐ`}
       description="Google カレンダーの ID（メールアドレスの形）を入れると、その予定を「埋まっている時間」として扱います。"
       confirmLabel="つないで確かめる"
-      cancelLabel="やめる"
+      cancelLabel="キャンセル"
       busy={busy}
       error={error || undefined}
       onConfirm={() => save()}

@@ -84,4 +84,32 @@ describe('はじめにやることの自動の読み直し', () => {
     expect(result.current.steps.find((step) => step.key === 'firstMessage')?.state).toBe('done')
     expect(result.current.firstRun?.minutes).toBe(8)
   })
+  it('開いた時の読み込みの途中でタブへ戻っても、最初の答えを捨てずに出し、その後に一度だけ読み直す', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    net.progress.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+    const { result } = renderHook(() => useFirstRun('a', true))
+    act(() => { setVisibility('hidden'); setVisibility('visible'); setVisibility('hidden'); setVisibility('visible') })
+    expect(answers).toHaveLength(1)
+    answers[0](reply('todo'))
+    await flush()
+    expect(result.current.status).toBe('ready')
+    expect(answers).toHaveLength(2)
+    answers[1](reply('done'))
+    await flush()
+    expect(result.current.steps.find((step) => step.key === 'firstMessage')?.state).toBe('done')
+  })
+
+  it('読み込みの途中で保存した時は、保存の前に始まった答えを出さない', async () => {
+    const answers: Array<(value: unknown) => void> = []
+    net.progress.mockImplementation(() => new Promise(resolve => { answers.push(resolve) }))
+    const { result } = renderHook(() => useFirstRun('a', true))
+    act(() => accountStyleUpdated('a'))
+    expect(answers).toHaveLength(2)
+    answers[0](reply('todo'))
+    await flush()
+    expect(result.current.status).toBe('loading')
+    answers[1](reply('done'))
+    await flush()
+    expect(result.current.status).toBe('ready')
+  })
 })

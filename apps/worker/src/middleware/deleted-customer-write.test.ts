@@ -24,7 +24,7 @@ it('大きなJSONは上限で拒否し画像と署名本文は共通入口で読
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
  app.post('*',async c=>c.text(await c.req.text()));
  expect((await app.request('/api/action',{method:'POST',headers:{'content-type':'application/json','content-length':String(25*1024*1024)},body:'{}'})).status).toBe(413);
- for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json']]){
+ for(const [path,type] of [['/api/integrations/stripe/webhook','application/json']]){
   const raw='  {"friendId":"deleted-customer:a","emoji":"😀"}  ';
   const response=await app.request(path,{method:'POST',headers:{'content-type':type},body:raw});
   expect(response.status).toBe(200);expect(await response.text()).toBe(raw);
@@ -54,7 +54,7 @@ it('画像と署名受信の本文を共通入口で複製しない',async()=>{
  const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',async c=>c.text(await c.req.text()));
  const clone=vi.spyOn(Request.prototype,'clone');
  try{
-  for(const [path,type] of [['/api/upload','image/png'],['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/shopping/webhooks', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
+  for(const [path,type] of [['/api/integrations/stripe/webhook','application/json'],['/api/integrations/eccube/events','application/json'],['/api/integrations/eccube/columns', 'application/json'],['/api/integrations/eccube/coupon-usages', 'application/json'],['/api/integrations/slack/events', 'application/json'],['/api/integrations/slack/actions', 'application/json'],['/api/integrations/codex-slack/events', 'application/json'],['/api/integrations/ai-loop/reports', 'application/json'],['/api/integrations/ig-harness/engagement', 'application/json'],['/api/ec/events', 'application/json'],['/api/shopping/webhooks', 'application/json'],['/api/booking/stripe-test/webhook', 'application/json'],['/api/booking/pass-payments/webhook', 'application/json'],['/api/liff/booking/setup-webhook', 'application/json'],['/api/hq/billing/webhook', 'application/json'],['/api/instagram/webhook', 'application/json'],['/api/meet-callback', 'application/json'],['/api/internal/deployments/events', 'application/json'],['/api/conversions/ingest/example','application/json'],['/api/webhooks/incoming/example/receive','application/json'],['/api/booking/payments/webhook/stripe','application/json'],['/api/restaurant-test/delivery/webhooks/example','application/json']]){
    const body=' {"emoji":"😀"} ';
    const response=await app.request(path,{method:'POST',headers:{'content-type':type,'content-length':String(100*1024*1024)},body});
    expect(response.status).toBe(200);expect(await response.text()).toBe(body);
@@ -100,4 +100,55 @@ it('ショッピングの署名付きの知らせは、購入者が書いた文�
  const bytes=new Uint8Array([239,187,191,...new TextEncoder().encode('{"note_attributes":[{"to":"deleted-customer:x"}]}')]);
  const response=await app.request('/api/shopping/webhooks',{method:'POST',headers:{'content-type':'application/json'},body:bytes});
  expect(response.status).toBe(200);expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+});
+
+it.each(['application/octet-stream','application/json; charset=utf-8','APPLICATION/JSON',undefined])('本文の種類 %s でも同じ顧客検査と下流のJSON読取を使う',async(contentType)=>{
+ const app=new Hono<Env>();let writes=0;
+ app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',async c=>{const body=await c.req.json();writes++;return c.json(body)});
+ const headers=contentType?{'content-type':contentType}:undefined;
+ const request=(friendId:string)=>app.request('/api/action',{method:'POST',headers,body:new TextEncoder().encode(JSON.stringify({friendId}))});
+ expect((await request('deleted-customer:a')).status).toBe(404);
+ expect(writes).toBe(0);
+ expect(await (await request('ordinary')).json()).toEqual({friendId:'ordinary'});
+ expect(writes).toBe(1);
+});
+it('バイナリ本文のバイトを変えず下流へ渡す',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ app.post('*',async c=>new Response(await c.req.arrayBuffer()));
+ const bytes=new Uint8Array([137,80,78,71,255,0,239,187,191]);
+ const response=await app.request('/api/images',{method:'POST',headers:{'content-type':'image/png'},body:bytes});
+ expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+});
+it.each([
+ ['/api/broadcast-message-assets/upload','video/mp4'],['/api/images','image/png'],['/api/rich-menus/a/image','image/jpeg'],['/api/chats/a/attachments/upload','application/pdf'],
+ ['/api/chats/a/attachments/upload','application/zip'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+ ['/api/chats/a/attachments/upload','application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+ ['/api/forms/a/files','image/jpeg'],['/api/forms/a/files','application/pdf'],
+ ['/api/rich-menu-groups/a/pages/b/image','image/png'],['/api/friends/a/salon-chart-photos','image/webp'],['/api/hq/templates/media','image/png'],
+])('ファイルをそのまま受ける口 %s は、共通入口で読み込まずに流す',async(path,type)=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);
+ let received:ReadableStream|null=null;
+ app.post('*',c=>{received=c.req.raw.body;return c.json({ok:true});});
+ const request=new Request(`http://localhost${path}`,{method:'POST',headers:{'content-type':type,'content-length':String(150*1024*1024)},body:new Uint8Array([0,0,0,24])});
+ const original=request.body;
+ expect((await app.request(request)).status).toBe(200);
+ expect(received).toBe(original);
+});
+it.each([
+ ['/api/images','application/json'],['/api/images','application/octet-stream'],['/api/images','image/png; a=application/json'],['/api/action','image/png'],['/api/broadcast-message-assets/upload-sessions','video/mp4'],
+ ['/api/forms/a/files','application/json'],['/api/forms/a/submit','image/png'],['/api/friends/a/salon-chart-photos/b','image/png'],['/api/chats/a/attachments/upload','application/octet-stream'],['/api/action','application/zip'],
+])('%s へ %s で送ったJSONは検査を通る',async(path,type)=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request(path,{method:'POST',headers:{'content-type':type},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
+});
+it('内部顧客のカルテ写真の口は、画像でも友だちなしとして断る',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.post('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/friends/deleted-customer:a/salon-chart-photos',{method:'POST',headers:{'content-type':'image/png'},body:new Uint8Array([137,80,78,71])})).status).toBe(404);
+});
+it('同じ道でも送信以外の操作は、画像と名乗っても検査を通る',async()=>{
+ const app=new Hono<Env>();app.use('*',deletedCustomerWriteBoundary);app.delete('*',c=>c.json({ok:true}));
+ expect((await app.request('/api/hq/templates/media',{method:'DELETE',headers:{'content-type':'image/png'},body:'{"friendId":"deleted-customer:a"}'})).status).toBe(404);
 });

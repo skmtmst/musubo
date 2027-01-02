@@ -8,7 +8,7 @@ import { ecNotificationRetryKey, shopOrderMessage } from '../ec-commerce/index.j
 import { MARK } from './checkout.js';
 import { shoppingConfig, ShoppingError, type ShoppingConfig } from './config.js';
 import { adminFor, connectionById, iso, shopConnection, stopConnection, type ShoppingConnectionRow } from './connection.js';
-import { goodsTotal, isAwaiting, isPaid, readOrders, toOrderEvent } from './orders.js';
+import { goodsTotal, isAwaiting, isPaid, readOrders, toOrderEvent, type ShopOrder } from './orders.js';
 
 type Bindings = Env['Bindings'];
 type Notice = 'confirmed' | 'paid' | 'shipped' | 'cancelled';
@@ -95,15 +95,26 @@ const wait = (attempts: number): number => Math.min(6 * 3_600_000, 60_000 * 4 **
 
 class Skip extends Error { constructor(public code: string) { super(code); } }
 
-async function sendNotice(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow, kind: Notice): Promise<void> {
+/** 注文の合図の直後は、Shopify がまだ注文を返さないことがある。合図を受けた回だけ、少し待って聞き直す。待つのは、1回の実行で合わせてこの回数まで。 */
+const LAG_WAITS_MS = [1_500, 4_000];
+type LagWaits = number[];
+async function readNewOrder(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow, waits: LagWaits): Promise<ShopOrder> {
+  for (let ms: number | undefined = 0; ms !== undefined; ms = waits.shift()) {
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    const [order] = await readOrders(env, config, row, [event.order_id]);
+    if (order) return order;
+  }
+  throw new ShoppingError('order_unreadable');
+}
+
+async function sendNotice(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow, kind: Notice, waits: LagWaits): Promise<void> {
   const db = env.DB;
   const target = await db.prepare(`SELECT f.id,f.line_platform_user_id AS user_id,f.is_following,o.order_number,o.awaiting_payment FROM shopping_orders o
       JOIN shopping_customers u ON u.ref=o.customer_ref AND u.connection_id=o.connection_id JOIN friends f ON f.id=u.friend_id AND f.line_account_id=?
       WHERE o.connection_id=? AND o.order_id=?`).bind(row.account_id, row.id, event.order_id).first<{ id: string; user_id: string; is_following: number; order_number: string; awaiting_payment: number }>();
   if (!target) throw new Skip('friend_missing');
   if (kind === 'paid' && !target.awaiting_payment) throw new Skip('already_told');
-  const [order] = await readOrders(env, config, row, [event.order_id]);
-  if (!order) throw new ShoppingError('order_unreadable');
+  const order = await readNewOrder(env, config, row, event, waits);
   // ご注文の知らせを送る前に支払いが済んでいたら、「お支払いを確認」は重ねて送らない。
   if (kind === 'confirmed') await db.prepare('UPDATE shopping_orders SET awaiting_payment=? WHERE connection_id=? AND order_id=?').bind(isAwaiting(order) ? 1 : 0, row.id, event.order_id).run();
   const source = toOrderEvent(order, kind, event.detail_id);
@@ -135,10 +146,9 @@ async function sendNotice(env: Bindings, config: ShoppingConfig, row: ShoppingCo
 }
 
 /** 売れた商品の代金に、承認された率をかけて Shopify の請求にのせる。注文1件に1回だけ。 */
-async function chargeFee(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow): Promise<void> {
+async function chargeFee(env: Bindings, config: ShoppingConfig, row: ShoppingConnectionRow, event: EventRow, waits: LagWaits): Promise<void> {
   if (!row.fee_line_id || !row.fee_percent) throw new ShoppingError('fee_not_approved');
-  const [order] = await readOrders(env, config, row, [event.order_id]);
-  if (!order) throw new ShoppingError('order_unreadable');
+  const order = await readNewOrder(env, config, row, event, waits);
   if (!isPaid(order)) throw new ShoppingError('order_not_paid');
   const amount = Math.floor(goodsTotal(order) * row.fee_percent / 100);
   if (amount < 1) throw new Skip('fee_zero');
@@ -149,8 +159,9 @@ async function chargeFee(env: Bindings, config: ShoppingConfig, row: ShoppingCon
 }
 
 /** 順番を待つ合図を片付ける。受けた直後と、5分ごとに動く。`feesOf` は、解除する店の利用料だけを今すぐ片付ける。 */
-export async function runShoppingEvents(env: Bindings, { now = Date.now(), limit = 20, feesOf = null }: { now?: number; limit?: number; feesOf?: string | null } = {}): Promise<{ done: number; failed: number }> {
+export async function runShoppingEvents(env: Bindings, { now = Date.now(), limit = 20, feesOf = null, justReceived = false }: { now?: number; limit?: number; feesOf?: string | null; justReceived?: boolean } = {}): Promise<{ done: number; failed: number }> {
   const result = { done: 0, failed: 0 };
+  const waits: LagWaits = justReceived ? [...LAG_WAITS_MS] : [];
   const config = shoppingConfig(env);
   if (!config) return result;
   const db = env.DB;
@@ -166,8 +177,8 @@ export async function runShoppingEvents(env: Bindings, { now = Date.now(), limit
     try {
       const row = await connectionById(db, event.connection_id);
       if (!row) throw new Skip('disconnected');
-      if (event.kind === 'fee') await chargeFee(env, config, row, event);
-      else await sendNotice(env, config, row, event, event.kind);
+      if (event.kind === 'fee') await chargeFee(env, config, row, event, waits);
+      else await sendNotice(env, config, row, event, event.kind, waits);
       await settle('done', null);
       result.done++;
     } catch (error) {

@@ -124,6 +124,7 @@ it('予約前の残枠の計算も他統括を混ぜない', async () => {
 });
 
 it('他統括の名前なしをORで拾っても、自分の差込配信を止めない', async () => {
+  fixture.raw.prepare("INSERT INTO tags(id,name,line_account_id) VALUES ('none','誰にも付いていないタグ','own')").run();
   fixture.raw.prepare("UPDATE friends SET display_name=NULL WHERE id='other-friend'").run();
   fixture.raw.prepare("UPDATE broadcasts SET status='draft',message_content='{{name}} さん',segment_conditions=? WHERE id='scope-check'")
     .run(JSON.stringify({ operator: 'OR', rules: [{ type: 'name', value: { text: 'allowed', targets: ['display'] } }, { type: 'tag_not_exists', value: 'none' }] }));

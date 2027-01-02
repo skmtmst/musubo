@@ -4,7 +4,7 @@ import type { BroadcastDeliveryLimit } from '@line-crm/shared'
 import { broadcastSpreadMinutes } from './broadcast-schedule'
 
 export function broadcastPreflightRequest(input:{
- bubbles:BroadcastBubble[];target:{targetType:'tag'|'segment';targetTagId:string|null;segmentConditions?:SegmentCondition};
+ bubbles:BroadcastBubble[];target:{targetType:'tag'|'segment';targetTagId:string|null;segmentConditions?:SegmentCondition|null};
  accountId:string|null;scheduledAt:string|null;deliveryLimit?:BroadcastDeliveryLimit;spreadMinutes:string;broadcastId?:string;
 }){
  const first=input.bubbles[0]

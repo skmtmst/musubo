@@ -122,12 +122,14 @@ export default function OpsAnnouncementsV8() {
   return (
     <SaveErrorScope errors={saveErrors}><ListPage boardId="tQ2MJ"
       title="お知らせ"
-      help="契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。"
-      actions={access === 'unknown' ? <Button variant="primary" disabled>お知らせを作る</Button> : <Button variant="primary" href="/ops/announcements/new" lockedReason={access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined}>お知らせを作る</Button>}
-      listHelp={<>
-        下書き・予約は削除できます。配信済みのものは削除できません。
-        {linked ? (isValidCount(linked.linked) && isValidCount(linked.total) ? `契約者専用LINEの登録 ${formatNumber(linked.linked)} 人 / ${formatNumber(linked.total)} 人` : '契約者専用LINEの登録状況を確認できません') : '登録状況を読み込んでいます'}
+      help={<>
+        <p className="text-caption">契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。</p>
+        <p className="text-caption">
+          下書き・予約は削除できます。配信済みのものは削除できません。
+          {linked ? (isValidCount(linked.linked) && isValidCount(linked.total) ? `契約者専用LINEの登録 ${formatNumber(linked.linked)} 人 / ${formatNumber(linked.total)} 人` : '契約者専用LINEの登録状況を確認できません') : '登録状況を読み込んでいます'}
+        </p>
       </>}
+      actions={access === 'unknown' ? <Button variant="primary" disabled>お知らせを作る</Button> : <Button variant="primary" href="/ops/announcements/new" lockedReason={access === 'readonly' ? OPS_READONLY_LOCK_REASON : undefined}>お知らせを作る</Button>}
       overlays={(
       <ConfirmDialog
         open={deleting !== null}

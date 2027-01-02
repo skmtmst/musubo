@@ -43,11 +43,22 @@ import { formatNumber } from '@/lib/format'
 import { ACTION_LABELS, STATUS_LABELS, STATUS_BADGE, OPERATION_STATUS_LABELS, POLICY_FIELD_LABELS, notificationOpLine, decideDescription, jpDateTime, jpTime, jpStamp, jstDate, jstHHMM, bookingNumber, approvedText, auditLine, bookedPriceLabel } from './detail-model'
 
 import type { BookingDetailModel } from '@/app/booking/bookings'
+import type { AccountStyle } from '@line-crm/shared'
 import { withHonorific } from '@line-crm/shared'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
+import { useAccountStyle } from '@/hooks/use-account-style'
+import { salonChartBookingHref } from '@/v8/friend-detail/public/salon-chart-link/index'
 
-export default function BookingDetailScreen({ model }: { model: BookingDetailModel }) {
+export default function BookingDetailScreen({
+  model,
+  usageStyle: providedUsageStyle,
+}: {
+  model: BookingDetailModel
+  usageStyle?: AccountStyle
+}) {
   const canSendChat = usePermissionAccess('/chats')
+  const styleProfile = useAccountStyle(model.selectedAccountId)
+  const usageStyle = providedUsageStyle ?? styleProfile.data?.style
   const contactFriendId = model.detail?.customer.friendId?.trim() || null
   const {
     id,
@@ -388,6 +399,21 @@ export default function BookingDetailScreen({ model }: { model: BookingDetailMod
                   <span className="text-ink-faint">結びついていません（電話でのご予約）</span>
                 </Row>
               )}
+              {usageStyle === 'salon' ? (
+                <Row label="カルテ">
+                  {contactFriendId ? (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      href={salonChartBookingHref(contactFriendId, detail.id)}
+                    >
+                      この予約のカルテを開く
+                    </Button>
+                  ) : (
+                    <span className="text-ink-faint">LINEの友だちと紐づくとカルテを開けます</span>
+                  )}
+                </Row>
+              ) : null}
               <Row label="連絡先">
                 {detail.customer.phone ?? '登録なし'}
               </Row>

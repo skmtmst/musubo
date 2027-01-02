@@ -28,7 +28,7 @@ vi.mock('next/link', () => ({
 }))
 
 vi.mock('@/contexts/account-context', () => ({
-  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '然-NEN-TEST' }, accounts: [], loading: false }),
+  useAccount: () => ({ selectedAccountId: 'account-a', selectedAccount: { id: 'account-a', name: '見本 テスト店' }, accounts: [], loading: false }),
 }))
 
 vi.mock('@/components/shell/page-chrome', () => ({

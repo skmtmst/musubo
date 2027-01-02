@@ -1,9 +1,9 @@
 'use client'
 
 import { usePageTitle } from '@/components/shell/page-chrome'
-import NotFoundV8 from '@/v8/not-found/not-found'
+import DeferredNotFound from '@/v8/not-found/deferred'
 
 export default function NotFound() {
   usePageTitle('ページが見つかりません')
-  return <NotFoundV8 />
+  return <DeferredNotFound />
 }

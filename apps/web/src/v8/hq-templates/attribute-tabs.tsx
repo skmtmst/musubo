@@ -10,7 +10,7 @@ import { isKnownCount } from './store-list-stats'
  * 友だち情報欄・対応マークは console の分岐で店の共通画面へ接続する。
  * 保存した検索は店ごとの絞り込みなので、店のタグの画面だけに置く。
  */
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import type { HqTemplate } from '@/lib/hq-templates-api'
 import { Tabs } from '@/components/shared/tabs'
@@ -34,7 +34,8 @@ export function attributeTabOf(raw: string | null): AttributeTabKey {
 export function useAttributeTab(path: string): { tab: AttributeTabKey; select: (key: AttributeTabKey) => void } {
   const router = useRouter()
   const [tab, setTab] = useState<AttributeTabKey>('tags')
-  useEffect(() => {
+  // 描く前に URL のタブへ合わせる。後から合わせると、最初のタブが1コマ出る。
+  useLayoutEffect(() => {
     const read = () => setTab(attributeTabOf(new URLSearchParams(window.location.search).get('tab')))
     read()
     window.addEventListener('popstate', read)

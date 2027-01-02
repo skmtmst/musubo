@@ -380,14 +380,15 @@ export async function completeHandover(
   result: { movedCount: number; failedCount: number; failureReason?: string | null },
 ): Promise<void> {
   const status = result.failedCount > 0 ? 'failed' : 'completed';
-  await db
-    .prepare(
-      `UPDATE account_handovers
-          SET confirmation_revision=confirmation_revision+1, moved_count = ?, failed_count = ?, failure_reason = ?, status = ?, completed_at = ?
-        WHERE id = ? AND status='executing'`,
-    )
-    .bind(result.movedCount, result.failedCount, result.failureReason ?? null, status, jstNow(), id)
-    .run();
+  await db.batch([
+    db.prepare(`UPDATE account_handovers
+      SET confirmation_revision=confirmation_revision+1, moved_count=?, failed_count=?, failure_reason=?, status=?, completed_at=?
+      WHERE id=? AND status='executing'`)
+      .bind(result.movedCount,result.failedCount,result.failureReason??null,status,jstNow(),id),
+    db.prepare(`DELETE FROM ai_inputs WHERE changes()=1 AND saved_count<item_count AND account_id IN
+      (SELECT from_account_id FROM account_handovers WHERE id=? AND status='completed')`)
+      .bind(id),
+  ]);
 }
 
 export async function cancelHandover(db: D1Database, id: string, expectedRevision?: number): Promise<boolean> {

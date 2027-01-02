@@ -1,3 +1,4 @@
+import { withoutTapExtras } from '../../services/tap-extra-links.js';
 import { assertNoHqMediaPreview } from '../../services/hq-media-message-url.js';
 import { RecipientInterpolationError } from '../../lib/recipient-interpolation-error.js';
 import { rememberInterpolationResolution, rememberedInterpolationFailures } from '../../services/interpolation-resolution.js';
@@ -5,6 +6,7 @@ import { assertRecipientInterpolationPlacement, maskMessageTextPropertiesForVali
 import { maskInterpolationTokensForValidation } from '@line-crm/shared';
 import type { Message } from '@line-crm/line-sdk';
 import { broadcastButtonsFlex, normalizeStoreInterpolations, convertBroadcastAsset, couponPayloadError, isBroadcastAssetKind, splitBroadcastText, validateFlexMessage, validateImagemapMessage } from '@line-crm/shared';
+import type { SharedLinkResolver } from '../../services/shared-link-values.js';
 import { autoTrackContent } from '../../services/auto-track.js';
 import { buildMessage } from '../../services/line-message.js';
 import {
@@ -284,12 +286,17 @@ export async function autoTrackMessageParts(
   lineAccountId: string | null,
   trackLinks: boolean,
   broadcastId?: string | null,
+  /** 全員同じ値でリンクを埋める。無い時は差し込みの残るリンクを計測にせず残す。 */
+  resolveShared?: SharedLinkResolver,
 ): Promise<BroadcastMessagePart[]> {
-  if (!workerUrl || !trackLinks) return parts;
+  // 計測しない時も、LINEの決まりに無い追加処理の設定は渡さない。
+  if (!workerUrl || !trackLinks) return parts.map(withoutTapExtras);
   return Promise.all(parts.map(async (part) => {
     const tracked = await autoTrackContent(db, part.messageType, part.messageContent, workerUrl, {
       lineAccountId,
       broadcastId,
+      resolveShared,
+      deferInterpolated: !resolveShared,
     });
     return { ...part, messageType: tracked.messageType, messageContent: tracked.content };
   }));

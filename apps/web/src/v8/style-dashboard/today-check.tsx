@@ -1,6 +1,6 @@
 'use client'
 import { useId, useRef, type ReactNode } from 'react'
-import { Check, CheckCheck, ChevronLeft, MessageCircle, RotateCcw, Send } from 'lucide-react'
+import { Check, CheckCheck, ChevronLeft, Clock, MessageCircle, RotateCcw, Send, TriangleAlert } from 'lucide-react'
 import Card from '@/components/shared/card'
 import Button from '@/components/shared/button'
 import ErrorCountBadge from '@/components/shared/error-count-badge'
@@ -69,24 +69,28 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
   const headRef = useRef<HTMLDivElement>(null)
   const canNarrow = useSideRail(headRef) && style === 'restaurant'
   const narrow = canNarrow && folded
+  const unsure = cards.find((card) => card.unreadable) ?? cards.find((card) => card.pending)
+  const unsureLabel = unsure ? `${unsure.title}：${unsureText(unsure)}` : ''
   const waiting = cards.reduce((sum, card) => sum + todayCheckBadgeCount(card), 0)
   return (
     <Card layout="vertical" className={narrow ? `${styles.sideCard} ${rail.rail}` : styles.sideCard} data-today-rail={narrow || undefined} contentPadding="var(--polish-space-card)" gap="var(--polish-space-card)" aria-labelledby={titleId} data-today-check>
       <div ref={headRef} className={narrow ? rail.head : styles.todayHeader}>
         <h3 id={titleId} className={styles.todayTitle}>今日の確認</h3>
         {folded && !narrow ? cards.map(card => {
+          if (unsureText(card)) return <TodayCheckAlert key={card.id} card={card} />
           const badge = todayCheckBadgeText(card)
           return badge ? <StatusBadge key={card.id} tone="danger" size="micro" dot={false}>{badge}</StatusBadge> : null
         }) : null}
         {narrow ? <>
           <IconButton aria-label="今日の確認を開く" aria-expanded={false} aria-controls={contentId} onClick={toggle}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
           {waiting > 0 ? <span className={rail.count}><ErrorCountBadge count={waiting} name={`確認が要るもの ${waiting}件`} /></span> : null}
+          {unsure ? <span className={styles.todayRailUnreadable} role="img" aria-label={unsureLabel} title={unsureLabel}>{unsure.unreadable ? <TriangleAlert size={16} aria-hidden="true" /> : <Clock size={16} aria-hidden="true" />}</span> : null}
         </> : <DisclosureToggle open={!folded} controls={contentId} onToggle={toggle} subject="今日の確認" foldTo={canNarrow ? 'right' : 'up'} />}
       </div>
       <div id={contentId} hidden={folded}>
         {cards.map((card) => (
           <DisclosureItem key={card.id} id={`today-check-${card.id}`} title={card.title}
-            summary={card.summary?.text} tone={card.summary?.tone} empty={card.summary?.empty}
+            summary={card.summary?.text} summaryWrap={card.summaryWrap} tone={card.summary?.tone} empty={card.summary?.empty}
             help={card.help ? <HelpTip label={`${card.title}の説明`}>{card.help}</HelpTip> : undefined}
             badge={card.badge ? <StatusBadge tone={card.badge.tone}>{card.badge.label}</StatusBadge> : undefined}
             action={actionOf(card)} open={isOpen(card.id)} onOpenChange={(next) => setOpen(card.id, next)}>
@@ -97,6 +101,19 @@ export function TodayCheck({ cards: given, accountId, style, canWrite, onAction,
       </div>
     </Card>
   )
+}
+
+/** 最新を確かめられていない時の言葉。確かめられている時は空。 */
+const unsureText = (card: StyleSideCard) => (card.unreadable ? '確認できません' : card.pending ? '確認中' : '')
+
+/** 右の列ごと閉じている時に残す、気をつけることの札。件数と「確認中」「確認できません」を出し、合わせると要約の全文が読める。 */
+export function TodayCheckAlert({ card }: { card?: StyleSideCard }) {
+  if (!card) return null
+  const count = todayCheckBadgeText(card)
+  const unsure = unsureText(card)
+  const text = count && unsure ? `${count}・${unsure}` : count ?? (unsure && `注意 ${unsure}`)
+  if (!text) return null
+  return <span title={card.summary?.text}><StatusBadge tone={count ? 'danger' : 'warning'} size="micro" dot={false}>{text}</StatusBadge></span>
 }
 
 /** 細い帯に出す「確認が要る件数」。札に出せる件数だけを足す。 */

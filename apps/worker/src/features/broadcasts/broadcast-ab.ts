@@ -1,3 +1,5 @@
+import { logger } from '@line-crm/shared/server';
+import { assertBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import {DELIVERY_CONSENT_ALLOWED_SQL} from '@line-crm/db/src/friend-delivery-consents.js';
 import {buildSegmentWhere} from '../../services/segment-query.js';
@@ -11,6 +13,7 @@ export function abSettings(b:Record<string,unknown>):AbSettings {
  return {test_ratio_pct:Number(b.testRatioPct),metric:'click',decide_after_minutes:Number(b.decideAfterMinutes),undecided_policy:b.undecidedPolicy as 'stop'|'send_a'};
 }
 export async function abAudience(db:D1Database,id:string){
+ await assertBroadcastCondition(db,id);
  const b=await db.prepare('SELECT * FROM broadcasts WHERE id=?').bind(id).first<{target_type:string;target_tag_id:string;line_account_id:string;segment_conditions:string|null;hq_run_id:string|null}>();
  if(!b||!['tag','segment'].includes(b.target_type)||b.hq_run_id)throw new GapError('AB_NOT_SUPPORTED_FOR_BROADCAST_ALL');
  if(b.target_type==='segment'&&!b.segment_conditions)throw new GapError('AB_SEGMENT_REQUIRED');
@@ -61,6 +64,7 @@ export async function decideAbTests(db:D1Database,now=new Date()){
  const gate=createFeatureJobGate();
  const tests=(await db.prepare("SELECT t.*,b.line_account_id FROM broadcast_ab_tests t JOIN broadcasts b ON b.id=t.broadcast_id WHERE t.status IN('testing','undecided','decided') AND b.stopped_at IS NULL AND t.test_mode=1 LIMIT 100").all<AbSettings&{broadcast_id:string;status:string;version:number;decide_at:string;decided_at:string|null;remainder_scheduled_at:string|null;line_account_id:string}>()).results;
  for(const t of tests){
+  try{
   if(!await gate.canRun(db,t.line_account_id,'broadcasts','AB test decisions (test transport)'))continue;
   if(t.status==='undecided'){if(t.decided_at&&Date.parse(t.decided_at)+86400000<=now.getTime())await db.prepare("UPDATE broadcast_ab_tests SET status='expired',version=version+1 WHERE broadcast_id=? AND status='undecided' AND version=?").bind(t.broadcast_id,t.version).run();continue;}
   if(t.status==='decided'){
@@ -72,8 +76,10 @@ export async function decideAbTests(db:D1Database,now=new Date()){
   const changed=await db.prepare("UPDATE broadcast_ab_tests SET status=?,winner=?,decided_at=?,decided_by='auto',remainder_scheduled_at=?,stats_json=?,version=version+1 WHERE broadcast_id=? AND status='testing' AND version=?").bind(winner?'decided':'undecided',winner,now.toISOString(),winner?(shift??now.toISOString()):null,JSON.stringify({variants:stats,...result}),t.broadcast_id,t.version).run();
   if(changed.meta.changes&&!winner)await db.prepare("INSERT INTO notifications(id,event_type,title,body,channel,status,line_account_id,category) VALUES(?,'broadcast_ab_undecided','A/Bの勝ちを決められません','配信の結果から、残りの人へ送る案を選んでください','dashboard','sent',?,'info')").bind(crypto.randomUUID(),t.line_account_id).run();
   if(changed.meta.changes&&winner&&!shift)await finishMockRemainder(db,t.broadcast_id,now);
+  }catch{logger.warn("broadcast_ab.condition_check_failed");continue;}
  }
 }
 export async function finishMockRemainder(db:D1Database,id:string,now=new Date()){
+ await assertBroadcastCondition(db,id);
  const rs=await db.batch([db.prepare("UPDATE broadcast_ab_tests SET status='finished',remainder_sent_at=?,version=version+1 WHERE broadcast_id=? AND status='decided' AND NOT EXISTS(SELECT 1 FROM broadcast_ab_live_tests WHERE broadcast_id=broadcast_ab_tests.broadcast_id) AND julianday(remainder_scheduled_at)<=julianday(?) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND stopped_at IS NULL)").bind(now.toISOString(),id,now.toISOString(),id),db.prepare("UPDATE broadcast_ab_recipients SET state='sent',sent_at=? WHERE broadcast_id=? AND variant_key='R' AND state='pending' AND changes()=1").bind(now.toISOString(),id)]);return !!rs[0].meta.changes;
 }

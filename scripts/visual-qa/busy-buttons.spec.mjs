@@ -97,7 +97,7 @@ for (const width of [1152, 1440, 1920]) {
       await fits(page)
       await info.attach(`閲覧のみ-${width}`, { body: await page.screenshot(), contentType: 'image/png' })
     })
-    for (const route of ['/contents', '/nen-campaigns?tab=columns', '/restaurant-test/organization', '/restaurant-test/stores/new', '/emergency?tab=health', '/tags/fields/migrate?id=field-birthday']) {
+    for (const route of ['/contents', '/nen-campaigns?tab=columns', '/restaurant-test/organization', '/accounts/new', '/emergency?tab=health', '/tags/fields/migrate?id=field-birthday']) {
       test(`変更した画面のボタンがはみ出さない ${route}`, async ({ page }, info) => {
         const errors = []
         page.on('pageerror', (err) => errors.push(err.message))

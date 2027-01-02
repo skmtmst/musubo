@@ -141,11 +141,24 @@ test('速度と動作は必須の動作ジョブに残し、見た目の崩れ�
   assert.ok(!screen['continue-on-error'])
   assert.equal(guard.env.V8_SPEED_ENFORCEMENT, '${{ vars.V8_SPEED_ENFORCEMENT }}')
   assert.ok(workflow.jobs['required-pr-gate'].needs.includes('v8-behavior-guard'))
-  for (const script of ['layout-overflow.mjs', 'layout-defects.mjs']) {
-    const step = screen.steps.find(s => s.run?.includes(script))
-    assert.ok(step, script)
-    assert.ok(!step['continue-on-error'], script)
-  }
+  const overflow = screen.steps.find(s => s.run?.includes('layout-overflow.mjs'))
+  assert.ok(overflow)
+  assert.ok(!overflow['continue-on-error'])
+  // 前の版との見比べは2つに分けて流す。共通の台本が layout-defects.mjs を呼ぶので、分け方と中身の両方を見る
+  const comparison = screen.steps.find(s => s.name === 'No new V8 layout or owner-rule defects')
+  assert.match(comparison.run, /screen-shards\.py run --kind comparison --shard "\$PART"/)
+  assert.match(comparison.if, /matrix\.shard == 'comparison'/)
+  assert.ok(!comparison['continue-on-error'])
+  const parts = screen.strategy.matrix.include.filter(entry => entry.shard === 'comparison').map(entry => entry.part)
+  const load = "import json, runpy; print(json.dumps(runpy.run_path('.github/scripts/screen-shards.py')['KINDS']['comparison']))"
+  const plan = spawnSync('python3', ['-B', '-c', load], { encoding: 'utf8', cwd: new URL('../../../../', import.meta.url) })
+  assert.equal(plan.status, 0, plan.stderr)
+  const [script, , count] = JSON.parse(plan.stdout)
+  assert.equal(script, 'layout-defects.mjs', '見比べは layout-defects.mjs で行う')
+  assert.deepEqual(parts, Array.from({ length: count }, (_, part) => part), '分けた数だけ全部流す')
+  const coverage = workflow.jobs['v8-comparison-guard']
+  assert.ok(coverage.needs.includes('v8-screen-guard'))
+  assert.ok(!coverage['continue-on-error'])
   const table = guard.steps.find(s => s.run?.includes('friends-table.browser.mjs'))
   assert.ok(table)
   assert.ok(!table['continue-on-error'])

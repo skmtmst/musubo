@@ -295,7 +295,7 @@ function RecipeClone() {
             actions={
               <>
                 <Link href="/recipes" className={styles.cancel}>
-                  やめる
+                  キャンセル
                 </Link>
                 <button
                   type="button"

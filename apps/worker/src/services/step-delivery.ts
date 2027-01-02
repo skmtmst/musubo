@@ -12,6 +12,8 @@ import { isFriendDeliverySuppressed } from '@line-crm/db/src/friend-delivery-con
 import { createBroadcastRetryKey } from '../features/broadcasts/broadcast-retry-key/index.js';
 import { reserveOutboundSend, hashOutboundPayload, completeOutboundSendStatement, failOutboundSend, isUnsentScenarioCouponFailure } from './outbound-idempotency.js';
 import { decorateTapExtras } from './tap-extra-links.js';
+import { friendSharedLinkResolver } from './shared-link-values.js';
+import { notifyTapExtrasSkipped } from '../features/scenarios/scenario-tap-extras/index.js';
 import { extractFlexAltText } from '../utils/flex-alt-text.js';
 // メッセージの組み立ては一斉配信と共有する。ここからも取れるようにしておく（呼び出し側が多い）。
 import { buildMessage } from './line-message.js';
@@ -207,6 +209,28 @@ export async function resolveScenarioDeliveryFriend(
   }
 
   return enrolledFriend.line_account_id === null ? enrolledFriend : null;
+}
+
+const hashMessages = (messages: Message[]): Promise<string> => hashOutboundPayload(JSON.stringify(messages));
+
+/** 前の版は、予約より少し前の時刻で資格を作っていた。 */
+const EARLIER_SECONDS = 5;
+
+/**
+ * 送り直しの中身を、最初に送り始めた時刻で作り直す。
+ * 前の版が残した予約は、前の版の作り方で控えと一致した時だけその中身を使う。一致しなければ、呼ぶ側の照合で止まる。
+ */
+async function composeReserved<T extends { messages: Message[] }>(
+  reserved: { created_at: string; payload_hash: string }, compose: (startedAt: Date, trackShared?: boolean) => Promise<T>,
+): Promise<T> {
+  const startedAt = Date.parse(reserved.created_at);
+  const current = await compose(new Date(startedAt));
+  if (await hashMessages(current.messages) === reserved.payload_hash) return current;
+  for (let second = 0; second <= EARLIER_SECONDS; second += 1) {
+    const earlier = await compose(new Date(startedAt - second * 1000), false);
+    if (await hashMessages(earlier.messages) === reserved.payload_hash) return earlier;
+  }
+  return current;
 }
 
 async function processSingleDelivery(
@@ -414,67 +438,58 @@ async function processSingleDelivery(
     question ? questionInterpolationContent(resolved.questionJson) : resolved.messageContent,
     { kind: 'scenario', id: fs.id },
   );
-  /*
-   * 日付の差し込みの起点は「いま」。
-   *
-   * 予定時刻ではなく実際に配る時刻を使う。cron は5分刻みなので予定から
-   * 数分ずれることがあり、深夜0時前後の配信で予定と実際の日付が割れる。
-   * 相手が受け取った日と、本文に書かれた日は合っていないといけない。
-   */
-  const expandedContent = question ? '' : expandVariables(
-    resolved.messageContent,
-    friendWithMeta,
-    workerUrl,
-    resolved.messageType,
-    { ...extra, deliveredAt: new Date() },
-  );
-  // 即時初回文と同じ計測リンク・署名付き本人情報の加工を使い、リンク所有者を実際の送信アカウントへ合わせる。
   const { decorateForFriendPush } = await import('./auto-track.js');
-  const tracked = question ? {messageType:resolved.messageType,content:resolved.messageContent} : await decorateForFriendPush(db, resolved.messageType, expandedContent, workerUrl, {
-    lineAccountId: deliveryAccountId ?? null,
-    friendId: friend.id,
-    sourceContent: resolved.messageContent,
-  });
-  /*
-   * 質問メッセージなら、本文の代わりに選択肢つきのメッセージを組み立てる。
-   *
-   * 前文があるぶん複数通になるので、以降は配列で扱う。差し込みは前文にも
-   * 効かせたいので、質問の組み立ては差し込みのあとに置いている。
-   */
   // live 側の通IDは履歴づけの控え。消されたあとは版所有の通IDに倒す。
   // 質問の回答受け・アクション・ログの突き合わせは、live が残っている間は
   // 従来どおり live の通IDで行う。
   const liveStepId = (await scenarioStepExists(db, currentStep.live_step_id ?? null))
     ? currentStep.live_step_id!
     : null;
-  const messages: Message[] = question
-    ? buildQuestionMessages(
-        {
-          ...question,
-          intro: question.intro
-            ? expandVariables(question.intro, friendWithMeta, workerUrl, 'text', extra)
-            : question.intro,
-          text: expandVariables(question.text, friendWithMeta, workerUrl, 'text', extra),
-        },
-        // 押し口は、どちらの通IDを載せたかが分かる形で渡す。
-        //
-        // 文字列で渡すと `toQuestionStepRef` が無条件に旧形（下書きの通ID）
-        // として扱う。下書きを消したあとは版所有の通ID（`<版ID>:<通番>`）が
-        // 入るので、旧形として送ると受信側の `parseQuestionPostback` が
-        // 「旧形にコロンは入らない」で弾き、押しても無反応になる。
-        // 下書き削除後も配信が続くのはこの票で新しく作った振る舞いなので、
-        // その経路の押し口もここで揃える。
-        liveStepId
-          ? { kind: 'live' as const, stepId: liveStepId }
-          : { kind: 'version' as const, stepId: currentStep.id },
-      )
-    : [buildMessage(tracked.messageType, tracked.content)];
-  if (question && JSON.stringify(messages).includes('\"tapExtras\"')) {
-    const decorated = await decorateTapExtras(db, messages, workerUrl || '', deliveryAccountId ?? null);
-      const { appendFriendToTrackedLinks } = await import('./auto-track.js');
-      const personalized = JSON.parse(await appendFriendToTrackedLinks(db, JSON.stringify(decorated), workerUrl || '', friend.id));
-    messages.splice(0, messages.length, ...(personalized as Message[]));
-  }
+  /*
+   * 送る中身は、渡した時刻だけで決まる。
+   *
+   * 日付の差し込みと計測リンクの本人資格には時刻が入る。予定時刻ではなく
+   * 実際に送り始めた時刻を使い、送り直しでは最初に送り始めた時刻を渡す。
+   * 「いま」を使うと送り直しのたびに中身が変わり、同じ送信だと確かめられない。
+   */
+  const compose = async (startedAt: Date, trackShared = true): Promise<{ messages: Message[]; extrasSkipped: boolean }> => {
+    if (!question) {
+      const content = expandVariables(resolved.messageContent, friendWithMeta, workerUrl, resolved.messageType, { ...extra, deliveredAt: startedAt });
+      // 即時初回文と同じ計測リンク・署名付き本人情報の加工を使い、リンク所有者を実際の送信アカウントへ合わせる。
+      const tracked = await decorateForFriendPush(db, resolved.messageType, content, workerUrl, {
+        lineAccountId: deliveryAccountId ?? null,
+        friendId: friend.id,
+        sourceContent: resolved.messageContent,
+        resolveShared: trackShared ? friendSharedLinkResolver(extra, startedAt) : undefined,
+        issuedAt: startedAt,
+      });
+      return { messages: [buildMessage(tracked.messageType, tracked.content)], extrasSkipped: tracked.extrasSkipped === true };
+    }
+    // 前文があるぶん複数通になる。差し込みは前文にも効かせるので、質問は差し込みのあとに組み立てる。
+    const built: Message[] = buildQuestionMessages(
+      {
+        ...question,
+        intro: question.intro
+          ? expandVariables(question.intro, friendWithMeta, workerUrl, 'text', { ...extra, deliveredAt: startedAt })
+          : question.intro,
+        text: expandVariables(question.text, friendWithMeta, workerUrl, 'text', { ...extra, deliveredAt: startedAt }),
+      },
+      // 押し口は、どちらの通IDを載せたかが分かる形で渡す。
+      //
+      // 文字列で渡すと `toQuestionStepRef` が無条件に旧形（下書きの通ID）
+      // として扱う。下書きの通が無い時は版所有の通ID（`<版ID>:<通番>`）が
+      // 入るので、旧形として送ると受信側の `parseQuestionPostback` が
+      // 「旧形にコロンは入らない」で弾き、押しても無反応になる。
+      // 下書きの通が無くても配信は続くので、押し口の形もここで決める。
+      liveStepId
+        ? { kind: 'live' as const, stepId: liveStepId }
+        : { kind: 'version' as const, stepId: currentStep.id },
+    );
+    if (!JSON.stringify(built).includes('"tapExtras"')) return { messages: built, extrasSkipped: false };
+    const decorated = await decorateTapExtras(db, built, workerUrl || '', deliveryAccountId ?? null);
+    const { appendFriendToTrackedLinks } = await import('./auto-track.js');
+    return { messages: JSON.parse(await appendFriendToTrackedLinks(db, JSON.stringify(decorated), workerUrl || '', friend.id, startedAt)) as Message[], extrasSkipped: false };
+  };
   // 別アカウントの送信を防ぐため、友だちの所属に合う LINE クライアントを使う。
   let deliveryClient = lineClient;
   if (deliveryAccountId) {
@@ -491,8 +506,8 @@ async function processSingleDelivery(
   // 実行・友だち・固定版の通・開始時刻から同じUUIDを作る。
   // 再開で変わる予定時刻や文面をキーへ混ぜない。
   const sendKey = await createBroadcastRetryKey('scenario-step', fs.id, friend.id, currentStep.id, fs.started_at);
-  const previous = await db.prepare(`SELECT status,created_at,failure_code,response_id,completed_at FROM outbound_send_requests WHERE idempotency_key=?`)
-    .bind(sendKey).first<{status:'in_progress'|'failed'|'unknown'|'succeeded';created_at:string;failure_code:string|null;response_id:string|null;completed_at:string|null}>();
+  const previous = await db.prepare(`SELECT status,created_at,payload_hash,failure_code,response_id,completed_at FROM outbound_send_requests WHERE idempotency_key=?`)
+    .bind(sendKey).first<{status:'in_progress'|'failed'|'unknown'|'succeeded';created_at:string;payload_hash:string;failure_code:string|null;response_id:string|null;completed_at:string|null}>();
   if (previous && previous.status !== 'succeeded'
       && !isUnsentScenarioCouponFailure(previous)
       && (!Number.isFinite(Date.parse(previous.created_at)) || Date.now()-Date.parse(previous.created_at) >= 24*60*60_000)) {
@@ -505,16 +520,22 @@ async function processSingleDelivery(
     ]);
     return false;
   }
+  const now = new Date();
+  const first = previous ? await composeReserved(previous, compose) : await compose(now);
+  // 1通も送っていないと分かっている通は、始め直す時刻の中身で送る。古い資格は期限が切れていることがある。
+  const restarted = previous && isUnsentScenarioCouponFailure(previous) ? await compose(now) : null;
   const reservation = await reserveOutboundSend(db, {
     key:sendKey,channel:'line',resourceId:`scenario-step:${fs.id}:${currentStep.id}`,
-    lineAccountId:deliveryAccountId,payloadHash:await hashOutboundPayload(JSON.stringify(messages)),
-    retryInProgress:true,renewInProgressLease:true,now:new Date().toISOString(),
+    lineAccountId:deliveryAccountId,payloadHash:await hashMessages(first.messages),
+    ...(restarted ? {restartPayloadHash:await hashMessages(restarted.messages)} : {}),
+    retryInProgress:true,renewInProgressLease:true,now:now.toISOString(),
   });
   if (reservation.kind === 'conflict' || reservation.kind === 'unknown' || reservation.kind === 'failed') {
     await db.prepare(`UPDATE friend_scenarios SET confirmation_revision = confirmation_revision + 1, status='paused',pause_reason='delivery_unconfirmed',updated_at=? WHERE id=? AND status='delivering'`).bind(jstNow(),fs.id).run();
     return false;
   }
   if (reservation.kind === 'in_progress') return false;
+  const { messages, extrasSkipped } = restarted && reservation.kind === 'retry' && reservation.restartedUnsentCouponWindow ? restarted : first;
   if (reservation.kind !== 'replay') {
     try {
       const sent = await sendScenarioMessages(db, { scenarioId: fs.scenario_id, friendId: fs.friend_id, recipientId: friend.id }, messages,
@@ -531,6 +552,7 @@ async function processSingleDelivery(
       await pauseScenarioForCoupon(db, fs.id, { key: sendKey, leaseToken: reservation.leaseToken, neverSent });
       return false;
     }
+    if (extrasSkipped) await notifyTapExtrasSkipped(db, { scenarioId: fs.scenario_id, versionStepId: currentStep.id, stepNumber: source.steps.indexOf(currentStep) + 1, lineAccountId: deliveryAccountId ?? null });
     // 台帳のresponse_idは内部の受理記録ID。LINE要求IDを捏造しない。
     // 履歴と受理記録を同じbatchで残し、回復時は外へ送り直さず進行だけ続ける。
     await db.batch([

@@ -1,3 +1,4 @@
+import { withoutTapExtras } from '../services/tap-extra-links.js';
 import { COUPON_DELIVERY_CODE, COUPON_DELIVERY_MESSAGE } from '../services/coupon-delivery-error.js';
 import { UnexpectedRouteError } from '../lib/unhandled-error.js';
 import { buildCursorListResponse, listQueryNumber } from '../lib/list-paging.js';
@@ -9,7 +10,7 @@ import type { Env } from '../worker-env.js';
 import { resolveLineToken } from '../services/line-token.js';
 import { photoPublicPipelineEnabled } from '../lib/photo-public-pipeline.js';
 
-import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload, isValidIdempotencyKey, reserveOutboundSend } from '../services/outbound-idempotency.js';
+import { classifyLineOutboundFailure, completeOutboundSendStatement, failOutboundSend, hashOutboundPayload, isValidIdempotencyKey, outboundStartedAt, reserveOutboundSend } from '../services/outbound-idempotency.js';
 
 import type { Context } from 'hono';
 
@@ -304,7 +305,8 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       // URL を計測リンクへ変換する。ただし trackLinks=false の場合は元の URL のまま送る。
       const sendWorkerUrl = c.env.WORKER_URL || new URL(c.req.url).origin;
       tracked = { messageType, content: resolvedContent };
-      if (body.trackLinks !== false) {
+      if (body.trackLinks === false) tracked.content = withoutTapExtras({ messageType, messageContent: resolvedContent }).messageContent;
+      else {
         const { autoTrackContent } = await import('../services/auto-track.js');
         tracked = await autoTrackContent(
           db, messageType, resolvedContent,
@@ -317,7 +319,7 @@ export const post__api_friends_id_messages_2 = async (c: Context<Env, "/api/frie
       const { appendFriendToTrackedLinks } = await import('../services/auto-track.js');
       tracked = {
         ...tracked,
-        content: await appendFriendToTrackedLinks(db, tracked.content, sendWorkerUrl, friend.id),
+        content: await appendFriendToTrackedLinks(db, tracked.content, sendWorkerUrl, friend.id, await outboundStartedAt(db, idempotencyKey)),
       };
     } catch (prepareError) {
       // LINEへ届く前の失敗なので、再送しても二重送信にならない失敗として残す。

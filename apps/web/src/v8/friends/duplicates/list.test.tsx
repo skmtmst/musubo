@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { chooseFavoriteFilter } from '@/test-utils/favorite-filters'
 import React from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const actions = vi.hoisted(() => ({ setStatus: vi.fn(), clearFilters: vi.fn(), loadCandidates: vi.fn(), filtering: false, failure: '', stats: null as import('./use-duplicates-data').DuplicatesStatsData | null, candidates: [] as import('@line-crm/shared').IdentityCandidateListItem[] }))
@@ -108,4 +108,18 @@ it('確認候補0と同じIDの重なりを区別し、登録の重なりの実�
   expect(container.querySelector('[data-template-region="toolbar"] input')).not.toBeNull()
   expect(screen.getByRole('table').closest('[data-template-region="content"]')).not.toBeNull()
   expect(screen.getByRole('table').closest('[data-design-part="card"]')).toBeNull()
+})
+
+it('候補とアカウントは2人の名前を別々に区切り、全文も確かめられる', () => {
+  actions.candidates = [{ id: 'candidate', status: 'pending', confidence: { label: 'high', score: 90 },
+    left: { label: '見本 花子', lineAccountName: '見本 渋谷店' }, right: { label: '見本 はなこ', lineAccountName: '見本 新宿店' }, evidenceSummary: [], detectedAt: '2026-10-26T00:00:00Z', reviewedAt: null,
+  }] as unknown as typeof actions.candidates
+  render(<DuplicatesList />)
+  const pair = screen.getByRole('link', { name: '見本 花子 ↔ 見本 はなこ' })
+  expect(within(pair).getByText('見本 花子', { exact: true })).not.toBe(within(pair).getByText('見本 はなこ', { exact: true }))
+  expect(pair.getAttribute('title')).toBe('見本 花子 ↔ 見本 はなこ')
+  const accountCell = screen.getByRole('cell', { name: '見本 渋谷店 ／ 見本 新宿店' })
+  expect(accountCell.getAttribute('aria-label')).toBe('見本 渋谷店 ／ 見本 新宿店')
+  const accounts = screen.getByTitle('見本 渋谷店 ／ 見本 新宿店')
+  expect(within(accounts).getByText('見本 渋谷店', { exact: true })).not.toBe(within(accounts).getByText('見本 新宿店', { exact: true }))
 })

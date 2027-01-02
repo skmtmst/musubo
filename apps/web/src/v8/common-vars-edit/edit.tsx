@@ -38,8 +38,6 @@ import DateTimeField,{ TimeField } from '@/components/shared/date-time-field'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { emptyValue } from '@/components/shared/empty-value'
 import { Field } from '@/components/shared/form-controls'
-import LinePreview from '@/components/shared/line-preview'
-import MusuboMark from '@/components/shared/musubo-mark'
 import ListState from '@/components/shared/list-state'
 import { NOT_AVAILABLE,STATE_TEXT } from '@/components/shared/not-connected'
 import Notice from '@/components/shared/notice'
@@ -49,7 +47,6 @@ import Select from '@/components/shared/select'
 import { StickyBarAction } from '@/components/shared/sticky-bar'
 import ChooseCommonVarTarget from './choose-target'
 import TargetMissing from '@/components/shared/target-missing'
-import TruncatedText from '@/components/shared/truncated-text'
 import { usePageCrumbs,usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useAccount } from '@/contexts/account-context'
@@ -61,6 +58,7 @@ import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { focusFieldById } from '@/lib/use-form-errors'
 import { useNarrowViewport } from '@/lib/use-narrow-viewport'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
+import CommonVarInsertPreview from './insert-preview'
 import styles from './edit.module.css'
 import { blockingErrors,changingVisibleCount,historicalText,impactBreakdown,impactCsv,impactStateFromError,impactStateText,overLimitCount,placeholderText,reflectionScopeText,reflectionTimingText,reservationFixedCount,reservedText,scheduleErrorText,urgentImpactCount,type ChangeImpactState } from './impact'
 import { TextField as SharedTextField, TextArea as SharedTextArea } from '@/components/shared/text-field'
@@ -627,24 +625,14 @@ function EditCommonVarV8Inner() {
     : 'アカウント名未取得'
 
   const previewTalk = (
-    <LinePreview
+    <CommonVarInsertPreview
       caption={schedules.length > 0 && schedules[0] ? `${scheduleStamp(schedules[0].effectiveFrom)} から` : undefined}
       accountName={previewAccountName}
-      note="差し込んだときの見え方です。新しい中身を入れると、ここが変わります。"
-    >
-      <div className={styles.talkRow}>
-        <span className={styles.talkIcon} aria-hidden="true"><MusuboMark /></span>
-        <div className={styles.talkCol}>
-          <TruncatedText value={previewAccountName} className={styles.talkName} />
-          <div className={styles.talkBubbleRow}>
-            <p className={styles.talkBubble}>
-              {`いつもありがとうございます。\n${item?.name ?? '共通情報'}は ${value || emptyValue('unconfigured')} です。`}
-            </p>
-            <span className={styles.talkTime}>10:00</span>
-          </div>
-        </div>
-      </div>
-    </LinePreview>
+      name={name}
+      type={item?.type ?? 'text'}
+      typeLabel={typeLabel}
+      value={value}
+    />
   )
 
   const fieldsGroup = renderValueFields({ canWrite, expiryBehavior, fallbackFieldError, fallbackValue, folderId, folders, foldersError, item, loadFolders, memo, name, nameFieldError, periodFieldError, selectedAccountId, setExpiryBehavior, setFallbackValue, setFolderId, setFolders, setMemo, setName, setNameFieldError, setPeriodFieldError, setSaved, setValidFrom, setValidUntil, validFrom, validUntil })

@@ -69,7 +69,7 @@ export async function clearTenantPersonalRows(db:D1Database,tenantId:string,now:
         db.prepare(`INSERT INTO tenant_purge_guard(tenant_id,table_name) SELECT id,? FROM tenants WHERE id=? AND ${tenantDueForPurgeCondition()} AND ${tenantPurgePermissionCondition('tenants', enabled)}`)
           .bind(table,tenantId,...tenantDueForPurgeParams(now)),
         ...(chunk.before??[]),
-        db.prepare(`UPDATE ${table} SET ${personalAssignments(table, true)} WHERE rowid IN (${chunk.pickSql})`).bind(...chunk.pickParams),
+        db.prepare(`UPDATE ${table} SET ${personalAssignments(table, true)} WHERE rowid IN (${chunk.pickSql}) AND (${personalDirtyCondition(table, true)})`).bind(...chunk.pickParams),
         db.prepare('DELETE FROM tenant_purge_guard WHERE tenant_id=? AND table_name=?').bind(tenantId,table),
       ];
       const result=await db.batch(statements);
