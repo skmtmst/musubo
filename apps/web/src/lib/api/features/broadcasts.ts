@@ -214,10 +214,10 @@ export const broadcastsMethods = {
         { method: 'POST', body: JSON.stringify({ expectedVersion }) },
       ),
     /** 止めた配信の続きを送る。送達済み・送達不明の相手は飛ばす。 */
-    resume: (id: string, expectedVersion: number) =>
+    resume: (id: string, expectedVersion: number, repair?: { targetTagId: string }) =>
       fetchApi<ApiResponse<ApiBroadcast & { ledger: BroadcastLedger }>>(
         `/api/broadcasts/${id}/resume`,
-        { method: 'POST', body: JSON.stringify({ expectedVersion }) },
+        { method: 'POST', body: JSON.stringify({ expectedVersion, ...repair }) },
       ),
     /** 再送の確認窓を開くときに、現在の再送対象範囲・内訳・停止中店舗除外数を取得する。 */
     retryScope: (id: string) =>

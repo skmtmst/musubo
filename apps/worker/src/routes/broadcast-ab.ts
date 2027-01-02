@@ -26,15 +26,17 @@ broadcastAb.put('/api/broadcasts/:id/variants/:key',requirePermission(BROADCAST_
  // 最初の段はテキスト2案だけ。本文の版と同じロックで承認を必ず外す。
  try{await c.env.DB.batch([c.env.DB.prepare("UPDATE broadcasts SET lock_version=lock_version+1,approval_status='none' WHERE id=? AND lock_version=? AND status='draft' AND NOT EXISTS(SELECT 1 FROM broadcast_ab_tests WHERE broadcast_id=? AND status!='draft')").bind(id,v,id),assertChanged(c.env.DB),c.env.DB.prepare(`INSERT INTO broadcast_variants(id,broadcast_id,variant_key,messages_json,created_at) VALUES(?,?,?,?,?) ON CONFLICT(broadcast_id,variant_key) DO UPDATE SET messages_json=excluded.messages_json,version=version+1`).bind(crypto.randomUUID(),id,key,JSON.stringify([{type:'text',text:b.text}]),new Date().toISOString()),clearAssertions(c.env.DB)]);}catch(e){if(/CHECK constraint/.test(String(e)))throw new GapError('ab_test_active_or_version_conflict',409);throw e;}return c.json({success:true,data:{key,version:v+1}});
 });
+// 送信計画（宛先・本文・再送キー）は内部情報として結果の応答から外す。
+function publicAbState(row:Record<string,unknown>){const result={...row};delete result.start_request_json;return result;}
 broadcastAb.get('/api/broadcasts/:id/ab-result',requirePermission('/broadcasts'),async(c)=>{
  await scope(c);const id=c.req.param('id'),test=await c.env.DB.prepare('SELECT * FROM broadcast_ab_tests WHERE broadcast_id=?').bind(id).first();if(!test)throw new GapError('not_found',404);
  const live=await c.env.DB.prepare('SELECT * FROM broadcast_ab_live_tests WHERE broadcast_id=?').bind(id).first<{status:string;decide_at:string|null}>();
  if(live){
   const remainder=await c.env.DB.prepare("SELECT count(*) count,SUM(state='sent') sent FROM broadcast_ab_live_recipients WHERE broadcast_id=? AND variant_key='R'").bind(id).first();
-  return c.json({success:true,data:{...live,status:live.status.replace(/^live_/,''),variants:await abStats(c.env.DB,id,live.decide_at??new Date().toISOString(),'live'),remainder,testMode:false}});
+  return c.json({success:true,data:{...publicAbState(live),status:live.status.replace(/^live_/,''),variants:await abStats(c.env.DB,id,live.decide_at??new Date().toISOString(),'live'),remainder,testMode:false}});
  }
  const remainder=await c.env.DB.prepare("SELECT count(*) count,SUM(state='sent') sent FROM broadcast_ab_recipients WHERE broadcast_id=? AND variant_key='R'").bind(id).first();
- return c.json({success:true,data:{...test,variants:await abStats(c.env.DB,id),remainder,testMode:true}});
+ return c.json({success:true,data:{...publicAbState(test),variants:await abStats(c.env.DB,id),remainder,testMode:true}});
 });
 broadcastAb.post('/api/broadcasts/:id/ab-test/choose',requirePermission(BROADCAST_DEFINITION_PUBLISH_KEY),requireIrreversibleConfirmation('broadcast-send'),async(c)=>{
  gapWrite(c);const row=await scope(c);if(storedDeliveryLimit(row))throw new GapError('人数の上限とA/Bは併用できません。',409);const id=c.req.param('id'),b=await gapBody(c),key=gapKey(c);if(!['A','B','none'].includes(String(b.variant)))throw new GapError('invalid_variant');if(b.testMode!==true)throw new GapError('test_mode_required',409);

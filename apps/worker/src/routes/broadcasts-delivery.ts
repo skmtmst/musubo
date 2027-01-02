@@ -1,3 +1,4 @@
+import { holdUnavailableBroadcastCondition } from '../features/broadcasts/index.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { prepareCorrectionRecipients } from '../services/broadcast-correction-delivery.js';
 import { mayUseBroadcastSender } from '../services/broadcast-sender.js';
@@ -106,6 +107,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   if (existing.target_type === 'tag' && !existing.target_tag_id) {
     return inputError(c, { success: false, error: '送る相手を選んでください' }, 400, ["targetTagId"]);
   }
+  if (await holdUnavailableBroadcastCondition(c.env.DB,existing)) return c.json({success:false,error:'条件を確認できないため送っていません。条件を選び直してください'},422);
   // 絞り込み配信は承認・人数確認より前に条件の参照所有者を確認し、消えたタグや他店IDで全員へ広がるのを止める。
   if (existing.target_type === 'segment') {
     const rawConditions = (existing as unknown as Record<string, unknown>).segment_conditions as string | null;
@@ -555,13 +557,13 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // 一意に確定する (rollback 時の status 復元に使用)。
   let claimedStatus: 'draft' | 'scheduled' | null = null;
   const draftClaim = await c.env.DB.prepare(
-    `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
+    `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'draft' ${BROADCAST_DEFINITION_GUARD_SQL}`
   ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
   if (draftClaim.meta.changes) {
     claimedStatus = 'draft';
   } else {
     const schedClaim = await c.env.DB.prepare(
-      `UPDATE broadcasts SET status = 'sending', message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
+      `UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = NULL, message_options_json = ?, ${RELEASE_RESERVATION_PIN_SQL} WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`
     ).bind(confirmedOptions ?? existing.message_options_json ?? null, id, ...broadcastDefinitionGuardArgs(existing)).run();
     if (schedClaim.meta.changes) {
       claimedStatus = 'scheduled';
@@ -578,7 +580,7 @@ export const post__api_broadcasts_id_send_2 = async (c: Context<Env, "/api/broad
   // ただし停止や別更新が先に入った場合は上書きせず、現在の状態を優先する。
   const claimedLockVersion = existing.lock_version ?? 1;
   try {
-    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount});
+    await processBroadcastSend(c.env.DB, lineClient, id, c.env.WORKER_URL, quotaCheck.recipientLimitCount === undefined ? undefined : {recipientLimitCount:quotaCheck.recipientLimitCount}, claimedLockVersion);
   } catch (err) {
     if (claimedStatus === 'scheduled') {
       await c.env.DB.prepare(

@@ -1,5 +1,6 @@
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { type Broadcast } from '@line-crm/db';
+import { broadcastTargetConditions } from './broadcast-condition-guard.js';
 import { DELIVERY_CONSENT_ALLOWED_SQL } from '@line-crm/db/src/friend-delivery-consents.js';
 import { broadcastAudienceCounts } from '../../services/gap-send-preview.js';
 import { parseStoredConditions } from './broadcast-queue-planning.js';
@@ -13,7 +14,7 @@ export async function countScheduledRecipients(
 ): Promise<number | null> {
   try {
     if(broadcast.correction_of_broadcast_id)return (await broadcastAudienceCounts(db,broadcast)).recipients;
-    const stored = broadcast.segment_conditions;
+    const stored = broadcastTargetConditions(broadcast);
     if (stored) {
       const conditions = parseStoredConditions(stored);
       if (!conditions) return null;

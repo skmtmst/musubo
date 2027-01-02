@@ -1,5 +1,6 @@
 import { sharedLinkResolver } from '../../services/shared-link-values.js';
 import { assertTapExtrasKept, BroadcastTapExtrasError, holdTapExtrasBroadcast } from './broadcast-tap-extras-guard.js';
+import { broadcastTargetConditions,holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
 import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
@@ -112,10 +113,11 @@ export async function processBroadcastSend(
   } else await updateBroadcastStatus(db, broadcastId, 'sending');
 
   const broadcast = await getBroadcastById(db, broadcastId);
-  if (!broadcast) {
-    throw new Error(`Broadcast ${broadcastId} not found`);
-  }
+  if (!broadcast) throw new Error(`Broadcast ${broadcastId} not found`);
+  // 準備の間に回復・停止・再開で版が進んだら、新しい版の送信権を借りずに終える。
+  if(expectedLockVersion!==undefined && (broadcast.lock_version??1)!==expectedLockVersion)return broadcast;
 
+  if (await holdUnavailableBroadcastCondition(db, broadcast)) return (await getBroadcastById(db,broadcastId))!;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
@@ -131,10 +133,16 @@ export async function processBroadcastSend(
   const storedSegment = broadcast.target_type === 'segment' ? parseStoredConditions(broadcast.segment_conditions) : null;
   if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
+    const fixed=await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? LIMIT 1').bind(broadcast.id).first();
+    if(fixed){
+      await db.prepare("UPDATE broadcasts SET batch_offset=0,segment_conditions=COALESCE(segment_conditions,?) WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=? AND batch_offset=-1").bind(broadcastTargetConditions(broadcast)??JSON.stringify({operator:'AND',rules:[{type:'is_following',value:true}]}),broadcast.id,broadcast.lock_version??1).run();
+      return (await getBroadcastById(db,broadcastId))!;
+    }
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) await assertLimitedAudienceNames(db, plan!.query);
     await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
+    if(await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:0}))return (await getBroadcastById(db,broadcastId))!;
     return (await getBroadcastById(db, broadcastId))!;
   }
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
@@ -373,6 +381,7 @@ export async function processBroadcastSend(
         return (await getBroadcastById(db,broadcastId))!;
       }
       if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
+      if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
       const { requestId } = await lineClient.broadcast(messages, retryKey);
       await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
       if (broadcastAccountId) {
@@ -481,6 +490,7 @@ export async function processBroadcastSend(
 
         const batchMessages = varyTextMessages(messages, batchIndex, totalBatches);
 
+        if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
         const marked = await markBroadcastRecipientsDispatched(db, {
           broadcastId,
           attemptNo,
@@ -603,6 +613,7 @@ export async function processScheduledBroadcasts(
   }
 
   for (const broadcast of scheduled) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     try {
       const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -659,7 +670,7 @@ export async function processScheduledBroadcasts(
       }
       // 重複実行を防ぐため、scheduled から sending への変更で実行権を取る。
       const lockResult = await db
-        .prepare(`UPDATE broadcasts SET status = 'sending' WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
+        .prepare(`UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = CASE WHEN target_type IN ('segment', 'multi-account-dedup') THEN datetime('now', '+9 hours') ELSE NULL END WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
         .bind(broadcast.id, ...broadcastDefinitionGuardArgs(broadcast))
         .run();
       if (!lockResult.meta.changes || lockResult.meta.changes === 0) continue;
@@ -773,6 +784,7 @@ export async function processQueuedBroadcasts(
     (await listLineAccountsWithTenantStatus(db)).map((account) => [account.id, account.tenant_status]),
   );
   for (const broadcast of queued) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     // 機能オフ中は送信中の続きも止める。行は残るため再オンで再開する。
     const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -807,7 +819,7 @@ export async function processQueuedBroadcasts(
      */
     const queuedRaw = broadcast as unknown as Record<string, unknown>;
     if (((queuedRaw.batch_offset as number) || 0) === 0) {
-      const storedConditions = parseStoredConditions(queuedRaw.segment_conditions);
+      const storedConditions = broadcast.target_type==='segment'?parseStoredConditions(queuedRaw.segment_conditions):null;
       if (storedConditions) {
         try {
           await assertAnalyticsAudiencesUsable(db, storedConditions, accountId);
@@ -851,7 +863,7 @@ async function processQueuedBroadcastBatches(
 ): Promise<void> {
   const raw = broadcast as unknown as Record<string, unknown>;
   const lockVersion = Number(raw.lock_version ?? 1);
-  const segmentConditionsStr = raw.segment_conditions as string | null;
+  const segmentConditionsStr = broadcastTargetConditions(broadcast);
   const batchOffset = (raw.batch_offset as number) || 0;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
@@ -969,6 +981,7 @@ async function processQueuedBroadcastBatches(
       trackSharedLinks: (parts, context) => autoTrackMessageParts(
         db, parts, workerUrl, null, broadcast.track_links !== 0, broadcast.id, sharedLinkResolver(context),
       ),
+      beforeSend: async () => !await holdUnavailableBroadcastCondition(db, broadcast, { expectedOffset: -1 }),
     });
     if (!result.complete) {
       // 時間バジェットに達して途中で yield した。status='sending' のまま batch_offset を
@@ -1032,13 +1045,14 @@ async function processQueuedBroadcastBatches(
       return;
     }
     if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
-      const { requestId } = await lineClient.broadcast(messages, retryKey);
+        const { requestId } = await lineClient.broadcast(messages, retryKey);
     await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
     await createBroadcastInsight(db, broadcast.id);
     await updateBroadcastStatus(db, broadcast.id, 'sent', { totalCount: 0, successCount: 0 });
     return;
   }
   // 前の実行が外部呼出しの途中で失われた行は、送達不明として残す。
+  if (!hasAudience && await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:-1})) return;
   await db.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch'
     WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();

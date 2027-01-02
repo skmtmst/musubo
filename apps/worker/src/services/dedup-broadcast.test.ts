@@ -429,6 +429,16 @@ describe('processMultiAccountDedupBroadcast', () => {
     for (const seed of openedSendDbs.splice(0)) seed.raw.close();
   });
 
+  it('統括の束の途中で条件確認が失敗したら残りを送らない', async()=>{
+    const rows=Array.from({length:501},(_,i)=>({friend_id:`stop-${i}`,line_user_id:`U-stop-${i}`,line_account_id:'acc1'}));
+    const {db}=makeSendDb({broadcastId:'condition-stop',selectedCounts:[{line_account_id:'acc1',cnt:501}],rankedRows:rows,accountMeta:[{id:'acc1',name:'店',country:null}]});
+    vi.mocked(getLineAccountById).mockImplementation(async()=>({id:'acc1',channel_access_token:'tok1',is_active:1}) as never);
+    const client=new MockLineClient('tok1');let checks=0;
+    const result=await processMultiAccountDedupBroadcast(db,{id:'condition-stop',account_ids:'["acc1"]',dedup_priority:'["acc1"]',message_type:'text',message_content:'hello'},()=>client as unknown as LineClient,{beforeSend:async()=>++checks===1});
+    expect(checks).toBe(2);expect(client.calls.filter(c=>c.method==='multicast')).toHaveLength(1);
+    expect(result.complete).toBe(false);expect(result.successCount).toBe(500);
+  });
+
   it('all accounts succeed: failedAccountIds is empty', async () => {
     const { db } = makeSendDb({
       broadcastId: 'b1',

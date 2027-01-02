@@ -1,3 +1,4 @@
+import { broadcastConditionIssue } from '../features/broadcasts/index.js';
 import { forbidsBroadcastReservation, impersonationDeniedMessage } from '../middleware/impersonation.js';
 import { broadcastRetryScope, bulkScopeConflict, outOfScopeUnsentClaimConflict } from '../lib/bulk-operation-scope.js';
 import { selectedBroadcastSender,mayUseBroadcastSender } from '../services/broadcast-sender.js';
@@ -19,7 +20,7 @@ import type { Env } from '../worker-env.js';
 
 import { BROADCAST_DEFINITION_EDIT_KEY, BROADCAST_DEFINITION_PUBLISH_KEY, BROADCAST_JOB_RETRY_KEY, hasStaffAccess } from '@line-crm/shared';
 import { hasStaffPermission } from '../middleware/role-guard.js';
-import { canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
+import { broadcastAccountIds, canAccessBroadcast, BROADCAST_DRAFT_STEPS, validateMessageOptions, broadcastWriteBoundary, ACCOUNT_ACCESS_ERROR, unsupportedVariablesError, parseStoredSegmentConditions, rejectIfAudienceUnusable, rejectIfConditionInvalid, rejectIfEmptyMemberTier, recordLifecycle, serializeBroadcast, broadcastLedgerSummary, parseExpectedVersion, recordBroadcastControlAudit, queueMarkerFor, kickQueueProcessing } from './broadcasts-definition.js';
 import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
 import type { Context } from 'hono';
 import { isReservationPinnedSnapshot } from '../services/common-var-snapshot.js';
@@ -74,6 +75,9 @@ export const put__api_broadcasts_id_1 = async (c: Context<Env, "/api/broadcasts/
   const existingRaw = existing as unknown as Record<string, unknown>;
   if (c.get('impersonation') && forbidsBroadcastReservation(body, existing.status)) return c.json({ success: false, error: impersonationDeniedMessage(c.req.method, c.req.path) }, 403);
   const resultingTargetType = body.targetType ?? existing.target_type;
+  // 選び方に使わない条件は、旧画面が項目を省略していても同じ保存で空にする。
+  if (resultingTargetType === 'tag' || resultingTargetType === 'all') body.segmentConditions = null;
+  if (resultingTargetType === 'segment' || resultingTargetType === 'all') body.targetTagId = null;
   const requestedAccountIds = resultingTargetType === 'multi-account-dedup'
     ? (body.accountIds ?? parseJsonArray(existingRaw.account_ids) ?? [null])
     : [body.lineAccountId !== undefined
@@ -699,10 +703,38 @@ export const post__api_broadcasts_id_resume_4 = async (c: Context<Env, "/api/bro
     }, 400, ["expectedVersion"]);
   }
 
+  const repair=(body as Record<string,unknown>).targetTagId;
+  let repairedConditions:string|undefined;
+  if(repair!==undefined){
+    if(existing.target_type!=='multi-account-dedup'||(typeof repair!=='string'||!repair.trim()))return c.json({success:false,error:'重複除外の停止中配信だけ条件を直せます'},400);
+    const boundary=await broadcastWriteBoundary(c,broadcastAccountIds(existing),{operationKey:BROADCAST_DEFINITION_EDIT_KEY});
+    if(!boundary.allowed)return c.json({success:false,error:'条件を変更する権限がありません'},403);
+    const current=parseStoredSegmentConditions(existing.segment_conditions);
+    if(existing.segment_conditions&&!current)return c.json({success:false,error:'絞り込み条件を読み直してください'},409);
+    const oldTag=existing.target_tag_id??(current?.rules.length===1&&!current.groups?.length&&current.rules[0]?.type==='tag_exists'?current.rules[0].value:null);
+    const replace=(node:SegmentCondition):SegmentCondition=>({...node,rules:node.rules.map(rule=>{
+      if((rule.type==='tag_exists'||rule.type==='tag_not_exists')&&rule.value===oldTag)return {...rule,value:repair as string};
+      if((rule.type==='tag_all'||rule.type==='tag_not_all')&&Array.isArray(rule.value))return {...rule,value:rule.value.map(id=>id===oldTag?repair as string:id)};
+      return rule;
+    }),groups:node.groups?.map(replace)});
+    repairedConditions=JSON.stringify(current?replace(current):{operator:'AND',rules:[{type:'tag_exists',value:repair}]});
+    const issue=await broadcastConditionIssue(c.env.DB,{...existing,target_tag_id:repair as string,segment_conditions:repairedConditions});
+    if(issue)return c.json({success:false,error:`条件の${issue}を選び直してください`},422);
+    const fixed=await c.env.DB.prepare(`SELECT 1 FROM broadcasts WHERE id=? AND json_valid(dedup_progress) AND json_type(dedup_progress,'$.audience.perAccount')='array'`).bind(id).first();
+    if(!fixed)return c.json({success:false,error:'開始時の宛先を確認できません。選び直さず停止しています。'},409);
+    const uncovered=await c.env.DB.prepare(`SELECT 1 FROM broadcasts b,json_each(b.dedup_progress,'$.audience.perAccount') a,json_each(a.value,'$.recipients') r
+      JOIN friends f ON f.id=json_extract(r.value,'$.friendId') AND f.is_following=1
+      WHERE b.id=? AND json_extract(r.value,'$.identKey') NOT IN (SELECT value FROM json_each(b.dedup_progress,'$.sentIdentKeys'))
+      AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=b.id AND c.friend_id=f.id AND (c.state IN ('sent','unknown') OR c.dispatched_at IS NOT NULL))
+      AND NOT EXISTS(SELECT 1 FROM friend_tags ft WHERE ft.friend_id=f.id AND ft.tag_id=?) LIMIT 1`).bind(id,repair).first();
+    if(uncovered)return c.json({success:false,error:'開始時の未送信対象を含むタグを選んでください。宛先を変える場合は新しい配信を作ってください。'},409);
+
+  }
   const changes = await resumeBroadcastSending(c.env.DB, {
     id,
     expectedVersion,
-    segmentConditions: queueMarkerFor(existing),
+    segmentConditions: repairedConditions??queueMarkerFor(existing),
+    targetTagId: repair as string|null|undefined,
   });
   if (changes !== 1) {
     return c.json({

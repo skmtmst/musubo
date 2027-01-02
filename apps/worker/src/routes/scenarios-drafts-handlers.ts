@@ -534,7 +534,17 @@ export const delete__api_scenarios_id_9 = async (c: Context<Env, "/api/scenarios
     }
     if (code === 'SCENARIO_HAS_DEPENDENTS' || /FOREIGN KEY/i.test(code)) {
       const scenario = await getScenarioById(c.env.DB, c.req.param('id'));
-      return c.json({ success: false, error: '他の機能から使われているため削除できません。先に連携を外してください。', current: scenario ? serializeScenario(scenario) : null }, 409);
+      let names='';
+      // 削除拒否は確定済み。使用先の読み取り失敗でも409を保つ。
+      try{
+      const visible=await scenarioSubscriptionScope(c,c.req.param('id'));
+      const accounts=JSON.stringify(visible?.allowedAccountIds??[]);
+      const unassigned=visible?.canSeeUnassigned?1:0;
+      const refs=await c.env.DB.prepare(`SELECT '配信「'||b.title||'」' name FROM broadcasts b,json_tree(CASE WHEN json_valid(b.segment_conditions) THEN b.segment_conditions ELSE 'null' END) j WHERE b.status<>'sent' AND ((b.line_account_id IS NULL AND ?=1) OR b.line_account_id IN (SELECT value FROM json_each(?))) AND j.type='text' AND j.value=?
+        UNION ALL SELECT '保存した検索「'||s.name||'」' FROM saved_searches s,json_tree(CASE WHEN json_valid(s.conditions_json) THEN s.conditions_json ELSE 'null' END) j WHERE ((s.line_account_id IS NULL AND ?=1) OR s.line_account_id IN (SELECT value FROM json_each(?))) AND j.type='text' AND j.value=? LIMIT 10`).bind(unassigned,accounts,c.req.param('id'),unassigned,accounts,c.req.param('id')).all<{name:string}>();
+      names=[...new Set(refs.results.map(r=>r.name))].join('、');
+      }catch{names='関連の配信・保存した検索';}
+      return c.json({ success: false, error: `${names||'他の機能'}から使われているため削除できません。先に条件から外してください。`, current: scenario ? serializeScenario(scenario) : null }, 409);
     }
     throw err;
   }

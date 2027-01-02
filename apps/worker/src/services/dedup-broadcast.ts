@@ -248,6 +248,8 @@ export async function processMultiAccountDedupBroadcast(
     now?: () => number;
     /** 差し込みの残るリンクを、その店の値で埋めて計測にする。 */
     trackSharedLinks?: (parts: BroadcastMessagePart[], context: BroadcastRenderContext) => Promise<BroadcastMessagePart[]>;
+    /** 各束を送る直前の確かめ。false なら、そこで止める。 */
+    beforeSend?: () => Promise<boolean>;
   } = {},
 ): Promise<ProcessMultiAccountDedupResult> {
   // 時間バジェット制御 (テストでは clock を注入して yield を決定的に再現できる)。
@@ -475,6 +477,8 @@ export async function processMultiAccountDedupBroadcast(
         if (batchIdx > 0) {
           await sleep(calculateStaggerDelay(remaining.length, batchIdx, deliveryBatchSize));
         }
+
+        if (opts.beforeSend && !await opts.beforeSend()) { stopRequested=true; break; }
 
         const delivered = [] as Array<{
           recipient: (typeof batch)[number];
