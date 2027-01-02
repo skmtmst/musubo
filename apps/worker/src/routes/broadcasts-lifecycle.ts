@@ -549,6 +549,8 @@ export const post__api_broadcasts_id_cancel_2 = async (c: Context<Env, "/api/bro
     `UPDATE broadcasts
        SET status = 'draft', scheduled_at = NULL, batch_lock_at = NULL,
            common_var_snapshot = NULL, common_var_snapshot_at = NULL,
+           approval_status = CASE WHEN approval_status IN ('pending','approved','expired') THEN 'none' ELSE approval_status END,
+           approval_decided_by_staff_id = NULL, approval_decided_at = NULL, approval_confirmed_count = NULL,
            lock_version = COALESCE(lock_version, 1) + 1
        WHERE id = ? AND status = 'scheduled' AND scheduled_at IS NOT NULL
          AND (? IS NULL OR COALESCE(lock_version, 1) = ?)`,
@@ -564,6 +566,16 @@ export const post__api_broadcasts_id_cancel_2 = async (c: Context<Env, "/api/bro
   }
   if (existing.line_account_id && storedDeliveryLimit(existing)) await releaseQuotaSlot(c.env.DB,existing.line_account_id,id);
   await recordLifecycle(c.env.DB, id, c.get('staff')?.id, 'cancelled');
+  // 承認は上の更新で一緒に消す。残すと、承認者の操作だけで日時の無い配信が送られてしまう。
+  // 記録の失敗で、済んだ取り消しを失敗にしない。
+  try {
+    const approval = await import('../features/broadcasts/broadcast-approval/index.js');
+    if (['pending', 'approved'].includes(approval.readApprovalStatus(existing))) {
+      await approval.recordBroadcastApprovalEvent(c.env.DB, id, c.get('staff')?.id ?? '', 'cancelled', '予約の取り消し');
+    }
+  } catch {
+    logger.error('broadcasts.broadcasts_id_put_failed');
+  }
   return c.json({ success: true, data: serializeBroadcast(updated) });
 };
 
