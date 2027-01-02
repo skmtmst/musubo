@@ -50,6 +50,11 @@ describe('F11 郵便番号検索', () => {
     expect(isPublicApiBoundary('GET', '/api/postal-code/search')).toBe(false);
     const body = await (await app().request('/api/liff/postal-code/search?code=5300001', {}, bindings)).json() as { data: { status: string; candidates: unknown[] } };
     expect(body.data).toMatchObject({ status: 'matched', candidates: [{ prefecture: '大阪府', city: '大阪市北区', town: '梅田' }] });
+    dbMocks.searchPostalCodes.mockClear();
+    const invalid = await (await app().request('/api/liff/postal-code/search?code=x', {}, bindings)).json() as { data: { status: string } };
+    expect(invalid.data.status).toBe('invalid');
+    expect(dbMocks.searchPostalCodes).not.toHaveBeenCalled();
+    expect(dbMocks.getPostalReadiness).not.toHaveBeenCalled();
   });
 
   it('該当なし・無効入力・手入力保持を返す', async () => {

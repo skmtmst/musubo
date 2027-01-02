@@ -28,7 +28,7 @@ const CART = 'id checkoutUrl cost{subtotalAmount{amount} totalAmount{amount}} di
 const CARRIER = 'query($id:ID!)@inContext(country:JP,language:JA){cart(id:$id){id ...Rates @defer}} fragment Rates on Cart{deliveryGroups(first:5,withCarrierRates:true){nodes{selectedDeliveryOption{title estimatedCost{amount}} deliveryOptions{title estimatedCost{amount}}}}}';
 const priced = (cart: Pick<RawCart, 'deliveryGroups'>): boolean => cart.deliveryGroups.nodes.length > 0 && cart.deliveryGroups.nodes.every((group) => group.deliveryOptions.length > 0);
 /** 送料の計算が少し遅れて付くお店があるので、付くまで短く待つ。 */
-const WAITS = [0, 600, 1200];
+const WAITS = [0, 600];
 
 /**
  * 今のカートと届け先で、Shopify に注文の見積もりを作る。支払いの画面もこの見積もりから開く。
@@ -66,13 +66,16 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   }
   let carrier = 0;
   if (!priced(cart)) {
-    const later: { cart: Partial<RawCart> | null } = await storefrontFor<{ cart: Partial<RawCart> | null }>(env, config, row, CARRIER, { id: cart.id });
-    const rates = later.cart?.deliveryGroups;
-    if (rates && priced({ deliveryGroups: rates })) {
-      // カートの合計には、後から届いた送料がまだ入っていない。
-      if (!cart.deliveryGroups.nodes.some((group) => group.selectedDeliveryOption)) carrier = rates.nodes.reduce((sum, group) => sum + money((group.selectedDeliveryOption ?? group.deliveryOptions[0]!).estimatedCost), 0);
-      cart = { ...cart, deliveryGroups: rates };
-    }
+    const rates: RawCart['deliveryGroups'] | undefined = (await storefrontFor<{ cart: Partial<RawCart> | null }>(env, config, row, CARRIER, { id: cart.id })).cart?.deliveryGroups;
+    // 送料が届かなかったのは、送れない住所だからではない。
+    if (!rates) throw new ShoppingError('shopify_failed');
+    // カートの合計には、先に付いていた送料だけが入っている。後から届いた分を足す。
+    const fee = (nodes: RawCart['deliveryGroups']['nodes'], fallback: boolean) => nodes.reduce((sum, group) => {
+      const option = group.selectedDeliveryOption ?? (fallback ? group.deliveryOptions[0] : undefined);
+      return option ? sum + money(option.estimatedCost) : sum;
+    }, 0);
+    carrier = fee(rates.nodes, true) - fee(cart.deliveryGroups.nodes, false);
+    cart = { ...cart, deliveryGroups: rates };
   }
   // 頼んだ数より少なく入った時は、在庫が足りない。
   if (wanted.some((item) => cart.lines.nodes.filter((line) => line.merchandise.id === item.v).reduce((sum, line) => sum + line.quantity, 0) < item.q)) throw new ShoppingError('cart_changed', 409);
@@ -84,10 +87,11 @@ export async function quoteOrder(env: Env['Bindings'], config: ShoppingConfig, r
   // カート全体の割引は小計に入っていない。引いた額より Shopify の合計が大きい分は、足された消費税。
   const discount = cart.discountAllocations.reduce((sum, item) => sum + money(item.discountedAmount), 0);
   const beforeTax = Math.max(0, subtotal + shipping - discount);
+  // 後から届いた送料にかかる税は、まだ分からない。その時は、税まで入った合計とは言わない。
   const total = Math.max(beforeTax, money(cart.cost.totalAmount) + carrier);
   return {
     checkoutUrl: cart.checkoutUrl,
-    quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total, taxInTotal: !row.taxes_included && total > beforeTax },
+    quote: { lines, subtotal, shipping, shippingName: chosen[0]!.title, total, taxInTotal: !row.taxes_included && carrier === 0 && total > beforeTax },
   };
 }
 

@@ -19,7 +19,7 @@ const delivery = { lastName: '見本', firstName: '花子', phone: '03-1234-5678
 const deferred = (parts: unknown[]) => new Response(`\r\n${parts.map((part) => `--graphql\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(part)}\r\n\r\n`).join('')}--graphql--`, { headers: { 'Content-Type': 'multipart/mixed; boundary=graphql' } });
 let d: ReturnType<typeof gapFixture>;
 /** 見本の Shopify と LINE。何を頼まれたかを残す。 */
-let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number; locked: boolean; keys: string[]; noKey: boolean; testShop: boolean; asked: number; carrier?: number; noCart?: boolean };
+let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number; locked: boolean; keys: string[]; noKey: boolean; testShop: boolean; asked: number; carrier?: number; carrierBusy?: boolean; noCart?: boolean };
 
 const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品', description: '', images: { nodes: [{ url: 'https://cdn.shopify.com/a.jpg' }] },
   variants: { nodes: [{ id: VARIANT, title: 'Default Title', availableForSale: world.available, price: { amount: '800.0' }, compareAtPrice: null }] } });
@@ -77,7 +77,7 @@ beforeEach(() => {
     if (url.includes('/graphql.json')) { const { query, variables } = JSON.parse(body) as { query: string; variables: Record<string, any> };
       // 本物の Shopify と同じく、運送会社の送料は @defer で頼んだ時だけ、後から届く形で返す。
       if (query.includes('withCarrierRates') && !query.includes('@defer')) return Response.json({ data: { cartCreate: { cart: null, userErrors: [] }, cart: null }, errors: [{ message: 'DeliveryGroups(withCarrierRates: true) must be called with @defer' }] });
-      if (query.includes('@defer')) return deferred([{ data: { cart: { id: variables.id } }, hasNext: true }, { incremental: [{ path: ['cart'], data: { deliveryGroups: { nodes: world.carrier ? [{ selectedDeliveryOption: null, deliveryOptions: [{ title: '宅配便', estimatedCost: { amount: String(world.carrier) } }] }] : [] } } }], hasNext: false }]);
+      if (query.includes('@defer')) return deferred([{ data: { cart: { id: variables.id } }, hasNext: true }, { incremental: [{ path: ['cart'], ...(world.carrierBusy ? { errors: [{ message: 'x', extensions: { code: 'THROTTLED' } }] } : {}), data: world.carrierBusy ? null : { deliveryGroups: { nodes: world.carrier ? [{ selectedDeliveryOption: null, deliveryOptions: [{ title: '宅配便', estimatedCost: { amount: String(world.carrier) } }] }] : [] } } }], hasNext: false }]);
       if (world.noCart && query.includes('cartCreate')) return Response.json({ data: { cartCreate: { cart: null, userErrors: [] } }, errors: [{ message: 'x' }] });
       return Response.json({ data: answer(query, variables ?? {}) }); }
     throw new Error(`見本に無い通信: ${url}`);
@@ -388,6 +388,17 @@ describe('LINE の中のショッピング', () => {
     world.shipping = false; world.carrier = 990; world.total = 1600;
     expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ subtotal: 1600, shipping: 990, shippingName: '宅配便', total: 2590 });
     expect((await data(await liff('checkout', { body: { delivery, total: 2590 } }))).checkoutUrl).toBe(`https://${SHOP}/checkouts/x`);
+    // 税別の店：後から届いた送料の税は分からないので、税まで入った合計とは言わない。
+    d.raw.exec('UPDATE shopping_connections SET taxes_included = 0');
+    world.total = 1760;
+    expect(await data(await liff('quote', { body: { delivery, remember: false } }))).toMatchObject({ shipping: 990, total: 2750, taxInTotal: false });
+  });
+
+  it('後から届く送料を読めなかった時は、送れない住所とは言わない', async () => {
+    await publish();
+    await data(await liff('cart', { body: { variantId: VARIANT, quantity: 2 } }));
+    world.shipping = false; world.carrierBusy = true;
+    expect(await (await liff('quote', { body: { delivery, remember: false } })).json()).toMatchObject({ error: 'shopify_busy' });
   });
 
   it('Shopify がカートを返さない時は、カートの中身が変わったとは言わない', async () => {

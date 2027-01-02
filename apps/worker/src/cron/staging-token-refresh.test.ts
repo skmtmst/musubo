@@ -168,7 +168,7 @@ describe('staging LINE token renewal', () => {
     const env = { ...staging, DB: {} as D1Database, STRIPE_SECRET_KEY: 'sk_test_fixture' };
     await expect(tick(STAGING_LINE_TOKEN_REFRESH_CRON, env)).resolves.toBeUndefined();
     expect(calls).toEqual(['contracts', 'prices']);
-    for (const patch of [{ STRIPE_SECRET_KEY: undefined }, { STAGING_QA_OUTBOUND_DISABLED: 'true' }, { D1_DATABASE_ID: 'incorrect-db' }, { DEPLOY_ENV: 'production' }]) {
+    for (const patch of [{ STRIPE_SECRET_KEY: undefined }, { STRIPE_SECRET_KEY: 'sk_live_fixture' }, { STAGING_QA_OUTBOUND_DISABLED: 'true' }, { D1_DATABASE_ID: 'incorrect-db' }, { DEPLOY_ENV: 'production' }]) {
       await tick(STAGING_LINE_TOKEN_REFRESH_CRON, { ...env, ...patch });
     }
     expect(calls).toHaveLength(2);

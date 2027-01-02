@@ -9,7 +9,7 @@ const paragraph = (text: string) => `<p style="margin:0 0 18px;color:#425364;fon
 const shell = (content: string) => musuboMailShell(content).replace('このメールは送信専用です。', REPLY_FOOTER);
 
 /** 署名に入れる、ログインしている人の名前。名前の後ろの（管理者）などの役割は、お客さまに見せない。 */
-export const signatureName = (name: string): string => name.replace(/\s*[（(][^（）()]*[）)]\s*$/, '').trim() || name.trim();
+export const signatureName = (name: string): string => name.replace(/\s*[（(](?:管理者|オーナー|店長|責任者|スタッフ|担当者?|運営|閲覧のみ)[）)]\s*$/, '').trim() || name.trim();
 
 export interface InquiryMailTarget { label: string; company: string; name: string }
 
