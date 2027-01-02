@@ -2,8 +2,11 @@ name: V8 post-merge guard
 
 # Plan A (`V8_HEAVY_GUARD_MODE=post-merge`) runs the full heavy V8 browser guards
 # right after merge to `codex/development`:
-# - `v8-behavior-guard`: required before staging `apply` under `post-merge` / `affected`,
-#   AND ALSO under `full` whenever the target revision's own PR did not pass full
+# - `v8-behavior-guard`: staging may reuse a full PR pass while all post-merge runs
+#   are pending first attempts, only when ALL files match. Any finished failure blocks.
+#   Production always requires the exact release SHA latest post-merge full pass.
+#   This job remains required under `full` when PR provenance is unverified,
+#   or whenever the target revision's own PR did not pass full
 #   `V8 behavior guard` (or when PR provenance cannot be verified). Another SHA's PR or
 #   post-merge pass is never substituted. `deploy-cloudflare-staging.yml` verifies ONLY
 #   the target SHA's latest attempt of this job via GitHub API, independent of `v8-screen-guard`.
