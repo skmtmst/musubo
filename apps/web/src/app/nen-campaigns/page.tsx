@@ -6,8 +6,9 @@ import { useDetailPanelUrl } from '@/components/shared/detail-panel'
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
-import ListState from '@/components/shared/list-state'
+import PagePending from '@/components/templates/page-pending'
 import { usePageTitle } from '@/components/shell/page-chrome'
+import { routePendingForPath } from '@/lib/route-pending'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useAccount } from '@/contexts/account-context'
@@ -510,7 +511,7 @@ export default function NenCampaignsPage() {
     if (!loadedTabs.current.has(next)) void loadTab(next)
   }
 
-  if (loading && loadedTabs.current.size === 0) return <ListState kind="loading" />
+  if (loading && loadedTabs.current.size === 0) return <PagePending stage="route" {...routePendingForPath('/nen-campaigns')} />
 
   /*
     ヘッダー操作。★管理画面 37-6 の「配信を追加」は、自動配信の種類が実キー固定（追加口が無い）

@@ -420,9 +420,12 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   setupActions.current = first
   const refresh = useMemo(() => refreshState ? { state: refreshState, retry: () => { setupActions.current.markStale(); setupActions.current.refresh() } } : null, [refreshState])
   const currentStyle = style.data?.style ?? retained.current.style
+  /* 数は進み具合と業種の両方がそろって決まる。進み具合だけが先に届いた間も、まだ待っている。閉じている人には出さない。 */
+  const waitingForCount = first.status === 'loading' || first.status === 'idle'
+    || (first.status === 'ready' && style.status === 'loading' && first.dismissed === false)
   const { previous: previousCount, forget: forgetPreviousCount } = usePreviousSetupCount(targetAccountId, {
     /* 案内中は今の数だけを出す。前回の数で次の手順が進んだように見せない。 */
-    waiting: !active && !summary && (first.status === 'loading' || first.status === 'idle') && style.status !== 'error' && refreshState === null,
+    waiting: !active && !summary && waitingForCount && style.status !== 'error' && refreshState === null,
     confirmed: canLoadSetup && first.summary && refreshState === null && !first.progress?.readFailed ? first.summary : null,
     dismissed: canLoadSetup ? first.dismissed ?? null : null,
     style: currentStyle, error: first.error ?? style.error,
