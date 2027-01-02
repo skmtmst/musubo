@@ -4,7 +4,9 @@ import { mkdtemp, readFile, readdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "../build.mjs";
+import { DEFAULT_MUSUBO_PRICE_SCHEDULE, friendAllowanceForLineCount, musuboPrice } from "../../../packages/shared/src/musubo-pricing.ts";
 import config from "../site.config.mjs";
+import { jobs, kinds, videos } from "../src/content.mjs";
 import {
   escapeHtml,
   isHttpsOrigin,
@@ -16,13 +18,14 @@ const preview = await build({ output: join(dir, "preview") });
 const page = (route, output = preview.output) =>
   readFile(join(output, route, "index.html"), "utf8");
 
-test("5ページに日本語の題・主領域・登録とログインの入口を出す", async () => {
+test("6ページに日本語の題・主領域・登録とログインの入口を出す", async () => {
   assert.deepEqual(preview.paths, [
     "/",
     "/terms/",
     "/privacy/",
     "/legal/",
     "/contact/",
+    "/mihon/",
   ]);
   for (const route of preview.paths) {
     const html = await page(route);
@@ -280,8 +283,6 @@ test("トップは3Dなしでも読め、よくある質問・お知らせ・動
   for (const n of newsData) for (const p of n.body) assert.ok(html.includes(escapeHtml(p)), n.title);
   assert.match(html, /<dialog id="news-dialog" aria-labelledby="nd-title">/);
   assert.match(html, /<section class="blk" id="news"/);
-  // 料金はトップに書かない（特定商取引法に基づく表記で案内する）。
-  assert.doesNotMatch(html, /[0-9],[0-9]{3}円|¥[0-9]/);
   const css = await readFile(
     new URL("../public/assets/home3d/home3d.css", import.meta.url),
     "utf8",
@@ -291,10 +292,6 @@ test("トップは3Dなしでも読め、よくある質問・お知らせ・動
   assert.match(css, /\[hidden\]/);
   const entry = await readFile(new URL("../home3d/entry.js", import.meta.url), "utf8");
   assert.match(entry, /prefers-reduced-motion: reduce/);
-  // 下層ページのスマホのメニューはこれまでどおり。
-  const sub = await page("/terms/");
-  assert.match(sub, /aria-controls="mobile-nav"/);
-  assert.match(sub, /id="mobile-nav"[^>]*hidden/);
   const siteCss = await readFile(new URL("../public/assets/site.css", import.meta.url), "utf8");
   assert.match(siteCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(siteCss, /focus-visible/);
@@ -310,6 +307,7 @@ test("配布物に公開用の静的出力以外のソースと設定を含め�
     "contact",
     "index.html",
     "legal",
+    "mihon",
     "privacy",
     "robots.txt",
     "sitemap.xml",
@@ -341,18 +339,18 @@ test("厳しい配信制限で消えるインライン指定と外部フォン�
     const html = await page(route);
     assert.doesNotMatch(html, /\sstyle="/, `${route}: style attribute is blocked by style-src 'self'`);
     assert.doesNotMatch(html, /fonts\.googleapis|fonts\.gstatic/);
-    // スクリプトは自分のサイトの2本だけ：下層ページの site.js と、トップの3D（home3d.js）。
-    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/site\.js"|src="\/assets\/home3d\/home3d\.js"|src="\/assets\/contact\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
+    // スクリプトは自分のサイトの物だけ。
+    assert.doesNotMatch(html, /<script(?![^>]*(?:src="\/assets\/(?:site|nav|videos)\.js"|src="\/assets\/home3d\/home3d\.js"|src="\/assets\/contact\.js"|type="application\/(?:ld\+)?json"))[^>]*>/);
     for (const [, name] of html.matchAll(/class="[^"]*\b(s-[0-9a-f]{10})\b/g))
       assert.ok(css.includes(`.${name}{`), `${route}: missing generated rule ${name}`);
   }
   const js = await readFile(new URL("../public/assets/site.js", import.meta.url), "utf8");
   assert.doesNotMatch(js, /setAttribute\(\s*["']style/);
-  // トップの3Dの元ソースも、情報を集めたり外へ送ったりしない。
-  for (const file of ["entry.js", "app.js"]) {
-    const src = await readFile(new URL(`../home3d/${file}`, import.meta.url), "utf8");
+  // トップの3Dの元ソースと、メニュー・動画のスクリプトも、情報を集めたり外へ送ったりしない。
+  for (const file of ["home3d/entry.js", "home3d/app.js", "home3d/copy.js", "home3d/plain.js", "home3d/ink.js", "home3d/buddy.js", "home3d/acts.js", "home3d/signs.js", "home3d/team.js", "public/assets/nav.js", "public/assets/videos.js"]) {
+    const src = await readFile(new URL(`../${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(src, /setAttribute\(\s*["']style/, file);
-    assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie|eval\(|https?:\/\//, file);
+    assert.doesNotMatch(src, /fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie|eval\(|https?:\/\/(?!www\.w3\.org\/2000\/svg")/, file);
   }
 });
 
@@ -404,4 +402,85 @@ test("正式公開の題・説明・共有画像・アイコン・構造化デ�
   assert.match(notFound, /<h1>ページが見つかりません<\/h1>/);
   assert.match(notFound, /href="\/"/);
   assert.doesNotMatch(await readFile(join(production.output, "sitemap.xml"), "utf8"), /404/);
+});
+
+test("トップの料金を、特定商取引法に基づく表記とお申し込みの計算にそろえる", async () => {
+  const html = await page("/");
+  const section = html.match(/<section class="blk price" id="price"[\s\S]*?<\/section>/)[0];
+  const yen = (value) => `${value.toLocaleString("ja-JP")}円`;
+  const plan = DEFAULT_MUSUBO_PRICE_SCHEDULE;
+  const shown = [...section.matchAll(/[\d,]+円/g)].map((m) => m[0]);
+  const three = musuboPrice({ lineCount: 3, friendCountExcludingBlocked: 0, interval: "month" }).monthlyTotalYen;
+  assert.deepEqual(new Set(shown), new Set([
+    "0円",
+    yen(plan.firstLineYen),
+    yen(plan.secondToFifthLineYen),
+    yen(plan.secondToFifthLineYen * 2),
+    yen(plan.sixthToTenthLineYen),
+    yen(plan.headquartersYen),
+    yen(plan.extraFriendBlockYen),
+    yen(three),
+  ]));
+  const friends = `${friendAllowanceForLineCount(1, plan).toLocaleString("ja-JP")}人`;
+  assert.ok(section.includes(`友だち${friends}まで`));
+  // 表記のページの文にも、同じ金額がある（2個の合計と3店舗の合計は計算した値なので除く）。
+  for (const value of [plan.firstLineYen, plan.secondToFifthLineYen, plan.sixthToTenthLineYen, plan.headquartersYen, plan.extraFriendBlockYen])
+    assert.ok(config.commercial.prices.includes(yen(value)), yen(value));
+  assert.ok(config.commercial.prices.includes(`1個：${friends}`));
+});
+
+test("全ページの頭に、同じメニューと、押して開ける案内を出す", async () => {
+  for (const route of preview.paths) {
+    const html = await page(route);
+    const header = html.match(/<header[\s\S]*?<\/header>/)[0];
+    for (const title of ["業種で選ぶ", "できること", "料金", "よくある質問", "ニュース", "相談する", "ログイン"])
+      assert.equal(header.split(`>${title}<`).length - 1, 2, `${route}: ${title} はパソコンとスマートフォンの両方に1つずつ`);
+    for (const [, id] of header.matchAll(/aria-controls="([^"]+)"/g)) assert.ok(header.includes(`id="${id}"`), `${route}: ${id}`);
+    // スクリプトが動かない端末でも開けるように、スマートフォンのメニューは details で作る。
+    assert.match(header, /<details class="hsp"><summary aria-label="メニュー">/);
+    assert.equal(header.includes('href="/#price"'), route !== "/", route);
+  }
+});
+
+test("準備中の業種を、いま選べるように見せない", async () => {
+  const html = await page("/");
+  const buttons = [...html.matchAll(/<button type="button" data-go="[\d.]+" aria-pressed="false"><b>([^<]+)<\/b><small>([^<]+)<\/small>/g)];
+  assert.deepEqual(
+    buttons.map(([, name, note]) => [name, note]),
+    kinds.map((kind) => [kind.name, kind.ready ? "いま選べます" : "準備中"]),
+  );
+  assert.deepEqual(kinds.filter((kind) => kind.ready).map((kind) => kind.name), ["飲食店"]);
+});
+
+test("動画のページは、置いてある動画と再生前の絵だけを、押す前に読みこまずに出す", async () => {
+  const html = await page("/mihon/");
+  const tags = [...html.matchAll(/<video [^>]+>/g)].map((m) => m[0]);
+  assert.equal(tags.length, videos.length);
+  for (const tag of tags) {
+    for (const [, path] of tag.matchAll(/(?:src|poster)="([^"]+)"/g)) assert.ok((await stat(join(preview.output, path))).size > 1000, path);
+    assert.match(tag, /preload="none"/);
+    assert.match(tag, /controls/);
+  }
+  // いま選べない業種の動画には、準備中と添える。
+  const heads = [...html.matchAll(/<h2>([^<]+)(<small>準備中<\/small>)?<\/h2><video/g)];
+  const open = heads.filter((m) => !m[2]).map((m) => m[1]);
+  assert.equal(heads.length, videos.length);
+  assert.deepEqual(open, ["標準", ...kinds.filter((kind) => kind.ready).map((kind) => kind.name)]);
+  assert.ok(html.includes(`いま選べるのは、${open.join("・")}です。`));
+  const files = (await readdir(join(preview.output, "mihon"))).sort();
+  assert.deepEqual(files, ["index.html", ...videos.flatMap(({ file }) => [`${file}.jpg`, `${file}.mp4`])].sort());
+});
+
+test("1つずつ入れかわる段も、全部の文と行き先がHTMLに入っている", async () => {
+  const html = await page("/");
+  const plain = (part) => part.replace(/<[^>]*>/g, "");
+  const trio = html.match(/<section class="copy trio"[\s\S]*?<\/section>/)[0];
+  const troubles = [...trio.matchAll(/<span><b>([\s\S]*?)<\/b><small>([^<]+)<\/small><\/span>/g)];
+  assert.deepEqual(troubles.map((m) => plain(m[1])), ["配信が、続かない…。", "返信は、いつも閉店のあと。", "あの常連さんの名前が、出てこない。"]);
+  assert.equal(new Set(troubles.map((m) => m[2])).size, 3);
+  assert.equal(trio.match(/<p class="tri" aria-hidden="true">(.*?)<\/p>/)[1], "<i></i>".repeat(troubles.length));
+  const items = [...html.matchAll(/<section class="copy duo"[\s\S]*?<\/section>/g)].flatMap(([section]) =>
+    [...section.matchAll(/<li id="go-[\d.]+" tabindex="-1"><b><button type="button" data-go="([\d.]+)">([^<]+)<\/button><\/b><span>(.*?)<\/span><small>([^<]+)<\/small><\/li>/g)]);
+  assert.deepEqual(items.map((m) => [m[2], Number(m[1])]), jobs.map((job) => [job.name, job.at]));
+  for (const item of items) assert.ok(plain(item[3]).endsWith("。"), item[2]);
 });

@@ -1,4 +1,5 @@
-import glb from "./musubon.glb";
+import { showPlain } from "./plain.js";
+
 // 見出しを1文字ずつ立ち上げる
 document.querySelectorAll(".copy").forEach((sec) => {
   const h = sec.querySelector("h1,h2"), lines = sec.dataset.h.split("|"); let n = 0;
@@ -30,8 +31,7 @@ document.querySelectorAll(".copy").forEach((sec) => {
 })();
 // 動きを減らす設定の端末では、3Dを止めて文だけを並べる
 if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  document.body.classList.add("nogl"); document.getElementById("loading").hidden = true;
+  showPlain();
 } else {
-  window.__GLB = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
-  import("./app.js");
+  import("./app.js").catch((e) => { showPlain(); console.error(e); }); // 3Dを始められなかった時も、文は読める
 }

@@ -10,6 +10,10 @@ const types = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".mp4": "video/mp4",
+  ".woff2": "font/woff2",
   ".txt": "text/plain",
   ".xml": "application/xml",
 };
