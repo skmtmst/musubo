@@ -29,15 +29,13 @@ type ConfirmProps = {
   draft: ReminderDraftVersion
   settings: ReminderDraftSettings
   validation: ReminderValidationResult | null
-  validationFailed?: boolean
-  onRetryValidation?: () => void
   onPublish: () => void
   busy: boolean
 }
 export function ConfirmStage(props: ConfirmProps) {
   return <ConfirmStageV8 {...common} reminderId={props.draft.reminderId} preview={null}
     recipientView={{ kind: 'unset' }} onRecipientRecheck={noop} sentName={null} sentKind={null}
-    sendBusy={false} onSend={noop} canEdit publishReady={Boolean(props.validation?.valid)} {...props} />
+    sendBusy={false} onSend={noop} canEdit {...props} />
 }
 
 type TestProps = {
@@ -54,7 +52,7 @@ export function TestStage(props: TestProps) {
     settings={props.draft.settings} validation={null} preview={null}
     recipientView={props.recipientView} onRecipientRecheck={props.onRecipientRecheck}
     sentName={props.recipientName} sentKind={props.recipientKind ?? null}
-    sendBusy={false} onSend={props.onConfirm} canEdit publishReady={false} onPublish={props.onNext} />
+    sendBusy={false} onSend={props.onConfirm} canEdit onPublish={props.onNext} />
 }
 
 export function DoneStage(props: {

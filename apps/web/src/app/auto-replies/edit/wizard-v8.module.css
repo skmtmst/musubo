@@ -425,52 +425,6 @@
 
 /* 手順5「有効にする前の確認」の行。 */
 /* 絵 「確認」：中央そろえ・上下10・右に「見直す」。 */
-.checkRow {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-action-row-gap);
-  padding: var(--tpl-page-pad-block) 0;
-  border-bottom: 1px solid var(--color-hairline);
-}
-.checkRow:last-child {
-  border-bottom: 0;
-}
-.checkIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-pill);
-  background: var(--color-canvas-sunken);
-  color: var(--color-ink-faint);
-  flex-shrink: 0;
-}
-.checkIconOk {
-  background: var(--color-success-bg);
-  color: var(--color-success);
-}
-.checkIconWarn {
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
-}
-.checkBody {
-  flex: 1;
-  min-width: 0;
-}
-.checkTitle {
-  margin: 0;
-  color: var(--color-ink);
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: var(--tpl-side-title-lh);
-}
-.checkNote {
-  margin: var(--tpl-compact-gap) 0 0;
-  color: var(--color-ink-secondary);
-  font-size: var(--text-micro);
-  line-height: var(--tpl-rule-note-lh);
-}
 
 /* 確認の「設定の確認」表。各行の右に「変える」。 */
 /* 絵 「設定の確認」：行は 上下10・題140・字13/21・右に「変える」。行と行の間14。 */

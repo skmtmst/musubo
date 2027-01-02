@@ -23,28 +23,16 @@ const FIXES: ReadonlyArray<{ key: string; label: string; stage: Stage; message?:
 ]
 
 /** 足りない確認を直すボタン。 */
-export function reminderFixOf(reminderId: string, key: string): StopFix {
+function reminderFixOf(reminderId: string, key: string): StopFix {
   const fix = FIXES.find((item) => item.key === key)
   return { label: fix?.label ?? '設定を見直す', href: editHref(reminderId, fix ? fix.stage : 'basics') }
 }
 
-/** 有効にする前に、最初に直す1つ。 */
-export function reminderStopOf({ reminderId, checks, loading, tested, test, retry }: {
-  reminderId: string
-  checks: readonly ReminderCheck[] | null
-  /** 確認を読んでいる間。 */
-  loading: boolean
-  tested: boolean
-  test: StopFix | undefined
-  retry: StopFix | undefined
-}): Stop {
-  if (loading) return { message: '設定を確かめています。終わってから、もう一度押してください。' }
-  const failed = (checks ?? []).filter((check) => check.key !== 'test_send' && check.status !== 'passed')
+/** サーバーの確認で足りなかった物から、最初に直す1つを選ぶ。テスト送信は任意なので止めない。 */
+export function reminderStopOf(reminderId: string, checks: readonly ReminderCheck[]): Stop | null {
+  const failed = checks.filter((check) => check.key !== 'test_send' && check.status !== 'passed')
   const first = FIXES.map((item) => failed.find((check) => check.key === item.key)).find(Boolean) ?? failed[0]
-  if (first) {
-    const message = FIXES.find((item) => item.key === first.key)?.message ?? first.message
-    return { message: message.endsWith('。') ? message : `${message}。`, fix: reminderFixOf(reminderId, first.key) }
-  }
-  if (checks && !tested) return { message: 'テストをまだ送っていません。', fix: test }
-  return { message: '設定を確かめられませんでした。', fix: retry }
+  if (!first) return null
+  const message = FIXES.find((item) => item.key === first.key)?.message ?? first.message
+  return { message: message.endsWith('。') ? message : `${message}。`, fix: reminderFixOf(reminderId, first.key) }
 }

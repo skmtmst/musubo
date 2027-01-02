@@ -403,7 +403,7 @@ export const post__api_reminders_id_validate_7 = async (c: Context<Env, "/api/re
       existingConditions: reminderConditions(settings),
     });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
-    return c.json({ success: true, data: await validateReminderDraft(c.env.DB, settings, draft) });
+    return c.json({ success: true, data: await validateReminderDraft(c.env.DB, settings, draft, { testOptional: true }) });
   } catch (err) {
     throw err;
   }
@@ -602,11 +602,11 @@ export const post__api_reminders_id_publish_13 = async (c: Context<Env, "/api/re
       existingConditions: reminderConditions(settings),
     });
     if (referenceError) return inputError(c, { success: false, error: referenceError }, 422, ["steps"]);
-    const validation = await validateReminderDraft(c.env.DB, settings, draft);
+    const validation = await validateReminderDraft(c.env.DB, settings, draft, { testOptional: true });
     if (!validation.valid) {
       return inputError(c, { success: false, error: '公開前の確認が完了していません', data: validation }, 422, []);
     }
-    const published = await publishReminderDraftVersion(c.env.DB, reminderId, c.get('staff').id);
+    const published = await publishReminderDraftVersion(c.env.DB, reminderId, c.get('staff').id, { requireTest: false });
     return c.json({ success: true, data: versionResponse(published) });
   } catch (err) {
     throw err;

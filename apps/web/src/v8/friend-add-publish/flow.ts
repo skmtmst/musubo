@@ -3,7 +3,7 @@ import { knownValue } from '@/lib/known-value'
  * 友だち追加URLの決まりの公開（確認）で使う小さな決まり。
  * 管理画面（app/inflow-links/common/publish/publish-flow.ts）と同じ中身を写した（src/v8 は @/app を読めない）。
  */
-import type { FriendAddRoutingValidation, FriendAddRoutingVersion } from '@line-crm/shared'
+import type { FriendAddRoutingVersion } from '@line-crm/shared'
 import type { FriendAddRule } from '@/lib/api'
 
 /** 作る手順（5段）。確認・完了の頭で同じ並びを使う。 */
@@ -15,28 +15,6 @@ export const PUBLISH_STEP_KEYS = ['basic', 'routes', 'message', 'actions', 'prev
 /** 済んだ段を押したときの行き先：同じ初回案内の作る画面のその段。 */
 export function editStepHref(ruleId: string, index: number): string {
   return `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(ruleId)}&step=${PUBLISH_STEP_KEYS[index]}`
-}
-
-/** 有効にできるか。サーバの確認が通り、最後のテストが成功していること。 */
-export function canPublish(input: { validation: FriendAddRoutingValidation | null; busy: boolean }): boolean {
-  const v = input.validation
-  if (!v || input.busy) return false
-  if (!v.canPublish) return false
-  return v.lastTestStatus === 'succeeded'
-}
-
-/** 有効にできない理由。押せないボタンを黙って出さない。 */
-export function blockedReason(validation: FriendAddRoutingValidation | null): string | null {
-  if (!validation) return '確認の結果をまだ読み込めていません。'
-  if (validation.lastTestStatus === null) return 'テストで判定が通るまで、有効にはできません'
-  if (validation.lastTestStatus === 'failed') return '最後のテストで判定が通りませんでした。直してからもう一度テストしてください'
-  if (!validation.canPublish) {
-    const failed = validation.checks.filter((check) => check.status === 'failed')
-    return failed.length > 0
-      ? `${failed.map((check) => check.label).join('・')}を直してください。`
-      : '確認が終わっていない項目があります。'
-  }
-  return null
 }
 
 /** 同じ下書きを2回公開しないための鍵。管理画面 と同じ作り。 */

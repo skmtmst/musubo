@@ -19,16 +19,3 @@ export function overlapNotesFor(data: FriendAddRuleConflictData, ruleId: string 
       return `${otherLabel}：${item.message}`
     })
 }
-
-/** 有効にできるか。重なりは知らせるだけで止めない（公開の画面と同じ）。 */
-export function canEnableRule(input: {
-  ruleId: string | null
-  canEdit: boolean
-  testOk: boolean
-  validateChecks: Array<{ status: string }> | null
-  overlapNotes: string[]
-  busy: boolean
-}): boolean {
-  const checksOk = input.validateChecks === null || input.validateChecks.every((check) => check.status === 'passed')
-  return Boolean(input.ruleId && input.canEdit && input.testOk && checksOk && !input.busy)
-}

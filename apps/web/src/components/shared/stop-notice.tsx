@@ -11,19 +11,19 @@ export type StopFix = { label: string } & ({ href: string } | { onPress: () => v
 export type Stop = { message: string; fix?: StopFix }
 
 /**
- * 止めた理由を持つ。直した後に古い理由を残さず、押すたびに帯を出し直して見える所まで動かす。
- * `place` は今いる手順、`solved` は直ったかどうかの印（試しの結果・確認の結果など）。どちらかが変わると消す。
+ * 止めた理由を持つ。押すたびに帯を出し直して見える所まで動かし、`place`（今いる手順など）が変わったら消す。
  */
-export function useStop(place: string, solved: string) {
-  const [shown, setShown] = useState<{ id: number; stop: Stop; keep: boolean } | null>(null)
+export function useStop(place: string) {
+  const [shown, setShown] = useState<{ id: number; stop: Stop } | null>(null)
   const id = useRef(0)
   const clear = useCallback(() => setShown(null), [])
-  /** `keep` は、確認を読み直している間も残す理由（サーバーに断られた時）。手順を移れば消える。 */
-  const show = useCallback((stop: Stop, keep = false) => { id.current += 1; setShown({ id: id.current, stop, keep }) }, [])
+  const show = useCallback((stop: Stop) => { id.current += 1; setShown({ id: id.current, stop }) }, [])
   useEffect(() => { setShown(null) }, [place])
-  useEffect(() => { setShown((current) => current?.keep ? current : null) }, [solved])
   return { shown, show, clear }
 }
+
+/** 確かめる通信が失敗した時の理由。有効にも公開にもしていない。 */
+export const CHECK_FAILED: Stop = { message: '足りない所が無いか確かめられませんでした。しばらくおいてから、もう一度押してください。' }
 
 /** 止めた理由を、押した人の目に入る所まで動かす。 */
 function showStop(element: HTMLElement | null) { element?.scrollIntoView?.({ behavior: scrollMotion(), block: 'center' }) }

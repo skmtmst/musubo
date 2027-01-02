@@ -5,14 +5,15 @@ import { useFeatureAccess } from '@/lib/use-feature-access'
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { CircleAlert, CircleCheck, Power, Send } from 'lucide-react'
-import type { FriendAddRoutingValidation } from '@line-crm/shared'
+import { Power, Send } from 'lucide-react'
 import { CreatePage } from '@/components/templates'
 import { Steps } from '@/components/templates/steps'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Card, { CardHeader } from '@/components/shared/card'
 import Notice from '@/components/shared/notice'
+import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
+import { friendAddStopOf, OverlapNotice } from '@/v8/friend-add/public/stop/index'
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -22,8 +23,8 @@ import { api, ApiError, type FriendAddRule } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
 import { ENTRY_RULE_CRUMBS } from '@/lib/entry-rule-paths'
 import { useStaffRole, loadStaffIdentity } from '@/lib/staff-role'
-import { resendSuppressionText, routeTargetText } from '@/v8/friend-add/public/text/index'
-import { actionSummaryText, blockedReason, canPublish, firstSendText, idempotencyKeyFor, PUBLISH_STEPS, editStepHref } from './flow'
+import { routeTargetText } from '@/v8/friend-add/public/text/index'
+import { actionSummaryText, firstSendText, idempotencyKeyFor, PUBLISH_STEPS, editStepHref } from './flow'
 import FriendAddDoneV8 from './done'
 import styles from './publish.module.css'
 import { japaneseDetailOf, permissionDeniedMessage } from '@/components/shared/api-error-message'
@@ -79,7 +80,6 @@ function FriendAddPublish() {
   const [me, setMe] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('loading')
   const [detail, setDetail] = useState<RuleDetail | null>(null)
-  const [validation, setValidation] = useState<FriendAddRoutingValidation | null>(null)
   const [overlapNotes, setOverlapNotes] = useState<string[]>([])
   const [published, setPublished] = useState<Published | null>(null)
   const [failure, setFailure] = useState<{ title: string; description: string } | null>(null)
@@ -92,6 +92,8 @@ function FriendAddPublish() {
   const [recipient, setRecipient] = useState<boolean | null>(null)
   const [testNote, setTestNote] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  /** ［有効にする］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${selectedAccountId}:${ruleId}`)
   /*
    * どのアカウントの、何回目の読み込みかを持つ。切り替え・読み直しのあとに
    * 前の要求の返事が遅れて届いても、別の設定の数を映さない（管理画面 と同じ番兵）。
@@ -104,29 +106,12 @@ function FriendAddPublish() {
     return () => { alive = false }
   }, [])
 
-  /** 確認（validate）と重なり（conflicts）を読み、確認の結果を作る。テストのあとにも読み直す。 */
-  const readChecks = useCallback(async (accountId: string, rule: FriendAddRule, isCurrent: () => boolean) => {
-    const [validationRes, conflictRes] = await Promise.all([
-      api.friendAddRules.validate(accountId, rule.id),
-      api.friendAddRules.conflicts(accountId, rule.friendKind),
-    ])
+  /** ほかの設定との重なりを読む。足りない所は［有効にする］を押した時に確かめる。 */
+  const readOverlaps = useCallback(async (accountId: string, rule: FriendAddRule, isCurrent: () => boolean) => {
+    const res = await api.friendAddRules.conflicts(accountId, rule.friendKind)
     if (!isCurrent()) return
-    if(!validationRes.success || !conflictRes.success)throw new Error('checks unavailable')
-    const matched = conflictRes.success
-      ? conflictRes.data.rules.find((item) => item.id === rule.id)?.matchedLast28Days ?? 0
-      : null
-    const conflicts = conflictRes.data.conflicts.filter((item) => item.ruleIds.length === 0 || item.ruleIds.includes(rule.id))
-    setOverlapNotes(conflicts.map((item) => item.message))
-    if (validationRes.success) {
-      setValidation({
-        canPublish: validationRes.data.canPublish,
-        // 過去28日の実績を未来の対象人数として見せない（共有型が求めるので持つだけ）。
-        estimatedAudienceCount: matched,
-        checks: validationRes.data.checks.map((check) => ({ key: check.key, label: check.label, status: check.status, detail: check.detail })),
-        conflicts: conflicts.map((item) => ({ code: item.code, message: item.message })),
-        lastTestStatus: rule.lastTestStatus,
-      })
-    }
+    if (!res.success) throw new Error('conflicts unavailable')
+    setOverlapNotes(res.data.conflicts.filter((item) => item.ruleIds.length === 0 || item.ruleIds.includes(rule.id)).map((item) => item.message))
   }, [])
 
   useEffect(() => {
@@ -143,7 +128,6 @@ function FriendAddPublish() {
     setFailure(null)
     // アカウント固有の結果を先に捨てる。残すと、別のアカウントの数を見ながら公開することになる。
     setDetail(null)
-    setValidation(null)
     setOverlapNotes([])
     setPublished(null)
     setError('')
@@ -169,7 +153,7 @@ function FriendAddPublish() {
             setRecipient(typeof available === 'boolean' ? available : null)
           } catch { if (isCurrent()) setRecipient(null) }
         }
-        if (canEdit) await readChecks(selectedAccountId, loaded.rule, isCurrent)
+        if (canEdit) await readOverlaps(selectedAccountId, loaded.rule, isCurrent)
         if (!isCurrent()) return
         setPhase('ready')
       } catch (caught) {
@@ -189,7 +173,7 @@ function FriendAddPublish() {
       }
     })()
     return () => { alive = false }
-  }, [ruleId, selectedAccountId, reloadKey, readChecks, saveErrors, canEdit])
+  }, [ruleId, selectedAccountId, reloadKey, readOverlaps, saveErrors, canEdit])
 
   const sendTest = async () => {
     if (!canEdit || !recipient || !selectedAccountId || !detail || sendingRef.current) return
@@ -208,7 +192,7 @@ function FriendAddPublish() {
     }
   }
 
-  /** テストする（送らずに判定）。本番の登録・タグ・マイルは変えない。終わったら確認を読み直す。 */
+  /** テストする（送らずに判定）。本番の登録・タグ・マイルは変えない。終わったら結果と重なりを読み直す。 */
   const testingLock = useRef(false)
   const runTest = async () => {
     if (!canEdit || !selectedAccountId || !detail || testing || testingLock.current) return
@@ -229,13 +213,13 @@ function FriendAddPublish() {
       } else {
         setTestNote('テストで判定が通りました。実際の送信・登録・タグ付けはしていません')
       }
-      // 記録はサーバが持つ（last_test_status）。読み直して「有効にする」の可否に映す。
+      // 記録はサーバが持つ（last_test_status）。読み直して結果を映す。
       const fresh = await api.friendAddRules.get(at.accountId, detail.rule.id)
       if (!stillHere()) return
       if (fresh.success) {
         const next: RuleDetail = { rule: fresh.data.rule, staffNotification: fresh.data.staffNotification }
         setDetail(next)
-        await readChecks(at.accountId, next.rule, stillHere)
+        await readOverlaps(at.accountId, next.rule, stillHere)
       }
     } catch (saveFailure) {
       const fieldFailure = saveErrors.capture(saveFailure);
@@ -253,10 +237,16 @@ function FriendAddPublish() {
     if (!canEdit || !selectedAccountId || !detail || busy) return
     const at = { accountId: selectedAccountId, generation: requestRef.current.generation }
     const stillHere = () => requestRef.current.accountId === at.accountId && requestRef.current.generation === at.generation
+    clearStop()
     setBusy(true)
     setError('')
     try {
       const rule = detail.rule
+      const checked = await api.friendAddRules.validate(at.accountId, rule.id).catch(() => null)
+      if (!stillHere()) return
+      if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
+      const stop = friendAddStopOf(checked.data.checks, ({ label, step }) => ({ label, href: editHref(step) }))
+      if (stop) { showStop(stop); return }
       const res = await api.friendAddRules.publish(at.accountId, rule.id, idempotencyKeyFor({ accountId: at.accountId, versionId: rule.versionId ?? rule.id }))
       if (!stillHere()) return
       if (!res.success) throw new Error('failed')
@@ -312,11 +302,6 @@ function FriendAddPublish() {
   const noneMode = rule.friendKind === 'returning' && def.returningMode === 'none'
   const editHref = (step: string) => `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(rule.id)}&step=${step}`
   const statusLabel = rule.status === 'published' ? '有効' : rule.status === 'stopped' ? '停止中' : '下書き'
-  const testOk = validation?.lastTestStatus === 'succeeded'
-  const ready = canEdit && canPublish({ validation, busy })
-  const blocked = blockedReason(validation)
-  const duplicateCheck = validation?.checks.find((check) => check.key === 'duplicate_prevention')
-  const slack = slackOf(detail)
   const routeNames = rule.isFallback ? ['経路が分からなかった人'] : rule.routeNames
 
   const rows: Array<{ label: string; value: string; href: string }> = [
@@ -327,38 +312,6 @@ function FriendAddPublish() {
     { label: 'あわせて行うこと', value: actionSummaryText(rule), href: editHref('actions') },
     { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/inflow-links/common/rules' },
   ]
-  const checks: Array<{ ok: boolean; title: string; desc: string; href: string | null; action: string }> = [
-    {
-      ok: overlapNotes.length === 0,
-      title: '友だち追加URLの重なりがない',
-      desc: overlapNotes.length === 0 ? (def.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${def.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0],
-      href: editHref('routes'),
-      action: '見直す',
-    },
-    {
-      ok: duplicateCheck ? duplicateCheck.status === 'passed' : (def.resendSuppressionHours ?? 24) > 0,
-      title: '二重送信を防ぐ',
-      desc: `同じ人へは${resendSuppressionText(def.resendSuppressionHours)}まで`,
-      href: editHref('message'),
-      action: '見直す',
-    },
-    {
-      ok: testOk,
-      title: 'テストで判定を確かめた',
-      desc: testOk ? 'テストで判定が通りました' : 'テストで判定が通るまで、有効にはできません',
-      href: null,
-      action: 'テストする',
-    },
-    {
-      ok: slack !== false,
-      title: '失敗をSlackへ知らせる',
-      desc: `未送信・二重送信・シナリオ開始失敗を知らせます${slack === true ? '（接続済み）' : slack === false ? '（未接続）' : ''}`,
-      href: '/line-notifications/operator/new',
-      action: '見直す',
-    },
-  ]
-  /* 4つの行に入らないサーバの確認（参照先が無い など）は、理由を帯で出す。 */
-  const otherFailed = validation?.checks.filter((check) => check.status === 'failed' && check.key !== 'duplicate_prevention') ?? []
 
   const message = noneMode
     ? '再追加では配信しません。案内後の操作だけを行います。'
@@ -399,8 +352,7 @@ function FriendAddPublish() {
           <Button
             type="button"
             variant="primary"
-            disabled={!ready}
-            title={!ready && blocked ? blocked : undefined}
+            disabled={busy || testing}
             busy={busy}
             busyLabel="有効化中…"
             onClick={() => void publish()}
@@ -417,9 +369,11 @@ function FriendAddPublish() {
         </>
       )}
     >
+      {stopped && canEdit ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 
+      <OverlapNotice notes={overlapNotes} href={canEdit ? editHref('routes') : undefined} />
       <Card variant="form" gap="normal" className={styles.card} aria-label="設定の確認">
         <CardHeader size="stacked" title={<>設定の確認</>} meta={<>{`状態：${statusLabel} → 有効にする`}</>} />
         <dl className={styles.confirmRows}>
@@ -452,32 +406,6 @@ function FriendAddPublish() {
             : rule.lastTestStatus === 'failed' ? '最後のテストで判定が通りませんでした' : 'まだテストしていません')}
         </p>
       </Card>
-
-      <Card variant="form" gap="normal" className={styles.card} aria-label="有効にする前の確認">
-        <CardHeader size="stacked" title={<>有効にする前の確認</>} />
-        {canEdit ? <ul className={styles.checkList}>
-          {checks.map((check) => (
-            <li key={check.title} className={styles.checkRow}>
-              <span className={styles.checkMark} data-ok={check.ok || undefined} aria-hidden="true">
-                {check.ok ? <CircleCheck size={20} /> : <CircleAlert size={20} />}
-              </span>
-              <span className={styles.checkText}>
-                <strong>{check.title}</strong>
-                <small>{check.desc}</small>
-              </span>
-              {canEdit ? (
-                check.href
-                  ? <Button href={check.href} variant="text">{check.action}</Button>
-                  : <Button type="button" variant="text" disabled={testing} busy={testing} onClick={() => runTest()} busyLabel="判定中…">{check.action}</Button>
-              ) : null}
-            </li>
-          ))}
-        </ul> : <Notice tone="info">有効にする前の確認は、編集できる人が行います。</Notice>}
-        {otherFailed.length > 0 ? (
-          <Notice tone="warn" message={`${otherFailed.map((check) => check.detail || check.label).join('・')}`} />
-        ) : null}
-      </Card>
-
     </CreatePage></SaveErrorScope>
   )
 }

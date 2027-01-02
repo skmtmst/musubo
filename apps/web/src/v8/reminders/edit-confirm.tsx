@@ -15,8 +15,6 @@ import Button from '@/components/shared/button'
 import Card from '@/components/shared/card'
 import { pruneCondition,type SegmentCondition } from '@/components/shared/condition-builder'
 import { emptyValue } from '@/components/shared/empty-value'
-import ListState from '@/components/shared/list-state'
-import StopNotice, { StopFixButton, useStop } from '@/components/shared/stop-notice'
 import { CreatePage } from '@/components/templates'
 import { CreateCompletionHeading } from '@/components/templates/create-parts'
 import { PageFrame,PageHeading } from '@/components/templates/page-frame'
@@ -35,8 +33,6 @@ import {
 ArrowRight,
 CalendarClock,
 Check,
-CheckCircle2,
-CircleAlert,
 List,
 Power,
 Send
@@ -45,23 +41,22 @@ import type { ReactNode } from 'react'
 import { useEffect,useState } from 'react'
 import { countLabel,formatMd } from './edit-model'
 import styles from './edit.module.css'
-import { editHref, reminderFixOf, reminderStopOf } from './publish-stop'
+import { editHref } from './publish-stop'
 import { PhoneV8,SummaryCardV8,WizardFooterV8 } from './ui'
 
 function validCount(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null
 }
 
-/* ---------------- 手順5：確認＝ 設定の確認・テスト送信・有効にする前の確認 ---------------- */
+/* ---------------- 手順5：確認＝ 設定の確認・テスト送信 ---------------- */
 export function ConfirmStageV8({
   frame,
   notice,
+  stop,
   reminderId,
   draft,
   settings,
   validation,
-  validationFailed = false,
-  onRetryValidation,
   preview,
   previewFailed = false,
   recipientView,
@@ -72,19 +67,18 @@ export function ConfirmStageV8({
   onSend,
   busy,
   canEdit,
-  publishReady,
   onPublish,
   onSaveDraft,
   onCancel,
 }: {
   frame: StageFrame
   notice: ReactNode
+  /** ［有効にする］を押して止めた理由の帯。 */
+  stop?: ReactNode
   reminderId: string
   draft: ReminderDraftVersion
   settings: ReminderDraftSettings
   validation: ReminderValidationResult | null
-  validationFailed?: boolean
-  onRetryValidation?: () => void
   preview: ReminderPreviewResult | null
   previewFailed?: boolean
   recipientView: ReturnType<typeof useReminderTestRecipient>['view']
@@ -94,9 +88,8 @@ export function ConfirmStageV8({
   sendBusy: boolean
   onSend: () => void
   busy: boolean
-  /** 変える権限。閲覧だけの人には、有効にする・直すボタンを使わせない。 */
+  /** 変える権限。閲覧だけの人には、有効にするボタンを使わせない。 */
   canEdit: boolean
-  publishReady: boolean
   onPublish: () => void
   onSaveDraft: () => void
   onCancel: () => void
@@ -127,23 +120,6 @@ export function ConfirmStageV8({
   const testedLabel = draft.lastTestStatus === 'succeeded' && draft.lastTestedAt
     ? `前回：${formatMd(draft.lastTestedAt)} に送れました（1通目）`
     : null
-
-  const tested = draft.lastTestStatus === 'succeeded'
-  const testFix = canEdit && recipientView.kind === 'ready' && !sendBusy ? { label: 'テストを送る', onPress: onSend } : undefined
-  /** ［有効にする］を押して止めた理由。 */
-  const { shown: stopped, show: showStop, clear: clearStop } = useStop(reminderId, JSON.stringify([tested, validationFailed, validation?.checks.map((check) => check.status)]))
-  const publish = () => {
-    clearStop()
-    if (publishReady) { onPublish(); return }
-    showStop(reminderStopOf({
-      reminderId,
-      checks: validation?.checks ?? null,
-      loading: !validation && !validationFailed,
-      tested,
-      test: testFix,
-      retry: onRetryValidation ? { label: 'もう一度確かめる', onPress: () => { clearStop(); onRetryValidation() } } : undefined,
-    }))
-  }
 
   const matchedCount = validCount(validation?.audience.matched)
   const next7DaysCount = validCount(preview?.summary.next7Days)
@@ -199,13 +175,13 @@ export function ConfirmStageV8({
           draftBusy={busy}
           nextLabel="有効にする"
           nextIcon={<Power size={16} aria-hidden="true" />}
-          onNext={publish}
+          onNext={onPublish}
           nextDisabled={busy || !canEdit}
           nextBusy={busy}
         />
       )} dirty={false}
     >
-      {stopped && canEdit ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
+      {stop}
       {notice}
       <section className={styles.card} aria-labelledby="rm-confirm-title">
         <div className={styles.cardHead}>
@@ -238,61 +214,7 @@ export function ConfirmStageV8({
         {testedLabel ? <p className={styles.testResult}>{testedLabel}</p> : null}
         <TestRecipientGuidance view={recipientView} accountId={settings.lineAccountId} onRecheck={onRecipientRecheck} />
       </section>
-
-      <section className={styles.card} aria-labelledby="rm-check-title">
-        <div className={styles.cardHead}>
-          <h2 id="rm-check-title" className={styles.cardTitle}>有効にする前の確認</h2>
-        </div>
-        {!validation ? (
-          validationFailed ? (
-            <ListState kind="error" title="有効化前チェックを実行できませんでした" description="チェックが通るまで有効にはできません。通信を確認して、もう一度お試しください。" onRetry={onRetryValidation} />
-          ) : (
-            <ListState kind="loading" title="有効化前チェックを実行しています" />
-          )
-        ) : (
-          <div className={styles.checkList}>
-            <CheckRow
-              ok={draft.lastTestStatus === 'succeeded'}
-              title="テストを送った"
-              note={draft.lastTestStatus === 'succeeded'
-                ? `1通目を${sentKind === 'self' ? '自分' : sentKind === 'registered' ? '登録済みテスト宛先' : 'テスト送信先'}に送れました`
-                : 'まだ送れていません。上の「テストを送る」から送ってください'}
-              action={!tested && testFix ? <StopFixButton fix={testFix} /> : undefined}
-            />
-            <CheckRow
-              ok={matchedCount !== null}
-              title="対象者を数えた"
-              note={matchedCount !== null ? `${formatNumber(matchedCount)} 人に送る予定` : '対象者を数えられませんでした'}
-              action={matchedCount === null && canEdit ? <StopFixButton fix={{ label: '対象者を見直す', href: editHref(reminderId, 'target') }} /> : undefined}
-            />
-            {validation.checks.filter((check) => check.key !== 'test_send').map((check) => (
-              <CheckRow
-                key={check.key}
-                ok={check.status === 'passed'}
-                title={check.label}
-                note={check.message}
-                action={check.status !== 'passed' && canEdit ? <StopFixButton fix={reminderFixOf(reminderId, check.key)} /> : undefined}
-              />
-            ))}
-          </div>
-        )}
-      </section>
     </CreatePage>
-  )
-}
-
-export function CheckRow({ ok, title, note, action }: { ok: boolean; title: string; note: string; action?: ReactNode }) {
-  return (
-    <div className={styles.checkRow}>
-      <span className={styles.checkIcon} data-ok={ok || undefined}>
-        {ok ? <CheckCircle2 size={20} aria-hidden="true" /> : <CircleAlert size={20} aria-hidden="true" />}
-      </span>
-      <span className={styles.checkText}>
-        <span className={styles.checkTitle}>{title}</span>
-        <span className={styles.checkNote}>{note}</span>
-      </span>
-      {action}
-    </div>
   )
 }
 

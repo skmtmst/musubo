@@ -280,13 +280,6 @@
   line-height: var(--tpl-rm-band-lh);
 }
 .testResult { margin: 0; color: var(--color-accent-deep); font-size: var(--tpl-rm-note-size); }
-.checkList { display: flex; flex-direction: column; gap: var(--tpl-section-gap); }
-.checkRow { display: flex; align-items: center; gap: var(--tpl-rm-row-gap); padding: var(--tpl-rm-stop-pad); box-shadow: var(--tpl-rm-line-bottom); }
-.checkIcon { display: inline-flex; flex: none; color: var(--color-warning); }
-.checkIcon[data-ok] { color: var(--color-accent-deep); }
-.checkText { display: flex; flex: 1; flex-direction: column; gap: var(--tpl-compact-gap); min-width: 0; }
-.checkTitle { color: var(--color-ink); font-size: var(--tpl-rm-label-size); font-weight: 600; }
-.checkNote { color: var(--color-ink-faint); font-size: var(--tpl-rm-small-size); }
 
 /* ---- 完了 ---- */
 .doneBody { display: flex; justify-content: center; padding: var(--tpl-rm-done-pad); }

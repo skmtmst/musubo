@@ -8,7 +8,7 @@ import { EMPTY_DEFINITION, EMPTY_RULE } from './editor-model'
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 afterEach(() => { cleanup(); verifiedStaffRole(null) })
 function preview(canEdit: boolean, runTest = vi.fn()) {
-  return <PreviewStep rule={EMPTY_RULE} definition={EMPTY_DEFINITION} routeNames={[]} runTest={runTest} onTestConditions={vi.fn()} testing={false} testOk={false} overlapNotes={[]} slackConnected scenarios={[]} canEdit={canEdit} hrefFor={step => '/inflow-links/common/rules/new?step=' + step} accountId="account-a" />
+  return <PreviewStep rule={EMPTY_RULE} definition={EMPTY_DEFINITION} routeNames={[]} runTest={runTest} onTestConditions={vi.fn()} testing={false} testOk={false} overlapNotes={[]} scenarios={[]} canEdit={canEdit} hrefFor={step => '/inflow-links/common/rules/new?step=' + step} accountId="account-a" />
 }
 describe('確認の行の変更操作', () => {
   it('管理できる時は同じ行き先の文字リンクとテスト操作を残す', () => {
@@ -21,11 +21,9 @@ describe('確認の行の変更操作', () => {
     expect(links[0].getAttribute('href')).toBe('/inflow-links/common/rules/new?step=basic')
     expect(links.map(link => link.getAttribute('href'))).toEqual(['/inflow-links/common/rules/new?step=basic', '/inflow-links/common/rules/new?step=basic', '/inflow-links/common/rules/new?step=routes', '/inflow-links/common/rules/new?step=message', '/inflow-links/common/rules/new?step=actions', '/inflow-links/common/rules'])
     for (const link of links) expect(link.getAttribute('data-inline')).toBe('true')
-    const checks = screen.getByRole('region', { name: '有効にする前の確認' })
-    // そろった行にはボタンを置かず、足りない行だけに直すボタンを出す。
-    expect(within(checks).queryAllByRole('link')).toHaveLength(0)
-    expect(within(checks).getAllByRole('button')).toHaveLength(1)
-    fireEvent.click(within(checks).getByRole('button', { name: 'テストする' }))
+    // 足りない所は［有効にする］を押した時に出すので、確認の一覧は置かない。
+    expect(screen.queryByText('有効にする前の確認')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'テストする（送らずに判定）' }))
     expect(run).toHaveBeenCalledOnce()
   })
   it.each(['viewer', null] as const)('役割%sでは行の変更とテストを表示したまま止める', async role => {
@@ -33,9 +31,8 @@ describe('確認の行の変更操作', () => {
     const run = vi.fn()
     render(preview(false, run))
     const rows = screen.getByRole('region', { name: '設定の確認' })
-    const checks = screen.getByRole('region', { name: '有効にする前の確認' })
     expect(within(rows).queryByRole('link', { name: '変更する' })).toBeNull()
-    expect(within(checks).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /テスト/ })).toBeNull()
     const actions = within(rows).getAllByRole('button', { name: '変更する' })
     expect(actions).toHaveLength(6)
     for (const action of actions) {

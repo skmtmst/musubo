@@ -277,32 +277,6 @@
   font-size: var(--text-caption);
   font-weight: 600;
 }
-.checkList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-body-gap);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.checkRow {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-action-row-gap);
-}
-.checkMark { color: var(--color-status-warn-deep); }
-.checkMark[data-ok] { color: var(--color-success); }
-.checkText {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
-  font-size: var(--text-label);
-}
-.checkText small {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-}
 
 .compareRows {
   display: flex;

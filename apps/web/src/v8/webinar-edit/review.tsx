@@ -10,7 +10,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useTestRecipients } from './use-test-recipients'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Notice from '@/components/shared/notice'
-import StopNotice, { useStop } from '@/components/shared/stop-notice'
+import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
 import { webinarStopOf } from './publish-stop'
 import { publicationStateLabel } from '@/components/webinars/publication-label'
 import { webinarErrorText } from '@/components/webinars/webinar-error-text'
@@ -47,7 +47,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
   const [publishing, setPublishing] = useState(false)
   const [publishError, setPublishError] = useState('')
   /** ［この版を公開］を押して止めた理由。 */
-  const { shown: stopped, show: showStop, clear: clearStop } = useStop(webinar.id, `${state}:${editor.version}`)
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${webinar.id}:${state}:${editor.version}`)
   const [testing, setTesting] = useState<false | 'page' | 'notify'>(false)
   const [notice, setNotice] = useState('')
   const [notifyConfirm, setNotifyConfirm] = useState(false)
@@ -93,9 +93,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     return () => { active = false }
   }, [webinar.id, notifyAttempt])
 
-  const checks = validation?.checks ?? []
-  const failed = checks.filter((check) => check.status === 'failed')
-  const canPublish = !readOnly && state === 'ready' && validation !== null && validation.version === editor.version && !publishing && testing === false
+  const canPublish = !readOnly && !publishing && testing === false
 
   const testNotify = async () => {
     const targetId = webinar.id
@@ -130,21 +128,19 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     const targetId = webinar.id
     const publishKey = `${targetId}:publish`
     if (!canPublish || lock.current || opsSet.has(publishKey)) return
-    if (state === 'ready' && failed.length > 0) {
-      setPublishError('')
-      const stop = webinarStopOf(failed, (step) => { clearStop(); ctx.goStep(step) })
-      if (stop) showStop(stop)
-      return
-    }
-    if (!validation) return
-    const confirmedVersion = validation.version
     lock.current = true
     opsSet.add(publishKey)
     setPublishing(true)
     setPublishError('')
     clearStop()
     try {
-      await webinarApi.publish(targetId, confirmedVersion)
+      const checked = await webinarApi.publishValidation(targetId).catch(() => null)
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
+      if (!checked || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
+      if (checked.data.version !== version.current) { setPublishError('ほかの画面で内容が変わりました。画面を読み直してから、もう一度押してください。'); return }
+      const stop = webinarStopOf(checked.data.checks.filter((check) => check.status === 'failed'), (step) => { clearStop(); ctx.goStep(step) })
+      if (stop) { showStop(stop); return }
+      await webinarApi.publish(targetId, checked.data.version)
       if (!aliveRef.current || webinarIdRef.current !== targetId) return
       ctx.onPublished()
       window.location.assign(`/webinars/published?id=${encodeURIComponent(targetId)}`)
@@ -211,7 +207,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
             </div>
           ))}
         </dl>
-        {state === 'error' ? <Notice tone="info" action={<Button onClick={load}>もう一度読み込む</Button>}>公開前の確認を読み込めませんでした。このままでは公開できません。</Notice> : null}
+        {state === 'error' ? <Notice tone="info" action={<Button onClick={load}>もう一度読み込む</Button>}>視聴後の動きを読み込めませんでした。</Notice> : null}
         {notice ? <p className={form.cardNote} role="status">{notice}</p> : null}
         {publishError ? <Notice tone="danger" className={form.fieldErrorNoticePlacement} >{publishError}</Notice> : null}
       </Card>

@@ -25,6 +25,8 @@ import OperationTargetSummary from '@/components/shared/operation-target-summary
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
+import { reminderStopOf } from './publish-stop'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { SaveErrorScope, useSaveFormErrors, SaveErrorField } from '@/components/shared/save-form-errors';
 import { usePageTitle } from '@/components/shell/page-chrome'
@@ -335,8 +337,6 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
     const outcome = await testSend.send()
     if (outcome.kind === 'succeeded') {
       setDraft((current) => current ? { ...current, lastTestStatus: 'succeeded', lastTestedAt: outcome.testedAt } : current)
-      // サーバーの確認にも「テスト送信」が入っているので、読み直して有効にできる状態へ進める。
-      retryValidation()
       setTestConfirm(false)
       return
     }
@@ -347,10 +347,21 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
     // 確定した失敗・結果不明は窓を開いたままにし、エラーは窓の中に出す。
   }
 
+  /** ［有効にする］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${reminderId}:${v8stage}`)
+
+  /** 足りない所をその場で確かめ、無ければそのまま有効にする。テストが済んでいなくても止めない。 */
   async function publishDraft() {
-    if (!validation?.valid || draft?.lastTestStatus !== 'succeeded') return
+    if (!canManageRole(role) || editLockReason) return
+    clearStop()
+    setError('')
     setBusy(true)
     try {
+      const checked = await api.reminders.validateDraft(reminderId).catch(() => null)
+      if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
+      setValidation(checked.data)
+      const stop = reminderStopOf(reminderId, checked.data.checks)
+      if (stop) { showStop(stop); return }
       const response = await api.reminders.publishDraft(reminderId)
       if (!response.success) throw new Error(response.error)
       setPublished(response.data)
@@ -509,8 +520,6 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
           draft={subjectDraft}
           settings={subjectSettings}
           validation={validation}
-          validationFailed={validationState === 'error'}
-          onRetryValidation={retryValidation}
           preview={preview}
           previewFailed={previewState === 'error'}
           recipientView={testRecipient.view}
@@ -521,7 +530,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
           onSend={() => { testSend.beginAttempt(); setTestConfirm(true) }}
           busy={busy}
           canEdit={canManageRole(role) && !editLockReason}
-          publishReady={Boolean(validation?.valid) && subjectDraft.lastTestStatus === 'succeeded'}
+          stop={stopped && canManageRole(role) && !editLockReason ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
           onPublish={() => void publishDraft()}
           onSaveDraft={async () => { await saveDraftByHand(subjectSettings) }}
           onCancel={() => router.push('/reminders')}

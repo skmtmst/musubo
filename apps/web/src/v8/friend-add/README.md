@@ -17,6 +17,7 @@
 - [public/entry-rules/index.ts](public/entry-rules/index.ts)：`EntryRulesSection`・`useEntryRules`・`ENTRY_KINDS`・`deliveryLines`・`entryMessageText`・`entrySelections`・`ruleMessage`・`shownRules`
 - [public/failure/index.ts](public/failure/index.ts)：`describeFriendAddFailure`
 - [public/flow/index.ts](public/flow/index.ts)：`MESSAGE_TYPE_LABEL`
+- [public/stop/index.ts](public/stop/index.ts)：`friendAddStopOf`・`OverlapNotice`
 - [public/text/index.ts](public/text/index.ts)：`resendSuppressionText`
 - [public/use-cursor-stack/index.ts](public/use-cursor-stack/index.ts)：`useCursorStack`
 

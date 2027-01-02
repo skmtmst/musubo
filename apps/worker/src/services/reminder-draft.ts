@@ -174,6 +174,8 @@ export async function validateReminderDraft(
   db: D1Database,
   settings: ReminderDraftSettings,
   version: ReminderVersionRow,
+  /** リマインダの画面ではテストは任意。来店後のお礼など、テストを必須にする入口は指定しない。 */
+  options: { testOptional?: boolean } = {},
 ): Promise<ReminderValidationResult> {
   const checks: ReminderValidationResult['checks'] = [];
   checks.push(check('name', '管理名', Boolean(settings.name.trim()), '管理名が入力されています'));
@@ -226,7 +228,8 @@ export async function validateReminderDraft(
         ? '予約の差し込みが空の人はいません'
         : `予約日時・Meet URLが空の人が${bookingEmpty.empty}人います（空: ${bookingEmpty.emptyTokens.join('・')}）。値の無い人には空で届きます`));
   const audience = await countReminderAudience(db, settings);
-  return { valid: checks.every((item) => item.status === 'passed'), checks, audience };
+  const blocking = options.testOptional ? checks.filter((item) => item.key !== 'test_send') : checks;
+  return { valid: blocking.every((item) => item.status === 'passed'), checks, audience };
 }
 
 /*

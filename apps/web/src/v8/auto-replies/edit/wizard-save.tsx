@@ -6,7 +6,6 @@ import { ApiError,api,describeSaveFailure } from '@/lib/api';
 import type {
 AutoReplyDraftInput,
 AutoReplyDryRunResult,
-AutoReplyValidationResult
 } from '@line-crm/shared';
 import type { Dispatch,RefObject,SetStateAction } from 'react';
 import { InputIssue,WizardForm,WizardStep } from './wizard-model';
@@ -23,7 +22,6 @@ type SaveWizardDraftContext = {
   savedVersionRef: RefObject<number | null>
   saveErrors: ReturnType<typeof useSaveFormErrors>
   setAutoReplyId: Dispatch<SetStateAction<string | null>>
-  setConfirmState: Dispatch<SetStateAction<"error" | "idle" | "loading" | "ready">>
   setDryRun: Dispatch<SetStateAction<AutoReplyDryRunResult | null>>
   setError: Dispatch<SetStateAction<string>>
   setForm: Dispatch<SetStateAction<WizardForm>>
@@ -33,7 +31,6 @@ type SaveWizardDraftContext = {
   setSaveConflict: Dispatch<SetStateAction<boolean>>
   setSaveNotice: Dispatch<SetStateAction<string>>
   setSaving: Dispatch<SetStateAction<boolean>>
-  setValidation: Dispatch<SetStateAction<AutoReplyValidationResult | null>>
   setVersionNumber: Dispatch<SetStateAction<number | null>>
   setWeekdayNotice: Dispatch<SetStateAction<string>>
   showInputIssue: (issue: InputIssue) => void
@@ -42,7 +39,7 @@ type SaveWizardDraftContext = {
   versionNumber: number | null
 }
 
-export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setConfirmState, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setValidation, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }: SaveWizardDraftContext): Promise<{ id: string; accountId: string | null } | null> {
+export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }: SaveWizardDraftContext): Promise<{ id: string; accountId: string | null } | null> {
     if (!canEditWizardNow()) return null
     if (form.weekdays.length === 0) { setWeekdayNotice('反応する曜日を1つ以上選んでください。'); return null }
     const body = buildInput()
@@ -95,8 +92,6 @@ export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, f
       // 保存で中身が変わったので、以前の試験・チェックは古いものとして捨てる。
       setSaveConflict(false)
       setDryRun(null)
-      setValidation(null)
-      setConfirmState('idle')
       stepDataRequested.current.delete(`confirm:${savedId}`)
       stepDataRequested.current.delete(`priority:${savedId}`)
       return { id: savedId!, accountId: body.lineAccountId }

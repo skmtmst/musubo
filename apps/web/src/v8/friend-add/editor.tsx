@@ -33,7 +33,7 @@ import FriendPickerField from '@/components/shared/friend-picker-field'
 import LinePreview,{ LinePreviewMessage } from '@/components/shared/line-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
-import StopNotice, { useStop } from '@/components/shared/stop-notice'
+import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
 import { friendAddStopOf } from './enable-stop'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RowMenu } from '@/components/shared/row-actions'
@@ -55,7 +55,7 @@ import { ENTRY_RULES_PATH,ENTRY_RULE_CRUMBS } from '@/lib/entry-rule-paths'
 import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
 import { ALL_ROUTES_LABEL, ALL_ROUTES_SHORT_LABEL } from './text'
-import { canEnableRule, overlapNotesFor } from './overlap'
+import { overlapNotesFor } from './overlap'
 
 /** 詳細の画面の右の欄で、1つの項目だけを変える時の範囲。 */
 export type RulePart = 'who' | 'when' | 'condition' | 'greeting' | 'actions' | 'resend'
@@ -112,8 +112,6 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
   const [definition, setDefinition] = useState<FriendAddRuleDefinition>(EMPTY_DEFINITION)
   const [options, setOptions] = useState<FriendAddRuleOptions>({ routes: [], scenarios: [], tags: [], folders: [] })
   const [routeUses, setRouteUses] = useState<Map<string, RouteUse>>(new Map())
-  const [slackConnected, setSlackConnected] = useState<boolean | null>(null)
-  const [validateChecks, setValidateChecks] = useState<Array<{ key: string; status: string; detail: string }> | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [enabling, setEnabling] = useState(false)
@@ -169,8 +167,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     setLoadedAccountId(null)
     setLoadedRuleId(undefined)
     setSaving(false); setEnabling(false); setDuplicating(false); saveInFlight.current = null
-    setTestResult(null); setValidateChecks(null); setCompare(null); setCompareBusy(false)
-    if (!ruleId) { setRule(EMPTY_RULE); setDefinition(EMPTY_DEFINITION); savedSnapshot.current = null }
+    setTestResult(null);    if (!ruleId) { setRule(EMPTY_RULE); setDefinition(EMPTY_DEFINITION); savedSnapshot.current = null }
     setError('')
     try {
       let kind: FriendAddRuleKind = presetKind
@@ -184,7 +181,6 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         setDefinition(response.data.rule.definition)
         savedSnapshot.current = editorSnapshot(loadedRule, response.data.rule.definition)
         setOptions({ ...response.data.options, folders: response.data.options.folders ?? [] })
-        setSlackConnected(response.data.staffNotification?.status === 'connected' ? true : response.data.staffNotification?.status == null ? null : false)
       }
       /* 一覧の口から、友だち追加URLを使っているほかの設定と（作るときは）並びの位置を読む。 */
       const listResponse = await api.friendAddRules.list(request.accountId, kind)
@@ -396,10 +392,8 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       setRule(loadedRule); setDefinition(response.data.rule.definition)
       savedSnapshot.current = editorSnapshot(loadedRule, response.data.rule.definition)
       setOptions({ ...response.data.options, folders: response.data.options.folders ?? [] })
-      setSlackConnected(response.data.staffNotification?.status === 'connected' ? true : response.data.staffNotification?.status == null ? null : false)
       setRouteUses(uses); setLoadedAccountId(request.accountId); setLoadedRuleId(request.ruleId)
-      setConflict(false); setCompare(null); setTestResult(null); setValidateChecks(null)
-      return true
+      setConflict(false); setCompare(null); setTestResult(null);      return true
     } catch (caught) {
       if (!isCurrent()) return
       saveErrors.capture(caught)
@@ -497,24 +491,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     }
   }
 
-  /* 確認段の「有効にする前の確認」はサーバの検証を読む（公開の面と同じ口）。 */
   const [overlapNotes, setOverlapNotes] = useState<string[]>([])
-  useEffect(() => {
-    if (step !== 'preview' || !ruleId || !selectedAccountId || loadedAccountId !== selectedAccountId) return
-    let alive = true
-    void (async () => {
-      try {
-        const res = await api.friendAddRules.validate(selectedAccountId, ruleId)
-        if (!alive || !res.success) return
-        setValidateChecks(res.data.checks.map((check) => ({ key: check.key, status: check.status, detail: check.detail })))
-      } catch (saveFailure) {
-        saveErrors.capture(saveFailure)
-        /* 読めないときはテストの行だけを見る。 */
-      }
-    })();
-
-    return () => { alive = false }
-  }, [step, ruleId, selectedAccountId, loadedAccountId, saveErrors])
   useEffect(() => {
     if (step !== 'preview' || !selectedAccountId) return
     let alive = true
@@ -532,33 +509,20 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     return () => { alive = false }
   }, [step, selectedAccountId, rule.friendKind, ruleId, saveErrors])
 
-  /* 「有効にする」：検証が通り、テストで判定が通ったときだけ押せる。重なりは知らせるだけ。 */
   const testOk = Boolean(testResult
     && testResult.accountId === selectedAccountId
     && testResult.ruleId === (ruleId ?? testResult.ruleId)
     && testResult.snapshot === editorSnapshot(rule, definition)
     && testResult.matched)
-  const canEnable = canEnableRule({ ruleId: ruleId ?? null, canEdit, testOk, validateChecks, overlapNotes, busy: saving || enabling })
-
   /** ［有効にする］を押して止めた理由。 */
-  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${step}:${ruleId ?? ''}`, JSON.stringify([testOk, (validateChecks ?? []).filter((check) => check.status !== 'passed').map((check) => check.detail)]))
-  /** ［有効にする］を押した時。足りない物があれば、最初の1つと直すボタンを出す。 */
-  const pressEnable = () => {
-    clearStop()
-    if (canEnable) { void enableRule(); return }
-    if (!canEdit || saving || enabling) return
-    showStop(friendAddStopOf({
-      saved: Boolean(ruleId), checks: validateChecks, testOk,
-      save: { label: '下書きを保存する', onPress: () => { clearStop(); void save() } },
-      test: { label: 'テストする', onPress: () => { clearStop(); void runTest() } },
-      // 右の欄では、その欄にある項目だけへ戻す。ほかの項目は、場所を言葉で知らせる。
-      placeOf: ({ label, step: target, part }) => panel && part !== panel.part ? `「${PART_TITLE[part]}」から直せます。` : { label, onPress: () => { clearStop(); goToStep(target) } },
-    }))
-  }
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${step}:${ruleId ?? ''}`)
 
+  /** 書きかけを保存し、足りない所をその場で確かめ、無ければそのまま有効にする。テストや重なりでは止めない。 */
   const enableRule = async () => {
-    const activeId = ruleId ?? await save('preview')
-    if (!activeId || !selectedAccountId || !isTargetLoaded || enabling) return
+    if (!canEdit || saving || enabling) return
+    clearStop()
+    const activeId = ruleId && !hasUnsavedChanges ? ruleId : await save('preview')
+    if (!activeId || !selectedAccountId || !isTargetLoaded) return
     const targetLockKey = `${selectedAccountId}:${activeId}`
     if (inFlightTargetsRef.current.has(targetLockKey)) return
     const request = loadRequestRef.current
@@ -569,6 +533,14 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       ? '変更は下書きに保存できています。有効にするところだけできませんでした。この決まりはいま動いていません（直す前の内容も届きません）。もう一度「有効にする」を押してください。'
       : '有効化できませんでした。状態を読み直してから、もう一度お試しください。'
     try {
+      const checked = await api.friendAddRules.validate(selectedAccountId, activeId).catch(() => null)
+      if (loadRequestRef.current !== request) return
+      if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
+      // 右の欄では、その欄にある項目だけへ戻す。ほかの項目は、場所を言葉で知らせる。
+      const stop = friendAddStopOf(checked.data.checks, ({ label, step: target, part }) => panel && part !== panel.part
+        ? `「${PART_TITLE[part]}」から直せます。`
+        : { label, onPress: () => { clearStop(); goToStep(target) } })
+      if (stop) { showStop(stop); return }
       const res = await api.friendAddRules.publish(selectedAccountId, activeId, saveIdempotencyKey.current)
       if (loadRequestRef.current !== request) return
       if (!res.success) {
@@ -705,7 +677,6 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         testing={saving}
         testOk={Boolean(testOk)}
         overlapNotes={overlapNotes}
-        slackConnected={slackConnected}
         canEdit={canEdit}
         hrefFor={hrefFor}
         accountId={selectedAccountId}
@@ -765,7 +736,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         footer={!canEdit ? <Button onClick={panel.onClose}>閉じる</Button> : checking ? <>
           <Button disabled={saving || enabling} onClick={() => setPanelStep(partStep(panel.part))}>戻る</Button>
           <Button variant="primary" disabled={saving || enabling} busy={enabling} busyLabel="有効化中…"
-            onClick={() => pressEnable()}><Power size={16} aria-hidden="true" />有効にする</Button>
+            onClick={() => void enableRule()}><Power size={16} aria-hidden="true" />有効にする</Button>
         </> : <>
           <Button data-close-control="" disabled={saving || enabling} onClick={panel.onClose}>キャンセル</Button>
           <Button disabled={saving || enabling || !hasUnsavedChanges} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
@@ -851,7 +822,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
               disabled={saving || enabling}
               busy={enabling}
               busyLabel="有効化中…"
-              onClick={() => pressEnable()}
+              onClick={() => void enableRule()}
             >
               <Power size={16} aria-hidden="true" />有効にする
             </Button>

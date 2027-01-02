@@ -405,6 +405,14 @@ export const post__api_friend_add_rules_id_publish_9 = async (c: Context<Env, "/
   }
   if (!await canUseAccount(c, accountId)) return c.json({ success: false, error: '対象のLINEアカウントが見つかりません' }, 404);
   try {
+    // テストは任意。足りない内容だけを、有効にする前にサーバーでも止める。
+    const draft = await getFriendAddRule(c.env.DB, { lineAccountId: accountId, ruleId: c.req.param('id') });
+    if (draft?.version_status === 'draft') {
+      const errors = await validateReferences(c.env.DB, accountId, parseSnapshot(draft.definition_snapshot), draft.friend_kind, {
+        isFallback: draft.is_unknown_route_fallback === 1,
+      });
+      if (errors.length > 0) return inputError(c, { success: false, error: errors[0].message }, 422, []);
+    }
     const row = await publishFriendAddRule(c.env.DB, {
       lineAccountId: accountId,
       ruleId: c.req.param('id'),
@@ -413,9 +421,6 @@ export const post__api_friend_add_rules_id_publish_9 = async (c: Context<Env, "/
     });
     return c.json({ success: true, data: { id: row.id, versionNumber: row.version_number, publishedAt: row.published_at } });
   } catch (error) {
-    if (error instanceof Error && error.message === 'FRIEND_ADD_RULE_DRAFT_NOT_TESTED') {
-      return c.json({ success: false, error: '公開前にテストを成功させてください' }, 409);
-    }
     /*
      * 削除との競合を500にしないよう、公開対象の有無を再確認する。対象がなければ404、対象があり下書きがなければ409で返す。
      */
