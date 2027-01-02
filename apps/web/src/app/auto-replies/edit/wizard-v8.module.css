@@ -745,3 +745,10 @@
 .kwInput:has([aria-invalid='true']) { outline-color: var(--color-danger); }
 
 .stepTrigger .kindField { gap: var(--tpl-body-gap); }
+
+/* スマホでは見出しの下に中身を置き、全部読めるようにする。 */
+@media (max-width: 640px) {
+  .summaryRow { grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(var(--polish-space-row) / 2); }
+  .summaryVal { grid-row: 2; grid-column: 1; overflow-wrap: anywhere; white-space: normal; }
+  .summaryRow > :last-child { grid-row: 1 / span 2; grid-column: 2; }
+}

@@ -22,8 +22,10 @@ describe('確認の行の変更操作', () => {
     expect(links.map(link => link.getAttribute('href'))).toEqual(['/inflow-links/common/rules/new?step=basic', '/inflow-links/common/rules/new?step=basic', '/inflow-links/common/rules/new?step=routes', '/inflow-links/common/rules/new?step=message', '/inflow-links/common/rules/new?step=actions', '/inflow-links/common/rules'])
     for (const link of links) expect(link.getAttribute('data-inline')).toBe('true')
     const checks = screen.getByRole('region', { name: '有効にする前の確認' })
-    expect(within(checks).getAllByRole('link', { name: '見直す' })).toHaveLength(3)
-    fireEvent.click(within(checks).getByRole('button', { name: '直す' }))
+    // そろった行にはボタンを置かず、足りない行だけに直すボタンを出す。
+    expect(within(checks).queryAllByRole('link')).toHaveLength(0)
+    expect(within(checks).getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(within(checks).getByRole('button', { name: 'テストする' }))
     expect(run).toHaveBeenCalledOnce()
   })
   it.each(['viewer', null] as const)('役割%sでは行の変更とテストを表示したまま止める', async role => {
@@ -33,8 +35,9 @@ describe('確認の行の変更操作', () => {
     const rows = screen.getByRole('region', { name: '設定の確認' })
     const checks = screen.getByRole('region', { name: '有効にする前の確認' })
     expect(within(rows).queryByRole('link', { name: '変更する' })).toBeNull()
-    const actions = [...within(rows).getAllByRole('button', { name: '変更する' }), ...within(checks).getAllByRole('button', { name: /見直す|直す/ })]
-    expect(actions).toHaveLength(10)
+    expect(within(checks).queryAllByRole('button')).toHaveLength(0)
+    const actions = within(rows).getAllByRole('button', { name: '変更する' })
+    expect(actions).toHaveLength(6)
     for (const action of actions) {
       expect(action.getAttribute('href')).toBeNull()
       expect(action.getAttribute('data-variant')).toBe('text')

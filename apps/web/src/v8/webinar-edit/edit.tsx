@@ -43,7 +43,6 @@ import {
 import { webinarLoadFailure, type WebinarLoadFailure } from '@/v8/webinars/public/helpers/index'
 import { BackLink, WizardSteps } from './chrome'
 import { StepContent } from '@/components/templates/steps'
-import { webinarStepSummaries } from './wizard-summaries'
 import {
   PANE_KEYS,
   STEPS,
@@ -469,7 +468,7 @@ function EditInner() {
       title: STEP_TITLE[key],
       actions: menuActions,
       identity: <BackLink />,
-      steps: <WizardSteps current={key} stateOf={stateOf} onSelect={goStep} summaries={webinarStepSummaries(webinar, editor, ctaCount)} readOnly={readOnly} />,
+      steps: <WizardSteps current={key} stateOf={stateOf} onSelect={goStep} readOnly={readOnly} />,
       status: unsaved.size > 0 ? '保存していない変更があります' : undefined,
       footerActions: footerWithDraft(
         <Button

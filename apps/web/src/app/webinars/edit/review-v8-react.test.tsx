@@ -117,7 +117,7 @@ describe('公開の前に確かめるのV8（XCUNf）', () => {
     const publish = [...host.querySelectorAll('button')].find((el) => el.textContent === 'この版を公開') as HTMLButtonElement
     expect(publish.disabled).toBe(false)
     await act(async () => { publish.click() })
-    expect(host.textContent).toContain('このままでは公開できません：公開ページを確かめたがまだです。')
+    expect(host.textContent).toContain('まだ公開できません。公開ページを確かめたがまだです。')
     expect(apiMocks.publish).not.toHaveBeenCalled()
   })
 

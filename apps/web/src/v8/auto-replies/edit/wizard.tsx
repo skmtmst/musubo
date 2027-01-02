@@ -34,6 +34,8 @@ import { emptyValue } from '@/components/shared/empty-value'
 import Link,{ useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import StopNotice, { useStop } from '@/components/shared/stop-notice'
+import { autoReplyStopOf, contentReasonOf } from './publish-stop'
 import { SaveConflictBand,SaveConflictCompareDialog } from '@/components/shared/save-conflict'
 import { SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors'
 import type { StepperStep } from '@/components/shared/stepper'
@@ -72,7 +74,6 @@ import { useSearchParams } from 'next/navigation'
 import { Suspense,useCallback,useEffect,useMemo,useRef,useState } from 'react'
 import { describeAutoReplyDiff } from './auto-reply-conflict-diff'
 import styles from '../../../app/auto-replies/edit/wizard-v8.module.css'
-import { formatNumber } from '@/lib/format'
 
 function readStep(raw: string | null): WizardStep {
   return raw === 'trigger' || raw === 'response' || raw === 'priority' || raw === 'confirm' ? raw : 'basic'
@@ -689,13 +690,20 @@ function AutoReplyWizardV8Inner() {
     [validation, dryRun, acknowledged],
   )
   const publishReady = !dirty && canPublish(gates)
+  /** ［有効にする］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${stage}:${autoReplyId ?? ''}`, JSON.stringify([dirty, confirmState, gates.map((gate) => gate.state)]))
 
   const publish = useCallback(async () => {
     if (!canEditWizardNow() || saving) return
-    if (!autoReplyId) { setError('保存できません。先に下書きを保存してください。'); return }
+    const saveFirst = { label: '下書きを保存する', onPress: () => { clearStop(); void saveDraftNow().then((saved) => { if (saved) setSaveNotice('下書きを保存しました') }) } }
+    if (!autoReplyId) { showStop({ message: '下書きがまだ保存されていません。', fix: saveFirst }); return }
     const input = buildInput()
     if ('error' in input) { showInputIssue(input); setError(`保存できません。${input.error}`); return }
-    if (!publishReady) { setError('保存できません。' + (dirty ? '変更を下書きに保存してください。' : '有効にする前の確認を完了してください。' + [...new Set(gates.filter(gate => gate.state !== 'ok').map(gate => gate.detail))].join('／'))); return }
+    if (!publishReady) {
+      showStop(dirty ? { message: '変更がまだ保存されていません。', fix: saveFirst } : autoReplyStopOf(gates, { loading: confirmState === 'loading', goToStep }))
+      return
+    }
+    clearStop()
     setInputIssue(null)
     setSaving(true)
     setError('')
@@ -707,7 +715,7 @@ function AutoReplyWizardV8Inner() {
       )
       if (!res.success) {
         if (res.error?.includes('競合') || res.error?.includes('確認')) {
-          setError('重なりの確認が足りていません。手順4へ戻って確かめてください。')
+          showStop({ message: 'ほかの自動応答との重なりを、まだ確かめていません。', fix: { label: '重なりを確かめる', onPress: () => goToStep('priority') } }, true)
         } else {
           setError(res.error || '自動応答を有効化できませんでした。状態を読み直してからお試しください。')
         }
@@ -733,7 +741,7 @@ function AutoReplyWizardV8Inner() {
     } finally {
       setSaving(false)
     }
-  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, gates])
+  }, [autoReplyId, publishReady, saving, acknowledged, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, gates, clearStop, showStop, confirmState, goToStep, saveDraftNow])
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')
@@ -832,17 +840,19 @@ function AutoReplyWizardV8Inner() {
    */
   const v8Checks = (() => {
     const [triggerGate, replyGate, testGate, conflictGate] = gates
-    const rows: Array<{ label: string; state: string; detail: string; back: WizardStep }> = []
-    if (triggerGate && triggerGate.state !== 'ok') rows.push({ ...triggerGate, back: 'trigger' })
-    if (replyGate && replyGate.state !== 'ok') rows.push({ ...replyGate, back: 'response' })
-    if (conflictGate) rows.push({ label: '重なりを確かめた', state: conflictGate.state, detail: conflictGate.detail, back: 'priority' })
-    if (testGate) rows.push({ label: '試しに送った', state: testGate.state, detail: testGate.detail, back: 'priority' })
+    const rows: Array<{ label: string; state: string; detail: string; back: WizardStep; fixLabel: string | null }> = []
+    const triggerReason = contentReasonOf(triggerGate, 'trigger')
+    const replyReason = contentReasonOf(replyGate, 'response')
+    if (triggerGate && (triggerReason || triggerGate.state === 'unknown')) rows.push({ ...triggerGate, detail: triggerReason ?? triggerGate.detail, back: 'trigger', fixLabel: triggerReason ? '反応する言葉を見直す' : null })
+    if (replyGate && (replyReason || replyGate.state === 'unknown')) rows.push({ ...replyGate, detail: replyReason ?? replyGate.detail, back: 'response', fixLabel: replyReason ? '返す内容を見直す' : null })
+    if (conflictGate) rows.push({ label: '重なりを確かめた', state: conflictGate.state, detail: conflictGate.detail, back: 'priority', fixLabel: '重なりを確かめる' })
+    if (testGate) rows.push({ label: '試しに送った', state: testGate.state, detail: testGate.detail, back: 'priority', fixLabel: '試す' })
     const notify = form.actions.filter((a) => a.actionType === 'notify_staff')
     if (notify.length > 0) {
       const ids = notify.map((a) => String((a.config as Record<string, unknown> | null)?.notificationRuleId ?? ''))
       const ok = ids.every(Boolean)
       const names = ids.map((id) => actionOptions.notificationRules?.find((r) => r.id === id)?.name).filter(Boolean).join('・')
-      rows.push({ label: '担当者へ知らせる先がある', state: ok ? 'ok' : 'blocked', detail: ok ? `${names || '知らせる先'}（通知オン）` : '知らせる先が決まっていない処理があります', back: 'response' })
+      rows.push({ label: '担当者へ知らせる先がある', state: ok ? 'ok' : 'blocked', detail: ok ? `${names || '知らせる先'}（通知オン）` : '知らせる先が決まっていない処理があります', back: 'response', fixLabel: '知らせる先を選ぶ' })
     }
     return rows
   })()
@@ -1005,7 +1015,7 @@ function AutoReplyWizardV8Inner() {
         </>} identity={<Link href="/auto-replies" className={styles.backLink}>
           <ArrowLeft size={16} aria-hidden="true" />
           自動応答へ
-        </Link>} steps={<Steps label="自動応答を作る進み方" steps={stepperSteps} currentKey={step} summaries={{ basic: form.ruleName, trigger: form.respondToAll ? 'すべてのメッセージ' : `${formatNumber(form.keywordRules.length)}件のキーワード`, response: form.mode === 'inline-text' ? form.responseContent : ({ silent: '返信しない', template: 'テンプレートから返信', 'inline-flex': 'カードで返信', 'inline-image': '画像で返信' })[form.mode], priority: myPositionLabel }} />} previewLabel={step === 'basic' || step === 'trigger' ? '設定内容を見る' : undefined} previewTitle={step === 'basic' || step === 'trigger' ? '設定内容' : undefined} preview={renderPreview(true)} footerActions={
+        </Link>} steps={<Steps label="自動応答を作る進み方" steps={stepperSteps} currentKey={step} />} previewLabel={step === 'basic' || step === 'trigger' ? '設定内容を見る' : undefined} previewTitle={step === 'basic' || step === 'trigger' ? '設定内容' : undefined} preview={renderPreview(true)} footerActions={
           <>
             <Button
               type="button"
@@ -1077,6 +1087,7 @@ function AutoReplyWizardV8Inner() {
           /> : null}
         </>) : undefined} status={dirty ? '下書きに未保存の変更があります' : undefined}>
 
+      {stopped && !inputsDisabled ? <StopNotice key={stopped.id} action={wasPublished || isActive === true ? '更新' : '有効に'} stop={stopped.stop} /> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {saveNotice ? <Notice tone="success" message={saveNotice} onClose={() => setSaveNotice('')} /> : null}
       {staleTest ? (

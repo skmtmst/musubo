@@ -38,6 +38,7 @@ import { type InsertTextFieldHandle } from '@/components/shared/insert-text-fiel
 import LinePreview from '@/components/shared/line-preview';
 import ListState from '@/components/shared/list-state';
 import Notice from '@/components/shared/notice';
+import StopNotice, { StopFixButton } from '@/components/shared/stop-notice'
 import RadioCard, { RadioCardGroup } from '@/components/shared/radio-card';
 import { RequiredBadge } from '@/components/shared/form-controls';
 import FolderSelect from '@/components/shared/folder-select';
@@ -914,18 +915,10 @@ export default function HqBroadcastCreate() {
         status={draftLabel}
          title={<>一括配信を作る</>} subtitle={`${stepIndex + 1}/${STEP_ORDER.length} ${steps[stepIndex].label}・${draftLabel}`} headingSize="compact"
         help="送るアカウントを選び、配信対象・メッセージ・送信設定を確かめてから配信します。下書きの保存では、友だちへ送信しません。"
-        steps={<><Steps connectorSize={step === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps.map((item, index) => ({ ...item, anchor: index > stepIndex ? undefined : item.anchor, state: index > stepIndex ? 'todo' as const : index < stepIndex && item.state !== 'done' ? 'attention' as const : item.state, onSelect: index < stepIndex ? () => changeStep(item.key) : undefined }))} currentKey={step} summaries={{ basic: title.trim(), audience: `${chosen.length}アカウント`, message: `${formatNumber(bubbles.length)}通`, schedule: sendWhenLabel ?? '未設定' }} /></>}
+        steps={<><Steps connectorSize={step === 'message' ? 'short' : undefined} label="配信作成の進み" unavailableReason="前の手順を完了してください" steps={steps.map((item, index) => ({ ...item, anchor: index > stepIndex ? undefined : item.anchor, state: index > stepIndex ? 'todo' as const : index < stepIndex && item.state !== 'done' ? 'attention' as const : item.state, onSelect: index < stepIndex ? () => changeStep(item.key) : undefined }))} currentKey={step} /></>}
         >
         {error ? (
-          <Notice
-            tone="danger"
-            role="alert"
-            action={errorStep && errorStep !== step ? (
-              <Button variant="secondary" size="compact" onClick={() => changeStep(errorStep)}>{`${steps[STEP_ORDER.indexOf(errorStep)].label}へ移動`}</Button>
-            ) : undefined}
-          >
-            {error}
-          </Notice>
+          <StopNotice stop={{ message: error, fix: errorStep && errorStep !== step ? { label: `${steps[STEP_ORDER.indexOf(errorStep)].label}を見直す`, onPress: () => changeStep(errorStep) } : undefined }} />
         ) : null}
         {draftState === 'sent' ? (
           <Notice tone="warn" role="alert" action={<Button size="compact" href={`/hq/broadcasts/detail?id=${encodeURIComponent(params.get('id') ?? '')}`}>詳細を見る</Button>}>
@@ -1121,15 +1114,15 @@ export default function HqBroadcastCreate() {
                 <h3>配信前チェック</h3>
                 <div className={formStyles.checkList}>
                   {([
-                    { key: 'basic', label: '配信名', value: title.trim() || '配信名を入力してください', done: steps[0].state === 'done' || Boolean(title.trim()), move: '基本設定へ戻る' },
-                    { key: 'audience', label: '送るアカウント・配信対象', value: `${accountsLabel}・${audienceFull}・${peopleLabel}（ブロック中の人を除く）`, done: steps[1].state === 'done' || (chosen.length > 0 && (audience === 'all' || audience === 'scenario' || (audience === 'tag' && Boolean(tagName)) || (audience === 'advanced' && (Boolean(pruneCondition(condition)) || Boolean(savedName))))), move: '対象者へ戻る' },
-                    { key: 'message', label: 'メッセージ', value: `${bubbles.length > 1 ? `${formatNumber(bubbles.length)} 件` : KIND_LABEL[kind]}・${previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です'}`, done: bubblesDone && previewConfirmed, move: 'メッセージへ戻る' },
-                    { key: 'schedule', label: '送信設定', value: sendWhenLabel, done: when === 'now' || Boolean(scheduledAt), move: '送信設定へ戻る' },
+                    { key: 'basic', label: '配信名', value: title.trim() || '配信名を入力してください', done: steps[0].state === 'done' || Boolean(title.trim()), fix: '配信名を入れる' },
+                    { key: 'audience', label: '送るアカウント・配信対象', value: `${accountsLabel}・${audienceFull}・${peopleLabel}（ブロック中の人を除く）`, done: steps[1].state === 'done' || (chosen.length > 0 && (audience === 'all' || audience === 'scenario' || (audience === 'tag' && Boolean(tagName)) || (audience === 'advanced' && (Boolean(pruneCondition(condition)) || Boolean(savedName))))), fix: '配信対象を選ぶ' },
+                    { key: 'message', label: 'メッセージ', value: `${bubbles.length > 1 ? `${formatNumber(bubbles.length)} 件` : KIND_LABEL[kind]}・${previewConfirmed ? 'LINEプレビュー確認済み' : 'LINEプレビューが未確認です'}`, done: bubblesDone && previewConfirmed, fix: 'メッセージを見直す' },
+                    { key: 'schedule', label: '送信設定', value: sendWhenLabel, done: when === 'now' || Boolean(scheduledAt), fix: '日時を選ぶ' },
                   ] as const).map((row) => (
                     <div className={formStyles.checkRow} key={row.key}>
                       {row.done ? <CheckCircle2 size={20} className="text-success" aria-hidden /> : <AlertTriangle size={20} className="text-warning" aria-hidden />}
                       <div><strong>{row.label}</strong><p>{row.value}</p></div>
-                      <Button variant="secondary" className={formStyles.textButton} size="compact" onClick={() => changeStep(row.key)}>{row.move}</Button>
+                      {row.done ? <Button variant="text" onClick={() => changeStep(row.key)}>変更する</Button> : <StopFixButton fix={{ label: row.fix, onPress: () => changeStep(row.key) }} />}
                     </div>
                   ))}
                 </div>

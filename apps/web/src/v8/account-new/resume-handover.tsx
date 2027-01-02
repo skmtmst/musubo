@@ -152,8 +152,7 @@ function FollowerHandover({ accountId }: { accountId: string }) {
 
   return <PageFrame kind="wizard" boardId="Plmq1">
     <PageHeading title="LINEアカウントを登録" help={skipped ? '友だちの引き継ぎは選択されていません。' : 'いまの友だちを引き継いでいます。終わると完了です。'} steps={<Steps
-      label="登録の進捗" summaryLayout="aligned" currentKey="5"
-      summaries={{ '1': '事前確認済み', '2': 'LINEの接続設定を確認済み', '3': '', '4': styleLabel }}
+      label="登録の進捗" currentKey="5"
       steps={LABELS.map((label, index) => ({ key: String(index + 1), label, order: index + 1, state: index < 4 ? 'done' as const : 'todo' as const }))}
     />} />
     <div className={styles.body}>

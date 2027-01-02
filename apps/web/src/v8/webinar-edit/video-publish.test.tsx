@@ -116,7 +116,10 @@ describe('現行V8の公開確認と専用API', () => {
     renderReview()
     await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
-    expect(await screen.findByText('このままでは公開できません：動画の準備ができていません。申込フォームが公開されていません。')).toBeTruthy()
+    // 理由は1つずつ。手順の並びで先に直す物と、そこへ移るボタンを出す。
+    expect(await screen.findByText(/まだ公開できません。動画の準備ができていません。/)).toBeTruthy()
+    expect(screen.queryByText(/申込フォームが公開されていません/)).toBeNull()
+    expect(screen.getByRole('button', { name: '動画を見直す' })).toBeTruthy()
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 
@@ -124,9 +127,9 @@ describe('現行V8の公開確認と専用API', () => {
     fixture.validation.mockResolvedValue({ data: { version: 7, checks: [{ key, label: key, status: 'failed', detail: null }], blockers: [key], warnings: [] } })
     renderReview()
     await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
-    expect(screen.queryByText(/このままでは公開できません/)).toBeNull()
+    expect(screen.queryByText(/まだ公開できません/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
-    await screen.findByText(new RegExp(`このままでは公開できません：${key}がまだです。`))
+    await screen.findByText(new RegExp(`まだ公開できません。${key}がまだです。`))
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 

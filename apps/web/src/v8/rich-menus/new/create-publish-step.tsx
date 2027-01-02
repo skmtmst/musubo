@@ -43,10 +43,7 @@ import { type Group,type Page } from './create-types'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
 import Notice from '@/components/shared/notice'
 import type { PublishStop } from './create-publish-check'
-import { scrollMotion } from '@/components/shared/overlay-utils'
-
-/** 止めた理由を、押した人の目に入る所まで動かす。 */
-function showStop(element: HTMLElement | null) { element?.scrollIntoView?.({ behavior: scrollMotion(), block: 'center' }) }
+import StopNotice, { type StopFix } from '@/components/shared/stop-notice'
 
 type RenderHqPublishStepContext = {
   areaActionSummary: (area: Area) => string
@@ -361,12 +358,11 @@ export function renderPublishStep({ editingPublished = false, accountId, aggrega
         </Card>
       </>
     ) : null
+    const fix = stop?.fix
+    const stopFix: StopFix | undefined = !fix || 'href' in fix ? fix : { label: fix.label, onPress: () => { setActivePageId(fix.pageId); setSelectedAreaId(fix.areaId); goToStep(fix.step) } }
     return (
       <>
-        {stop ? <div ref={showStop}><Notice tone="danger" role="alert" actionLayout="stack-on-narrow" action={!stop.fix ? undefined : 'href' in stop.fix ? <Button size="compact" href={stop.fix.href}>{stop.fix.label}</Button> : <Button type="button" size="compact" onClick={() => {
-          if (!stop.fix || 'href' in stop.fix) return
-          setActivePageId(stop.fix.pageId); setSelectedAreaId(stop.fix.areaId); goToStep(stop.fix.step)
-        }}>{stop.fix.label}</Button>}>{`まだ${timingIsScheduled ? '予約' : '公開'}できません。${stop.message}`}</Notice></div> : null}
+        {stop ? <StopNotice action={timingIsScheduled ? '予約' : '公開'} stop={{ message: stop.message, fix: stopFix }} /> : null}
         {!reviewSizeKnown ? <Notice tone="danger">メニューのサイズを確認できないため公開できません。</Notice> : null}
         {review}
         {/* いつ公開するか */}

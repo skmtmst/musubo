@@ -10,6 +10,7 @@ import { useActionOptions } from '@/components/auto-replies/inline-action-list';
 import { actionRowTitle } from '@/components/auto-replies/inline-action-rows-v8';
 import Button from '@/components/shared/button';
 import Notice from '@/components/shared/notice';
+import { StopFixButton } from '@/components/shared/stop-notice';
 import Card,{ CardHeader } from '@/components/shared/card';
 import { emptyValue } from '@/components/shared/empty-value';
 import { formatNumber } from '@/lib/format';
@@ -35,7 +36,7 @@ type WizardConfirmStepContext = {
   myPositionLabel: string
   selectedTemplate: { id: string; name: string; messageType: string; messageContent: string; folderId?: string | null; updatedAt?: string; } | null
   thisRuleName: string
-  v8Checks: { label: string; state: string; detail: string; back: WizardStep; }[]
+  v8Checks: { label: string; state: string; detail: string; back: WizardStep; fixLabel: string | null; }[]
 }
 
 export function WizardConfirmStep({ conflictsReadable = true, permissionPending = false, actionOptions, autoReplyId, confirmState, effectiveKeywords, folders, form, goToStep, loadValidation, myPositionLabel, selectedTemplate, thisRuleName, v8Checks }: WizardConfirmStepContext) {
@@ -168,9 +169,7 @@ export function WizardConfirmStep({ conflictsReadable = true, permissionPending 
                           <p className={styles.checkTitle}>{gate.label}</p>
                           <p className={styles.checkNote}>{gate.detail}</p>
                         </div>
-                        <Button type="button" variant="text" onClick={() => goToStep(backTo)}>
-                          見直す
-                        </Button>
+                        {gate.state === 'ok' || !gate.fixLabel ? null : <StopFixButton fix={{ label: gate.fixLabel, onPress: () => goToStep(backTo) }} />}
                       </div>
                     )
                   })}

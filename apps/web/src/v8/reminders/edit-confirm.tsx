@@ -16,6 +16,7 @@ import Card from '@/components/shared/card'
 import { pruneCondition,type SegmentCondition } from '@/components/shared/condition-builder'
 import { emptyValue } from '@/components/shared/empty-value'
 import ListState from '@/components/shared/list-state'
+import StopNotice, { StopFixButton, useStop } from '@/components/shared/stop-notice'
 import { CreatePage } from '@/components/templates'
 import { CreateCompletionHeading } from '@/components/templates/create-parts'
 import { PageFrame,PageHeading } from '@/components/templates/page-frame'
@@ -44,6 +45,7 @@ import type { ReactNode } from 'react'
 import { useEffect,useState } from 'react'
 import { countLabel,formatMd } from './edit-model'
 import styles from './edit.module.css'
+import { editHref, reminderFixOf, reminderStopOf } from './publish-stop'
 import { PhoneV8,SummaryCardV8,WizardFooterV8 } from './ui'
 
 function validCount(value: number | null | undefined): number | null {
@@ -51,10 +53,6 @@ function validCount(value: number | null | undefined): number | null {
 }
 
 /* ---------------- 手順5：確認＝ 設定の確認・テスト送信・有効にする前の確認 ---------------- */
-export function editHref(reminderId: string, stage: 'basics' | 'target' | 'preview' | null): string {
-  return `/reminders/edit?id=${encodeURIComponent(reminderId)}${stage ? `&stage=${stage}` : ''}`
-}
-
 export function ConfirmStageV8({
   frame,
   notice,
@@ -73,6 +71,7 @@ export function ConfirmStageV8({
   sendBusy,
   onSend,
   busy,
+  canEdit,
   publishReady,
   onPublish,
   onSaveDraft,
@@ -95,6 +94,8 @@ export function ConfirmStageV8({
   sendBusy: boolean
   onSend: () => void
   busy: boolean
+  /** 変える権限。閲覧だけの人には、有効にする・直すボタンを使わせない。 */
+  canEdit: boolean
   publishReady: boolean
   onPublish: () => void
   onSaveDraft: () => void
@@ -127,10 +128,21 @@ export function ConfirmStageV8({
     ? `前回：${formatMd(draft.lastTestedAt)} に送れました（1通目）`
     : null
 
-  const checkStageFor = (key: string): 'basics' | 'target' | 'preview' | null => {
-    if (key === 'steps' || key === 'messages' || key === 'duplicate_schedule') return null
-    if (key === 'stop_conditions') return 'target'
-    return 'basics'
+  const tested = draft.lastTestStatus === 'succeeded'
+  const testFix = canEdit && recipientView.kind === 'ready' && !sendBusy ? { label: 'テストを送る', onPress: onSend } : undefined
+  /** ［有効にする］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(reminderId, JSON.stringify([tested, validationFailed, validation?.checks.map((check) => check.status)]))
+  const publish = () => {
+    clearStop()
+    if (publishReady) { onPublish(); return }
+    showStop(reminderStopOf({
+      reminderId,
+      checks: validation?.checks ?? null,
+      loading: !validation && !validationFailed,
+      tested,
+      test: testFix,
+      retry: onRetryValidation ? { label: 'もう一度確かめる', onPress: () => { clearStop(); onRetryValidation() } } : undefined,
+    }))
   }
 
   const matchedCount = validCount(validation?.audience.matched)
@@ -187,12 +199,13 @@ export function ConfirmStageV8({
           draftBusy={busy}
           nextLabel="有効にする"
           nextIcon={<Power size={16} aria-hidden="true" />}
-          onNext={onPublish}
-          nextDisabled={busy || !publishReady}
+          onNext={publish}
+          nextDisabled={busy || !canEdit}
           nextBusy={busy}
         />
       )} dirty={false}
     >
+      {stopped && canEdit ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
       {notice}
       <section className={styles.card} aria-labelledby="rm-confirm-title">
         <div className={styles.cardHead}>
@@ -244,12 +257,13 @@ export function ConfirmStageV8({
               note={draft.lastTestStatus === 'succeeded'
                 ? `1通目を${sentKind === 'self' ? '自分' : sentKind === 'registered' ? '登録済みテスト宛先' : 'テスト送信先'}に送れました`
                 : 'まだ送れていません。上の「テストを送る」から送ってください'}
+              action={!tested && testFix ? <StopFixButton fix={testFix} /> : undefined}
             />
             <CheckRow
               ok={matchedCount !== null}
               title="対象者を数えた"
               note={matchedCount !== null ? `${formatNumber(matchedCount)} 人に送る予定` : '対象者を数えられませんでした'}
-              action={<Button variant="text" href={editHref(reminderId, 'target')}>見直す</Button>}
+              action={matchedCount === null && canEdit ? <StopFixButton fix={{ label: '対象者を見直す', href: editHref(reminderId, 'target') }} /> : undefined}
             />
             {validation.checks.filter((check) => check.key !== 'test_send').map((check) => (
               <CheckRow
@@ -257,7 +271,7 @@ export function ConfirmStageV8({
                 ok={check.status === 'passed'}
                 title={check.label}
                 note={check.message}
-                action={check.status !== 'passed' ? <Button variant="text" href={editHref(reminderId, checkStageFor(check.key))}>直す</Button> : undefined}
+                action={check.status !== 'passed' && canEdit ? <StopFixButton fix={reminderFixOf(reminderId, check.key)} /> : undefined}
               />
             ))}
           </div>

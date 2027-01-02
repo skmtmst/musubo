@@ -64,11 +64,9 @@ export function WizardSteps({
   current,
   stateOf,
   onSelect,
-  summaries,
   readOnly,
 }: {
   current: StepKey
-  summaries?: Readonly<Record<string, string>>
   readOnly?: boolean
   stateOf: (key: StepKey) => 'done' | 'current' | 'todo'
   /** 渡さないときは段を押せない（作る前など）。 */
@@ -78,7 +76,6 @@ export function WizardSteps({
     <Steps
       label="ウェビナーを作る進み方"
       currentKey={current}
-      summaries={summaries}
       readOnly={readOnly}
       steps={STEPS.map((step) => {
         const state = stateOf(step.key)

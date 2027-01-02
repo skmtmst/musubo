@@ -130,8 +130,8 @@ describe('公開の可否', () => {
     const publish = [...host.querySelectorAll('button')].find(button => button.textContent === 'この版を公開')!
     expect(publish.disabled).toBe(false)
     await act(async () => publish.click())
-    expect(host.textContent).toContain('動画がまだです。')
-    expect(host.textContent).toContain('配信枠がまだです。')
+    expect(host.textContent).toContain('まだ公開できません。動画がまだです。')
+    expect(host.textContent).not.toContain('配信枠がまだです。')
     expect(api.publish).not.toHaveBeenCalled()
   })
 })

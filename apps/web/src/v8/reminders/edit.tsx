@@ -30,6 +30,7 @@ import { SaveErrorScope, useSaveFormErrors, SaveErrorField } from '@/components/
 import { usePageTitle } from '@/components/shell/page-chrome'
 import { ApiError,api } from '@/lib/api'
 import { canManageRole,useStaffRole } from '@/lib/staff-role'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { useDraftAutosave } from '@/v8/autosave/public/use-draft-autosave/index'
@@ -310,6 +311,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
    * （一斉配信と同じ）。下書きなので有効中の配信は変わらない。閲覧のみの人には動かさない。
    */
   const role = useStaffRole()
+  const editLockReason = usePermissionLockReason(canManageRole(role))
   const autosave = useDraftAutosave({
     fingerprint: JSON.stringify(v8stage === 'basics' ? basics : settings),
     dirty,
@@ -333,6 +335,8 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
     const outcome = await testSend.send()
     if (outcome.kind === 'succeeded') {
       setDraft((current) => current ? { ...current, lastTestStatus: 'succeeded', lastTestedAt: outcome.testedAt } : current)
+      // サーバーの確認にも「テスト送信」が入っているので、読み直して有効にできる状態へ進める。
+      retryValidation()
       setTestConfirm(false)
       return
     }
@@ -404,7 +408,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
     boardId: designNode,
     title: 'リマインダを作る',
     identity: <BackToReminders />,
-    steps: <ReminderV8Stepper current={currentKey} reminderId={reminderId} settings={subjectSettings} readOnly={!canManageRole(role)} />,
+    steps: <ReminderV8Stepper current={currentKey} reminderId={reminderId} readOnly={!canManageRole(role)} />,
     help: (
       <>
         {v8stage === 'basics'
@@ -516,6 +520,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
           sendBusy={sendBusy}
           onSend={() => { testSend.beginAttempt(); setTestConfirm(true) }}
           busy={busy}
+          canEdit={canManageRole(role) && !editLockReason}
           publishReady={Boolean(validation?.valid) && subjectDraft.lastTestStatus === 'succeeded'}
           onPublish={() => void publishDraft()}
           onSaveDraft={async () => { await saveDraftByHand(subjectSettings) }}

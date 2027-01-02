@@ -33,6 +33,8 @@ import FriendPickerField from '@/components/shared/friend-picker-field'
 import LinePreview,{ LinePreviewMessage } from '@/components/shared/line-preview'
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
+import StopNotice, { useStop } from '@/components/shared/stop-notice'
+import { friendAddStopOf } from './enable-stop'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RowMenu } from '@/components/shared/row-actions'
 import { SaveErrorField,SaveErrorScope,useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -54,7 +56,6 @@ import { describeFriendAddFailure } from './failure'
 import { MESSAGE_TYPE_LABEL } from './flow'
 import { ALL_ROUTES_LABEL, ALL_ROUTES_SHORT_LABEL } from './text'
 import { canEnableRule, overlapNotesFor } from './overlap'
-import { formatNumber } from '@/lib/format'
 
 /** 詳細の画面の右の欄で、1つの項目だけを変える時の範囲。 */
 export type RulePart = 'who' | 'when' | 'condition' | 'greeting' | 'actions' | 'resend'
@@ -537,8 +538,23 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     && testResult.ruleId === (ruleId ?? testResult.ruleId)
     && testResult.snapshot === editorSnapshot(rule, definition)
     && testResult.matched)
-  const overlapOk = validateChecks === null || validateChecks.every((check) => check.status === 'passed')
   const canEnable = canEnableRule({ ruleId: ruleId ?? null, canEdit, testOk, validateChecks, overlapNotes, busy: saving || enabling })
+
+  /** ［有効にする］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${step}:${ruleId ?? ''}`, JSON.stringify([testOk, (validateChecks ?? []).filter((check) => check.status !== 'passed').map((check) => check.detail)]))
+  /** ［有効にする］を押した時。足りない物があれば、最初の1つと直すボタンを出す。 */
+  const pressEnable = () => {
+    clearStop()
+    if (canEnable) { void enableRule(); return }
+    if (!canEdit || saving || enabling) return
+    showStop(friendAddStopOf({
+      saved: Boolean(ruleId), checks: validateChecks, testOk,
+      save: { label: '下書きを保存する', onPress: () => { clearStop(); void save() } },
+      test: { label: 'テストする', onPress: () => { clearStop(); void runTest() } },
+      // 右の欄では、その欄にある項目だけへ戻す。ほかの項目は、場所を言葉で知らせる。
+      placeOf: ({ label, step: target, part }) => panel && part !== panel.part ? `「${PART_TITLE[part]}」から直せます。` : { label, onPress: () => { clearStop(); goToStep(target) } },
+    }))
+  }
 
   const enableRule = async () => {
     const activeId = ruleId ?? await save('preview')
@@ -748,9 +764,8 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         onClose={panel.onClose}
         footer={!canEdit ? <Button onClick={panel.onClose}>閉じる</Button> : checking ? <>
           <Button disabled={saving || enabling} onClick={() => setPanelStep(partStep(panel.part))}>戻る</Button>
-          <Button variant="primary" disabled={!canEnable} busy={enabling} busyLabel="有効化中…"
-            title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
-            onClick={() => enableRule()}><Power size={16} aria-hidden="true" />有効にする</Button>
+          <Button variant="primary" disabled={saving || enabling} busy={enabling} busyLabel="有効化中…"
+            onClick={() => pressEnable()}><Power size={16} aria-hidden="true" />有効にする</Button>
         </> : <>
           <Button data-close-control="" disabled={saving || enabling} onClick={panel.onClose}>キャンセル</Button>
           <Button disabled={saving || enabling || !hasUnsavedChanges} busyLabel="保存中…" onClick={() => save()}>下書きを保存</Button>
@@ -761,6 +776,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
           {conflict ? <SaveConflictBand reloadVariant="primary" title={`ほかの人が先に初回案内「${rule.name}」を保存しました`}
             compareBusy={compareBusy} onCompare={() => openCompare()} onReload={() => void reloadAfterConflict()} /> : null}
           {!canEdit ? <ReadOnlyNotice role="status"></ReadOnlyNotice> : null}
+          {checking && canEdit && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
           {error ? <Notice tone="danger" role="alert" message={error} onClose={() => setError('')} /> : null}
           {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
           {panel.notice}
@@ -802,7 +818,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       title="初回案内を作る"
       explanation={<>この設定は{rule.friendKind === 'returning' ? 'ブロックを解除された直後' : '初めて友だち追加された直後'}に動きます。対象：{routeSummary}。送る内容：{firstSend}。{rule.friendKind === 'returning' ? '「配信なし」の場合は案内を送りません。オートメーションの「友だちになったとき」はブロック解除では動きません。' : '数日後に送る内容はシナリオ配信で設定します。オートメーションの「友だちになったとき」にも同じ送信を設定すると両方動く場合があります。'}有効にする前に内容を確認してください。</>}
       actions={canEdit && ruleId ? <RowMenu label="初回案内の操作" triggerProps={{ disabled: saving || enabling || duplicating }} items={[{ id: 'duplicate', label: '複製する', onSelect: () => requestUnsavedAction(() => void duplicateSaved()) }]} /> : undefined}
-      steps={<Steps label="初回案内の作る手順" steps={stepperSteps} currentKey={step} readOnly={!canEdit} summaries={{ basic: rule.name, routes: routeSummary, message: firstSend, actions: `${formatNumber(definition.actions.length)}件のアクション` }} />}
+      steps={<Steps label="初回案内の作る手順" steps={stepperSteps} currentKey={step} readOnly={!canEdit} />}
       help={<>
         {step === 'basic'
           ? 'いまは下書きとして作ります。最後の「確認」で有効にします。'
@@ -832,11 +848,10 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
               type="button"
               variant="primary"
               widthReserve="idle"
-              disabled={!canEnable}
-              title={!testOk ? 'テストで判定が通るまで、有効にはできません' : !overlapOk ? '確認の直しを終えてから有効にできます' : undefined}
+              disabled={saving || enabling}
               busy={enabling}
               busyLabel="有効化中…"
-              onClick={() => enableRule()}
+              onClick={() => pressEnable()}
             >
               <Power size={16} aria-hidden="true" />有効にする
             </Button>
@@ -855,6 +870,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       {!canEdit ? (
         <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
       ) : null}
+      {step === 'preview' && canEdit && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 

@@ -10,6 +10,7 @@ import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import { Field } from '@/components/shared/form-controls';
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
 import Notice from '@/components/shared/notice';
+import { StopFixButton } from '@/components/shared/stop-notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { api,type FriendAddRuleAction,type FriendAddRuleDefinition,type FriendAddRuleOptions } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
@@ -109,10 +110,10 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
     { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/inflow-links/common/rules' },
   ]
   const checks = [
-    { ok: overlapOk, title: '友だち追加URLの重なりがない', desc: overlapOk ? (definition.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${definition.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0], href: hrefFor('routes') },
-    { ok: true, title: '二重送信を防ぐ', desc: `同じ人へは${resendSuppressionText(definition.resendSuppressionHours)}まで`, href: hrefFor('message') },
-    { ok: testOk, title: 'テストで判定を確かめた', desc: testOk ? 'テストで判定が通りました' : 'テストで判定が通るまで、有効にはできません', href: null },
-    { ok: slackConnected !== false, title: '失敗をSlackへ知らせる', desc: `未送信・二重送信・シナリオ開始失敗を知らせます${slackConnected === true ? '（接続済み）' : slackConnected === false ? '（未接続）' : ''}`, href: '/line-notifications/operator/new' },
+    { ok: overlapOk, title: '友だち追加URLの重なりがない', desc: overlapOk ? (definition.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${definition.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0], href: hrefFor('routes'), fixLabel: '友だち追加URLを見直す' },
+    { ok: true, title: '二重送信を防ぐ', desc: `同じ人へは${resendSuppressionText(definition.resendSuppressionHours)}まで`, href: hrefFor('message'), fixLabel: '' },
+    { ok: testOk, title: 'テストで判定を確かめた', desc: testOk ? 'テストで判定が通りました' : 'テストで判定が通るまで、有効にはできません', href: null, fixLabel: 'テストする' },
+    { ok: slackConnected !== false, title: '失敗をSlackへ知らせる', desc: `未送信・二重送信・シナリオ開始失敗を知らせます${slackConnected === true ? '（接続済み）' : slackConnected === false ? '（未接続）' : ''}`, href: '/line-notifications/operator/new', fixLabel: 'Slackをつなぐ' },
   ]
   return (
     <>
@@ -161,9 +162,7 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
                 <strong>{check.title}</strong>
                 <small>{check.desc}</small>
               </span>
-              {check.href
-                ? canEdit ? <Button variant="text" size="inline" href={check.href}>見直す</Button> : <Button variant="text" size="inline" disabled lockedReason={editLockReason}>見直す</Button>
-                : <Button type="button" variant="text" disabled={!canEdit || testing} lockedReason={editLockReason} onClick={runTest} busy={testing} busyLabel="処理中…">直す</Button>}
+              {check.ok || !canEdit ? null : <StopFixButton fix={check.href ? { label: check.fixLabel, href: check.href } : { label: check.fixLabel, onPress: () => { if (!testing) runTest() } }} />}
             </li>
           ))}
         </ul>

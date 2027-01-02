@@ -325,3 +325,11 @@
 }
 
 .fieldError { margin: var(--tpl-field-error-margin); color: var(--color-status-danger); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
+
+/* スマホでは見出しの下に中身を置き、全部読めるようにする。 */
+@media (max-width: 640px) {
+  .confirmRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(var(--polish-space-row) / 2); }
+  .confirmKey { width: auto; }
+  .confirmVal { grid-row: 2; grid-column: 1; overflow-wrap: anywhere; white-space: normal; }
+  .confirmRow > :last-child { grid-row: 1 / span 2; grid-column: 2; }
+}

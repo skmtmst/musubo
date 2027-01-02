@@ -106,7 +106,8 @@ it('確認を終えるまで有効にできず、未完の確認の理由をボ�
  expect(button.disabled).toBe(false)
  expect(button.title).toContain('まだ試していません')
  await act(async()=>fireEvent.click(button))
- expect(screen.getByText(/保存できません。.*確認を完了/)).toBeTruthy()
+ expect(screen.getByRole('alert').textContent).toMatch(/まだ(有効に|更新)できません。.*まだ試していません。/)
+ expect(screen.getAllByRole('button',{name:'試す',exact:true}).length).toBeGreaterThan(0)
  expect(net.publishDraft).not.toHaveBeenCalled()
 })
 it('反応の右欄は短い題と保存前の説明を分け、未取得を0にしない', async () => {
@@ -178,7 +179,7 @@ it('確認済みの公開操作を保持しても、read代理へ切替後は公
  expect(recheck.disabled).toBe(false)
  await act(async()=>fireEvent.click(recheck))
  expect(net.publishDraft).not.toHaveBeenCalled()
- expect(screen.getByText(/保存できません。.*確認を完了/)).toBeTruthy()
+ expect(screen.getByRole('alert').textContent).toContain('まだ有効にできません。まだ試していません。')
  net.query='id=synthetic-rule&step=priority';view.rerender(<Page/>);await act(async()=>{})
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'試す',exact:true})))
  await act(async()=>fireEvent.click(screen.getByRole('button',{name:'次へ：確認',exact:true})))
@@ -193,7 +194,8 @@ it('保存前に確認段へ直接来ても、有効化せず先に保存する�
  const button=screen.getByRole('button',{name:'有効にする',exact:true}) as HTMLButtonElement
  expect(button.disabled).toBe(false)
  await act(async()=>fireEvent.click(button))
- expect(screen.getByText('保存できません。先に下書きを保存してください。')).toBeTruthy()
+ expect(screen.getByRole('alert').textContent).toContain('まだ有効にできません。下書きがまだ保存されていません。')
+ expect(screen.getByRole('button',{name:'下書きを保存する'})).toBeTruthy()
  expect(net.publishDraft).not.toHaveBeenCalled()
  expect(net.saveDraft).not.toHaveBeenCalled()
 })

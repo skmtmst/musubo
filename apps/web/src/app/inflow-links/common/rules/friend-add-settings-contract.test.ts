@@ -212,12 +212,13 @@ describe('友だち追加URLの決まりの一覧と新規作成の画面配線'
 
     const testButton = await screen.findByRole('button', { name: 'テストする（送らずに判定）' })
     const enableButton = () => screen.getByRole('button', { name: '有効にする' }) as HTMLButtonElement
-    expect(enableButton().disabled).toBe(true)
+    fireEvent.click(enableButton())
+    expect((await screen.findByRole('alert')).textContent).toContain('まだ有効にできません。テストで判定がまだ通っていません。')
+    expect(fx.publish).not.toHaveBeenCalled()
 
-    // テストを実行すると現在の設定に対する判定が通り「有効にする」が押せるようになる
+    // テストを実行すると現在の設定に対する判定が通る
     fireEvent.click(testButton)
     expect(await screen.findByText('テストで判定が通りました。')).toBeTruthy()
-    await waitFor(() => expect(enableButton().disabled).toBe(false))
 
     // 基本設定へ移って名前を変更し、保存・再テストせず確認段へ戻る
     fx.params = new URLSearchParams('view=edit&id=rule-shop&step=basic')
@@ -231,8 +232,8 @@ describe('友だち追加URLの決まりの一覧と新規作成の画面配線'
     // 変更後の設定では古いテスト結果が無効になり、有効化できない
     expect(await screen.findByText('まだテストしていません')).toBeTruthy()
     expect(screen.queryByText('テストで判定が通りました。')).toBeNull()
-    expect(enableButton().disabled).toBe(true)
     fireEvent.click(enableButton())
+    expect((await screen.findByRole('alert')).textContent).toContain('テストで判定がまだ通っていません。')
     expect(fx.publish).not.toHaveBeenCalled()
   })
 })
