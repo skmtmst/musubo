@@ -11,11 +11,6 @@
   gap: var(--tpl-il-head-actions-gap);
 }
 
-/* 案内の帯（表の上の主列）。帯の下は道具の段の上の余白と同じだけ空ける。 */
-.noticeRow {
-  flex-basis: 100%;
-}
-
 .chips {
   display: flex;
   align-items: center;
@@ -27,7 +22,7 @@
 .tableWrap {
   min-width: 0;
 }
-.colPool { width: var(--tpl-il-col-pool); min-width: 0; }
+.colWho { width: var(--tpl-il-col-who); min-width: 0; }
 .colBecame { width: var(--tpl-il-col-became); min-width: 0; gap: var(--tpl-il-name-gap); }
 .colFriends { width: var(--tpl-il-col-friends); gap: var(--tpl-il-name-gap); }
 .colClicks { width: var(--tpl-il-col-clicks); }
@@ -160,7 +155,6 @@
 /* 閲覧のみ：作るボタンを隠したあとも、その高さだけ空けてフォルダの列の並びを保つ。 */
 /* 名前の前のフォルダの丸（「フォルダの丸」）。2行目・札は名前の頭にそろえる（「説明の行」の左 16）。 */
 .nameLine { display: flex; min-width: 0; max-width: 100%; }
-.dotIndentPad { padding-inline-start: var(--tpl-folder-dot-indent); }
 .dotIndentMargin { margin-inline-start: var(--tpl-folder-dot-indent); }
 
 .colStatus { width: var(--tpl-il-col-url); flex: none; }

@@ -215,7 +215,7 @@ export const COMMON_VAR_USAGE_QUERIES: Array<{
   {
     kind: 'friend_add',
     sql: `SELECT 'account_settings' AS source_table, s.id AS source_id, NULL AS source_parent_id,
-                 '友だち追加時の設定' AS source_name, 'active' AS source_status,
+                 '友だち追加URLの決まり' AS source_name, 'active' AS source_status,
                  s.value AS source_content, 0 AS is_historical
             FROM account_settings s
            WHERE s.line_account_id = ? AND s.key = 'friend_add_routing'

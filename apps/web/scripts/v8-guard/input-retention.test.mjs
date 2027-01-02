@@ -48,10 +48,10 @@ for (const kind of ['dialog', 'drawer']) test(`${kind} keeps the first controlle
     const state = () => page.locator('#state').textContent().then(JSON.parse)
     assert.deepEqual(await state(), { heading: '最初に打った見出し', description: '続けて打った説明', closed: false })
     await page.keyboard.press('Escape')
-    const confirmation = page.getByRole('dialog', { name: '入力を破棄しますか？' })
+    const confirmation = page.getByRole('dialog', { name: '保存していない変更があります' })
     await confirmation.waitFor()
     assert.equal((await state()).closed, false)
-    await confirmation.getByRole('button', { name: '破棄する', exact: true }).click()
+    await confirmation.getByRole('button', { name: '保存せずに閉じる', exact: true }).click()
     assert.equal((await state()).closed, true)
   } finally { await browser.close() }
 })

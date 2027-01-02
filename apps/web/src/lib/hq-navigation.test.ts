@@ -5,7 +5,6 @@ import {
   HQ_OPEN_TARGETS,
   clearSelectionAfterAuthentication,
   decideRootLanding,
-  hqOpenHref,
   isOnboardingContinuationPath,
   musuboOnboardingResumePath,
   resolveHqOpenTarget,
@@ -77,7 +76,6 @@ describe('統括から店舗画面を開く', () => {
       'rich-menus': { label: 'リッチメニュー管理', destination: '/rich-menus' },
       'form-submissions': { label: '回答フォーム管理', destination: '/form-submissions' },
     })
-    expect(hqOpenHref('templates')).toBe('/hq/open?target=templates')
   })
 
   it('許可済みtargetだけを解決する', () => {

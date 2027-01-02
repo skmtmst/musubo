@@ -116,7 +116,7 @@ export function MusubotWidget({ surface, screen, away }: { surface: 'desktop' | 
       data-surface={surface}
       data-view={view}
       data-unplaced={!ready || undefined}
-      data-tucked={(tucked && view !== 'chat' && view !== 'pointing') || undefined}
+      data-tucked={(view !== 'chat' && view !== 'pointing' && tucked) || undefined}
       style={{ '--mbot-lift': `${view === 'pointing' ? 0 : lift}px` } as React.CSSProperties}
     >
       {view === 'home' ? <CornerHome onOpen={open} recheckRef={recheck} /> : null}

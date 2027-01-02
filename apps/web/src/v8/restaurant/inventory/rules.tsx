@@ -33,7 +33,7 @@ import { RulesState } from './rules-state'
 const SWITCHES = [
   ['stopLine', 'LINEの受付を自動で止める'],
   ['stopSameDay', '当日受付を自動で止める'],
-  ['notify', '担当にLINEで知らせる'],
+  ['notify', '担当にメールで知らせる'],
 ] as const
 type Draft = Pick<RestaurantInventoryRules, 'stopLine' | 'stopSameDay' | 'notify'> & { threshold: string }
 const toDraft = (rule: RestaurantInventoryRules): Draft => ({ threshold: String(rule.threshold), stopLine: rule.stopLine, stopSameDay: rule.stopSameDay, notify: rule.notify })
@@ -146,8 +146,8 @@ export default function RulesBoard({ accountId, storeId, today, timezone, canEdi
             {canEdit ? <SaveErrorField names={[key]}><Toggle label={label} checked={draft[key]} disabled={saving} onChange={(next) => setDraft({ ...draft, [key]: next })} /></SaveErrorField> : saved[key] ? '有効' : '停止中'}
           </Field>)}
         </SettingsFormRow>
-        <Field label="担当にLINEで知らせる" optional={false} note="お客さまには届きません。" help="媒体の受付を閉じる・再開する作業を店長や当日の責任者へ知らせます。媒体への自動書き戻しは行いません。">
-          {canEdit ? <SaveErrorField names={['notify']}><Toggle label="担当にLINEで知らせる" checked={draft.notify} disabled={saving} onChange={(next) => setDraft({ ...draft, notify: next })} /></SaveErrorField> : saved.notify ? '有効' : '停止中'}
+        <Field label="担当にメールで知らせる" optional={false} note="お客さまには届きません。" help="媒体の受付を閉じる・再開する作業を店長や当日の責任者へ知らせます。媒体への自動書き戻しは行いません。">
+          {canEdit ? <SaveErrorField names={['notify']}><Toggle label="担当にメールで知らせる" checked={draft.notify} disabled={saving} onChange={(next) => setDraft({ ...draft, notify: next })} /></SaveErrorField> : saved.notify ? '有効' : '停止中'}
         </Field>
       </SettingsFormCard>
       <SectionHeader title="停止中の枠・戻った記録" help="自動停止中は配分を手で変更できません。席が戻るか停止ルールを外すと、保存していた元の配分へ戻ります。記録は選んだ日の枠が対象です。" helpLabel="自動調整の記録の説明" actions={<ListToolbarOptional>

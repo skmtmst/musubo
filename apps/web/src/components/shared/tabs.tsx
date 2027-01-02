@@ -46,8 +46,8 @@ export function Tabs({
   line,
 }: {
   items: TabItem[]
-  /** 右に独立した操作があるとき、区切り線をタブの幅で止める。 */
-  line?: 'full' | 'tabs'
+  /** 区切り線の引き方。'tabs' はタブの幅で止める。'none' は外側の段が全幅の線を持つとき（線を二重にしない）。 */
+  line?: 'full' | 'tabs' | 'none'
   wrap?: boolean
   /**
    * タブ行の右端に置くもの。ヘッダー操作を独立した行にしないため

@@ -848,7 +848,6 @@ export default function HqHomeV8() {
     <KpiValueMotionProvider scope={`hq-accounts:${jstDate().slice(0, 7)}`}>
     <RegistrationWelcome />
     <SaveErrorScope errors={saveErrors}><ListPage
-      createPlacement="narrow-heading"
       tableInset={view === 'table'}
       boardId="JKjsE"
       title="統括のアカウント"

@@ -104,6 +104,7 @@ export interface UsageDetail {
   reminderSteps?: Array<{ reminderId: string; reminderName: string; stepId: string }>
   richMenuAreas?: Array<{ groupId: string; groupName: string; pageName: string; areaId: string; label: string | null }>
   trackedLinks?: Array<{ id: string; name: string }>
+  entryRoutes?: Array<{ id: string; name: string }>
   broadcasts?: Array<{ broadcastId: string; title: string; status: string; scheduledAt: string | null; templateVersionNumber: number | null; referenceMode: 'fixed' | 'latest' }>
   reminderEnrollments?: Array<{ enrollmentId: string; reminderId: string; reminderName: string; versionNumber: number; enrollmentStatus: string; targetDate: string }>
 }
@@ -163,6 +164,12 @@ export function usageRows(detail: UsageDetail): UsageRow[] {
     })),
     ...(detail.trackedLinks ?? []).map((u) => ({
       key: `tracked-link-${u.id}`,
+      kind: '友だち追加URL',
+      name: u.name,
+      href: `/inflow-links/detail?id=${u.id}`,
+    })),
+    ...(detail.entryRoutes ?? []).map((u) => ({
+      key: `entry-route-${u.id}`,
       kind: '友だち追加URL',
       name: u.name,
       href: `/inflow-links/detail?id=${u.id}`,

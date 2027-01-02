@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const fixture = vi.hoisted(() => ({ account: 'a', friend: vi.fn(), program: vi.fn() }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: fixture.account }) }))
 vi.mock('@/lib/api/helpers/gap3', () => ({ memberRanksApi: { friend: fixture.friend, program: fixture.program } }))
-vi.mock('./empty-tab', () => ({ default: () => <div>マイルを確認</div> }))
+vi.mock('./miles-statement', () => ({ default: () => <div>マイルの残高と履歴</div> }))
 import MilesTab from './miles-tab'
 
 const history = (id: string) => ({ success: true, data: { history: [{ id, from_tier_id: null, to_tier_id: id, reason: 'manual', at: '2026-11-26' }] } })

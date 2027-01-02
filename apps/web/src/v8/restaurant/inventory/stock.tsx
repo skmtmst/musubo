@@ -596,12 +596,14 @@ export default function StockBoard({ ctx, canEdit: allowedByRole, heading, notic
           )}
           {noActiveTablesReason ? <DialogNote>{noActiveTablesReason} {!guidingReception ? <Button variant="text" size="inline" href="/restaurant-test/tables">座席・卓管理で変更する →</Button> : null}</DialogNote> : null}
           <Card layout="vertical" padding="spacious" gap="tight" surface="standard" aria-labelledby="rs-stock-title">
-            <StockListHeading date={date} busy={busy} onChange={changeDate} />
-            {missingHoursReason && !guidingReception ? <DialogNote>{missingHoursReason}{' '}<Button variant="text" size="inline" href={googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title'}>営業時間を設定する</Button></DialogNote> : null}
-            {!closedDay && rows.some(row => row.allocationSource === 'legacy') ? <Notice tone="info">以前に保存した配分があります。時間帯を選ぶと確認できます。</Notice> : null}
-            {slots.length > 0 && !guidingReception ? <div className={styles.allocationTableActions}>
-              <Button variant="text" lockedReason={lockedReason} disabled={!canWriteAllocation || allocationState?.hoursStatus !== 'open'} onClick={() => openEditor('day')}>この日の配分を変更</Button>
-            </div> : null}
+            <StockListHeading date={date} busy={busy} onChange={changeDate}
+              notes={<>
+                {missingHoursReason && !guidingReception ? <DialogNote>{missingHoursReason}{' '}<Button variant="text" size="inline" href={googleStatus !== null ? '/restaurant-test/google?tab=hours' : '#rs-hours-title'}>営業時間を設定する</Button></DialogNote> : null}
+                {!closedDay && rows.some(row => row.allocationSource === 'legacy') ? <Notice tone="info">以前に保存した配分があります。時間帯を選ぶと確認できます。</Notice> : null}
+              </>}
+              action={slots.length > 0 && !guidingReception
+                ? <Button variant="text" lockedReason={lockedReason} disabled={!canWriteAllocation || allocationState?.hoursStatus !== 'open'} onClick={() => openEditor('day')}>この日の配分を変更</Button>
+                : undefined} />
             {loadError || hoursUnavailable ? (
               <div className={styles.stateBox}>
                 <ListState kind="error" title="この日の時間帯を読み込めませんでした" onRetry={() => { setRefresh(current => current + 1); return !loadError ? loadHours() : undefined }} />

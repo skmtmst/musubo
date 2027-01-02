@@ -1140,18 +1140,6 @@
     "reason": "変更の比較欄または知らせの共通部品が文字サイズを指定"
   },
   {
-    "file": "apps/web/src/v8/restaurant/line-followup/demo.tsx",
-    "fingerprint": "b9db6ba3aff9659d6c3e286f6b158d1e0272b4764fd12ecb16303787343c4806",
-    "count": 1,
-    "reason": "見本のカードが補足の文字サイズを指定"
-  },
-  {
-    "file": "apps/web/src/v8/restaurant/line-followup/demo.tsx",
-    "fingerprint": "e5aab94542e1dd55704a6004e16902d12bcd4e9a3a3c1553ce940cebd1176a3f",
-    "count": 1,
-    "reason": "見本のカードが補足の文字サイズを指定"
-  },
-  {
     "file": "apps/web/src/v8/restaurant/line-followup/followup-board.tsx",
     "fingerprint": "b9db6ba3aff9659d6c3e286f6b158d1e0272b4764fd12ecb16303787343c4806",
     "count": 1,

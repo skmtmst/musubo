@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
-const apiMock = vi.hoisted(() => ({ createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn() }))
+const apiMock = vi.hoisted(() => ({ list: vi.fn(async () => ({ success: true as boolean, data: [{ id: 'rule-1', priority: 6, lineAccountId: 'account-a' }] })), createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn() }))
 vi.mock('@/lib/api', async importOriginal => ({ ...(await importOriginal<typeof import('@/lib/api')>()), api: { autoReplies: apiMock }, describeSaveFailure: () => '保存失敗' }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }))
@@ -101,7 +101,7 @@ it('保存ボタンを続けて押しても下書き作成は1回で、失敗後
   fireEvent.keyDown(screen.getByLabelText('追加する言葉'), { key: 'Enter' })
   fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
   const button = screen.getByRole('button', { name: '有効にして保存' }) as HTMLButtonElement
-  act(() => { button.click(); button.click() })
+  await act(async () => { button.click(); button.click() })
   expect(apiMock.createDraft).toHaveBeenCalledTimes(1)
   expect(apiMock.publishDraft).not.toHaveBeenCalled()
   expect(button.disabled).toBe(true)
@@ -126,4 +126,14 @@ it('必須の言葉と返す文が不足しても押せ、押すと保存でき�
   fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
   expect(screen.queryByText(/保存できません。/)).toBeNull()
   expect(apiMock.createDraft).not.toHaveBeenCalled()
+})
+
+it('新しいルールはお店の並びのいちばん下の順番で作り、並びを読めない間は作らない', async () => {
+  apiMock.list.mockResolvedValueOnce({ success: false, data: [] })
+  await fill()
+  expect(apiMock.createDraft).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert')).toBeTruthy()
+  await save()
+  expect(apiMock.list).toHaveBeenLastCalledWith({ accountId: 'account-1' })
+  expect(apiMock.createDraft).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ priority: 7 }), expect.any(String))
 })

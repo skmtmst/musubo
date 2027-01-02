@@ -75,7 +75,7 @@ function booking(overrides: Partial<RestaurantCustomerBooking> = {}): Restaurant
 function err(status: number) {
   return Object.assign(new Error(`API ${status}`), { status, body: { success: false } });
 }
-function open(entry = '/restaurant/reserve/tok') {
+function open(entry = '/restaurant/reserve/tok?guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -132,7 +132,7 @@ describe('予約の一覧を後から読む', () => {
       }
       return { success: true as const, data: reachable ? [] : [booking({ version: 2, holdState: 'held' })] };
     });
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     expect(await screen.findByRole('button', { name: RETRY_LABEL })).toBeTruthy();
     expect(await screen.findByText(SEAT_UNCONFIRMED_TEXT.unknown)).toBeTruthy();
     expect(logFailure).toHaveBeenCalledWith('seat-mine', expect.any(Error));
@@ -168,7 +168,7 @@ describe('日時・人数を変更する時の確認の段', () => {
     chunk.confirmGate = new Promise<void>((resolve) => { finish = resolve; });
     const original = booking({ id: 'booking-1', status: 'confirmed', version: 9, holdExpiresAt: null });
     vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [original] });
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '18:00 空きあり' }));
     fireEvent.click(button('この時刻で進む'));

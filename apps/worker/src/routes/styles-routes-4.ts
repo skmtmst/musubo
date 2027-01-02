@@ -302,7 +302,7 @@ styles.get(base + '/starter-items', async (c) => {
       requiresActivation,
       // ごあいさつの公開・タグにする・シナリオを動かすは［まとめて動かす］に混ぜない。
       activationAllowed,
-      href: item.kind==='form' ? `/form-submissions/edit?id=${encodeURIComponent(String(item.target_id))}&tab=basic` : item.kind === 'reminder' ? '/reminders' : item.kind === 'friend_add_rule' ? '/friend-add-settings' : item.kind === 'scenario' ? '/scenarios' : item.kind === 'tag_set' ? '/tags' : undefined,
+      href: item.kind==='form' ? `/form-submissions/edit?id=${encodeURIComponent(String(item.target_id))}&tab=basic` : item.kind === 'reminder' ? '/reminders' : item.kind === 'friend_add_rule' ? '/inflow-links/common/rules' : item.kind === 'scenario' ? '/scenarios' : item.kind === 'tag_set' ? '/tags' : undefined,
       currentSnapshot: await resourceSnapshot(
         db,
         a,

@@ -113,7 +113,7 @@ async function settle(milliseconds = 50) {
 async function addAction(kind: string, name: string) {
   fireEvent.click(screen.getByRole('button', { name: '行うことを足す' }))
   fireEvent.click(await screen.findByRole('menuitem', { name: kind }))
-  const dialog = await screen.findByRole('dialog', { name: kind + '対象を選ぶ' })
+  const dialog = await screen.findByRole('dialog', { name: kind + 'を選ぶ' })
   fireEvent.click(within(dialog).getByText(name))
   fireEvent.click(within(dialog).getByRole('button', { name: '選択する', exact: true }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -146,9 +146,9 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
     // account-1 の候補を選ぶ（決める印で候補を開いてから選ぶ）
-    await addAction('タグを付ける', '会員')
-    await addAction('シナリオ配信を始める', '案内A')
-    await addAction('メッセージを送る', '挨拶A')
+    await addAction('付けるタグ', '会員')
+    await addAction('始めるシナリオ', '案内A')
+    await addAction('最初のメッセージ', '挨拶A')
     expect(host.textContent).toContain('会員')
     fireEvent.change(document.getElementById('ir-name')!, { target: { value: '春の案内' } })
     fixture.accountId = 'account-2'
@@ -163,20 +163,20 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
   it('切替先の候補が0件で読み終えた時は、行の題も欄も「今は選べません」と出し、未設定や読み込み中と言わない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
-    await addAction('タグを付ける', '会員')
+    await addAction('付けるタグ', '会員')
     TAGS['account-3'] = []
     fixture.accountId = 'account-3'
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
-    expect(host.textContent).toContain('タグを付ける今は選べません')
-    expect(host.textContent).not.toContain('タグを付ける未設定')
+    expect(host.textContent).toContain('付けるタグ今は選べません')
+    expect(host.textContent).not.toContain('付けるタグ未設定')
     expect(host.textContent).not.toContain('読み込み中…')
   })
 
   it('切り替えて戻す途中で戻り先を読んでいる間は、前のアカウントの候補で「今は選べません」と赤くしない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
-    await addAction('タグを付ける', '会員')
+    await addAction('付けるタグ', '会員')
     fixture.accountId = 'account-2'
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await waitFor(() => expect(host.textContent).toContain('今のアカウントにありません'))
@@ -191,7 +191,7 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
   it('切り替えた先でほかの口だけが失敗しても、読めたタグは名前で出し「今は選べません」と言わない', async () => {
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
-    await addAction('タグを付ける', '会員')
+    await addAction('付けるタグ', '会員')
     TAGS['account-4'] = [{ id: 'tag-a1', name: '会員' }]
     api.genresList.mockResolvedValue({ success: false as const, error: 'offline' })
     fixture.accountId = 'account-4'
@@ -206,7 +206,7 @@ describe('R23横展開 友だち追加URL作成の候補は選択accountで絞�
     api.genresList.mockImplementation(() => new Promise(() => {}))
     await act(async () => { root.render(React.createElement(NewInflowLinkPage)) })
     await settle(100)
-    await addAction('タグを付ける', '会員')
+    await addAction('付けるタグ', '会員')
     expect(host.textContent).toContain('会員')
   })
 

@@ -8,13 +8,13 @@ vi.mock('@/lib/use-feature-visibility', () => ({ useFeatureVisibility: () => ({ 
 import TriggerOverlapNotice from './trigger-overlap-notice'
 beforeEach(() => { net.allowed = true; net.visibility = 'ready'; net.enabled = true })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
-it('友だち追加時の有効ルール件数とオートメーション件数を分けて示す', async () => {
+it('友だち追加URLの決まりの件数とオートメーション件数を分けて示す', async () => {
  net.rules.mockResolvedValue({ success: true, data: { total: 4, summary: { active: 3 } } })
  render(<TriggerOverlapNotice accountId="a" eventType="friend_add" automationCount={2} />)
- expect(await screen.findByText(/友だち追加時の配信：3件/)).toBeTruthy()
+ expect(await screen.findByText(/友だち追加URLの決まり：3件/)).toBeTruthy()
  expect(screen.getByText(/オートメーション：2件/)).toBeTruthy()
  expect(net.rules).toHaveBeenCalledWith('a', 'first_time', { status: 'published', limit: 1, suppressFeatureDisabledEvent: true })
- expect(screen.getByRole('link', { name: '友だち追加時の配信を確認する' }).getAttribute('href')).toBe('/friend-add-settings')
+ expect(screen.getByRole('link', { name: '友だち追加URLの決まりを確認する' }).getAttribute('href')).toBe('/inflow-links/common/rules')
 })
 it('メッセージ受信時は有効な自動応答だけを数え、失敗なら0件と見せず再試行できる', async () => {
  net.replies.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ success: true, data: [{ isActive: true }, { isActive: false }] })
@@ -28,7 +28,7 @@ it('アカウント切替後に旧アカウントの件数を出さない', asyn
  net.rules.mockReturnValueOnce(new Promise(resolve => { finish = resolve })).mockResolvedValue({ success: true, data: { total: 2, summary: { active: 1 } } })
  const view = render(<TriggerOverlapNotice accountId="a" eventType="friend_add" automationCount={0} />)
  view.rerender(<TriggerOverlapNotice accountId="b" eventType="friend_add" automationCount={0} />)
- expect(await screen.findByText(/友だち追加時の配信：1件/)).toBeTruthy()
+ expect(await screen.findByText(/友だち追加URLの決まり：1件/)).toBeTruthy()
  await act(async () => { finish({ success: true, data: { total: 100, summary: { active: 99 } } }) })
  expect(screen.queryByText(/99件/)).toBeNull()
 })
@@ -37,7 +37,7 @@ it('アカウント切替後に旧アカウントの件数を出さない', asyn
 it('受け皿だけの店を有効な個別ルール1件と誤表示しない', async () => {
  net.rules.mockResolvedValue({ success: true, data: { total: 1, summary: { active: 0 } } })
  render(<TriggerOverlapNotice accountId="a" eventType="friend_add" automationCount={0} />)
- expect(await screen.findByText(/友だち追加時の配信：0件/)).toBeTruthy()
+ expect(await screen.findByText(/友だち追加URLの決まり：0件/)).toBeTruthy()
  expect(screen.getByText(/共通の初回案内は件数に含めていません/)).toBeTruthy()
 })
 it('閲覧権限がなければAPIもリンクも出さない', () => {
@@ -94,7 +94,7 @@ it('権限不足では開けない画面を案内せず、空のフッターも�
  const view = render(<TriggerOverlapNotice accountId="a" eventType="friend_add" automationCount={0} />)
  expect(screen.getByText(/共通の初回案内もあわせて担当者へ確認してください/)).toBeTruthy()
  expect(view.container.querySelector('[class*="footer"]')).toBeNull()
- expect(screen.queryByText(/友だち追加時の配信で内容を確認/)).toBeNull()
+ expect(screen.queryByText(/友だち追加URLの決まりで内容を確認/)).toBeNull()
 })
 
 it('取得直前に機能がオフになっても権限不足と案内しない', async () => {

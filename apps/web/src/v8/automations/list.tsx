@@ -9,7 +9,7 @@ import StatusBadge from '@/components/shared/status-badge'
 
 import { useActionError } from '@/lib/use-action-error'
 
-import { ListToolbarSort } from '@/components/shared/list-toolbar'
+
 import { useListUrlValue } from '@/components/shared/list-url-state'
 import { useFolderMove } from '@/components/shared/use-folder-move'
 import { moveAutomationToFolder } from '@/lib/move-to-folder'
@@ -527,16 +527,16 @@ export default function AutomationListV8() {
   const wideToolbar = (
     <>
 
-      <ListToolbar
+      <ListToolbar singleRow
         search={{ placeholder: 'ルール名・きっかけで探す', label: 'ルールを検索', width: 240, value: search, onChange: setSearch }}
         favoriteFilters={{ groups: [filterChips, savedBox] }}
-        trailing={<><SaveErrorField names={["sort"]}><ListToolbarSort aria-label="並び順" width={170} value={sort} onChange={(value) => {
+        trailing={<><SaveErrorField names={["sort"]}><Select size="content" aria-label="並び順" value={sort} onChange={(value) => {
           setSort(value as 'updated' | 'runs' | 'name')
           if (saved === 'runs' || saved === 'name') setSaved('')
         }} options={[
-          { value: 'updated', label: '並び：更新が新しい順' },
-          { value: 'runs', label: '並び：動いた回数が多い順' },
-          { value: 'name', label: '並び：名前順' },
+          { value: 'updated', label: '更新順' },
+          { value: 'runs', label: '回数順' },
+          { value: 'name', label: '名前順' },
         ]} /></SaveErrorField>{perPageBox}</>}
       />
     </>
@@ -679,7 +679,8 @@ export default function AutomationListV8() {
           placeholder="例： 予約・購入"
         />
       </>}
-      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:<>{createButton(false)}{folderSelect}</>}
+      collapsedFolders={foldersError?<ListState kind="error" title="フォルダを読み込めませんでした" onRetry={()=>loadFolders()}/>:folderSelect}
+      collapsedCreate={foldersError?undefined:createButton(false)}
       toolbar={wideToolbar}
       pagination={pager}
       overlays={<>

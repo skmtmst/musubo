@@ -36,11 +36,11 @@ it('登録メディアから選べない枠は、どこを押してもファイ�
   expect(click).toHaveBeenCalledTimes(1)
 })
 
-it('登録メディアから選べる枠は、枠の中に［登録メディアから選択する］を置き、枠を押すと選ぶ窓を開く（ファイルの窓は開かない）', () => {
+it('登録メディアから選べる枠は、枠の中に［画像を選ぶ］を置き、枠を押すと選ぶ窓を開く（ファイルの窓は開かない）', () => {
   const onMediaPick = vi.fn()
   const { container } = render(<MediaSlot title="メイン画像を追加" accept="image/jpeg,image/png" maxBytes={10 * 1024 * 1024} onFile={() => {}} onMediaPick={onMediaPick} dropsToLibrary />)
   const click = vi.spyOn(inputOf(container), 'click')
-  const button = screen.getByRole('button', { name: '登録メディアから選択する' })
+  const button = screen.getByRole('button', { name: '画像を選ぶ' })
   expect(frameOf().contains(button)).toBe(true)
   expect(frameOf().textContent).toContain('ファイルをドロップしても入れられます')
   expect(frameOf().querySelector('[title="ドロップしたファイルは登録メディアに入れてから使います"]')).toBeTruthy()
@@ -200,7 +200,7 @@ it('小さい画像枠でも登録メディアの共通ボタンを枠内に出�
   const onFile = vi.fn(), onMediaPick = vi.fn()
   const { container } = render(<MediaSlot title="メイン画像を追加" size="compact" controlsBelow onFile={onFile} onMediaPick={onMediaPick} />)
   const click = vi.spyOn(inputOf(container), 'click')
-  const button = screen.getByRole('button', { name: '登録メディアから選択する' })
+  const button = screen.getByRole('button', { name: '画像を選ぶ' })
   expect(frameOf().contains(button)).toBe(true)
   expect(button.hasAttribute('data-shared-button')).toBe(true)
   expect(button.getAttribute('data-presentation')).toBe('media-slot')
@@ -211,4 +211,19 @@ it('小さい画像枠でも登録メディアの共通ボタンを枠内に出�
   fireEvent.click(frameOf())
   expect(onMediaPick).toHaveBeenCalledTimes(2)
   expect(click).not.toHaveBeenCalled()
+})
+
+it('空の画像の枠は、大きさ・選ぶ元・置く場所が違っても同じ言葉を出す', () => {
+  const words = [
+    { onFile: vi.fn() },
+    { onFile: vi.fn(), size: 'compact' as const, controlsBelow: true },
+    { onFile: vi.fn(), onMediaPick: vi.fn() },
+    { onFile: vi.fn(), onMediaPick: vi.fn(), libraryLabel: 'ライブラリから選択する', controlsBelow: true },
+  ].map((props) => {
+    const view = render(<MediaSlot title="カードの画像を追加" accept="image/png,image/jpeg" maxBytes={10 * 1024 * 1024} {...props} />)
+    const text = view.container.textContent
+    view.unmount()
+    return text
+  })
+  expect(new Set(words)).toEqual(new Set(['画像を選ぶファイルをドロップしても入れられます（PNG・JPEG・10MB まで）']))
 })

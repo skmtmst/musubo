@@ -1,4 +1,5 @@
 'use client'
+import { missingInputsReason } from '@/lib/required-input-reason'
 
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import type { TagEditFormProps } from './edit-form-types'
@@ -26,7 +27,6 @@ import Notice from '@/components/shared/notice';
 import { Field } from '@/components/shared/form-controls';
 import { TextField } from '@/components/shared/text-field';
 import { tagNameProblem } from '@/v8/tags/public/tag-name/index'
-import { missingInputsReason } from '@/lib/required-input-reason'
 import { focusFieldById } from '@/lib/use-form-errors'
 import { formatNumber } from '@/lib/format'
 import Select from '@/components/shared/select';
@@ -164,14 +164,15 @@ export function TagEditForm({
   /*
    * 押せる保存：統括のタグのひな形（host）は、タグ名が空でも保存の3つを押せる。
    * 押すと保存せずに名前の欄を赤くして移り、「保存できません。タグ名を入れてください。」を出す。
-   * 店のタグの編集は、名前が空でも主保存を押せて保存の時に名前の欄へ移る今の形のまま。
+   * 店のタグ編集も同じ案内を出す。競合中は比べる画面へ進める。
    */
   const rejectMissingName = () => {
     setNameError(tagNameProblem(name) ?? 'タグ名を入力してください')
     /* 「…」のメニューから押した時も、メニューが焦点を戻した後で名前の欄へ移る（共通の欄への移動）。 */
+    if (!host) { nameRef.current?.focus(); nameRef.current?.scrollIntoView({ block: 'center' }); return }
     focusFieldById('tag-edit-name')
   }
-  const nameMissingInput = host ? { reason: missingInputsReason([{ label: 'タグ名', value: name }]), onPress: rejectMissingName } : undefined
+  const nameMissingInput = { reason: (host ? missingInputsReason([{ label: 'タグ名', value: name }]) : null) ?? tagNameProblem(name), onPress: rejectMissingName }
   const requestSave = () => {
     if (readOnly) return
     const problem = tagNameProblem(name)
@@ -191,7 +192,7 @@ export function TagEditForm({
   /* 使っている所：削除の影響確認と同じ数え方（dependencies）。取れないときはタグの一覧の数。 */
   const usageRows = buildUsageRows(dependencies, tag.usedIn)
   /* このタグが付く物（絵 zOc7f）：自動応答・回答フォーム・オートメーションなど、付ける側。 */
-  const grantAttachers = usageRows.filter((row) => ['自動応答', '回答フォーム', 'オートメーション', '友だち追加時の配信', '計測リンク', '友だち追加URL'].includes(row.label) && row.count > 0)
+  const grantAttachers = usageRows.filter((row) => ['自動応答', '回答フォーム', 'オートメーション', '友だち追加URLの決まり', '計測リンク', '友だち追加URL'].includes(row.label) && row.count > 0)
   /* 競合の帯は共通部品（save-conflict）。絵は （頭の説明の下・横いっぱい）。 */
   const conflictBand = conflict ? (
     <div className={styles.conflictSlot}>
@@ -260,7 +261,7 @@ export function TagEditForm({
             {/* 閲覧のみには押せない操作を置かない（隠す）。 */}
             {readOnly ? null : <>{host?.onSaveDraft ? <Button busy={folderCreating || Boolean(saving && host.savingMode === 'draft')} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveDraft?.(values))}>下書きを保存</Button> : null}{host ? <Button busy={folderCreating || Boolean(saving && host.savingMode === 'another')} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput} onClick={() => guardFolder(() => host.onSaveAnother(values))}><Plus size={16} aria-hidden="true" />保存して続けて作る</Button> : null}</>}
             {readOnly ? null : (
-              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={folderCreating || (saving && (!host || (host.savingMode !== 'draft' && host.savingMode !== 'another')))} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={nameMissingInput}>
+              <Button variant="primary" onClick={() => guardFolder(() => { if (conflict) onCompare(); else void requestSave() })} busy={folderCreating || (saving && (!host || (host.savingMode !== 'draft' && host.savingMode !== 'another')))} busyLabel={folderCreating ? "フォルダ作成中" : "保存中…"} disabled={saving} missingInput={conflict ? undefined : nameMissingInput}>
                 {conflict ? <GitCompare size={16} aria-hidden="true" /> : <Check size={16} aria-hidden="true" />}
                 {conflict ? '比べてから保存' : host ? host.saveLabel ?? 'タグを作る' : 'タグを保存する'}
               </Button>

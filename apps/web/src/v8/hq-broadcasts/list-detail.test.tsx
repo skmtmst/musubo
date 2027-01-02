@@ -331,9 +331,9 @@ it('統括のフォルダ窓をキャンセルすると確認は1回だけで閉
   fireEvent.click(screen.getByRole('button', { name: 'フォルダを追加' }))
   fireEvent.change(screen.getByRole('textbox', { name: 'フォルダ名' }), { target: { value: '連絡' } })
   fireEvent.click(within(screen.getByRole('dialog', { name: 'フォルダを追加' })).getByRole('button', { name: 'キャンセル' }))
-  expect(screen.getAllByRole('dialog', { name: '入力を破棄しますか？' })).toHaveLength(1)
-  fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
-  expect(screen.queryByRole('dialog', { name: '入力を破棄しますか？' })).toBeNull()
+  expect(screen.getAllByRole('dialog', { name: '保存していない変更があります' })).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
+  expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
   expect(screen.queryByRole('dialog', { name: 'フォルダを追加' })).toBeNull()
 })
 

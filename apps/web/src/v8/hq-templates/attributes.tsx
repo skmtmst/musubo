@@ -249,7 +249,7 @@ export default function HqAttributes({ type, tab, onTab }: { type: HqFriendAttri
     tabs={<AttributeTabs tab={tab} onSelect={onTab} />} stats={band} overlays={<>
       {distribution ? <AttributeDistribution key={distribution.detail.template.id} detail={distribution.detail} canEdit={canEdit} saved={distribution.saved} onClose={() => { setDistribution(null); void load() }} /> : null}
       <ConfirmDialog open={!!deleting} title="ひな形を削除する" deleteName={deleting?.row.name ?? ''} description={`「${deleting?.row.name ?? ''}」を削除します。配布済みのアカウントの情報と履歴は残ります。`} destructive confirmLabel="削除する" busy={busy} error={error || undefined} onCancel={() => { if (!busy) setDeleting(null) }} onConfirm={() => perform(async () => { if (!deleting) return; await api.remove(deleting.row.id, deleting.row.revision); setDeleting(null); await load() })}><OperationTargetSummary accounts={[]} externalTarget={{ label: '統括ひな形', name: deleting?.row.name }} /></ConfirmDialog>
-      <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog open={folderGuard.leaveTarget !== null} busy={busy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>
+      <OverlayDepthContext.Provider value={depth + 2}><UnsavedLeaveDialog action={folderGuard.leaveTarget?.kind === 'action' ? folderGuard.leaveTarget.intent : undefined} open={folderGuard.leaveTarget !== null} busy={busy} onConfirm={folderGuard.confirmLeave} onCancel={folderGuard.cancelLeave} /></OverlayDepthContext.Provider>
       <FolderEditorDialog open={folderDialog !== null} title={folderDialog === 'new' ? 'フォルダを追加' : 'フォルダを直す'}
         name={folderName} onNameChange={(next) => { setFolderName(next); setFolderNameError('') }} nameError={folderNameError || undefined} color={folderColor} onColorChange={setFolderColor}
         busy={busy} error={folderError || undefined} confirmLabel={folderDialog === 'new' ? 'フォルダを追加' : '保存する'}
@@ -274,8 +274,8 @@ function HqMarkEditor({ definition, busy, locked, notices, footer, onCancel, onS
     if (markNameRequirement.check(name)) { setError('マーク名を入力してください'); requestAnimationFrame(() => { const input = document.querySelector<HTMLElement>('[aria-labelledby="mark-basic"] input'); input?.focus(); input?.scrollIntoView({ block: 'center' }) }); return }
     onSave({ ...definition, mark: { ...definition.mark, name: name.trim(), color, isDefault, autoOnInbound } })
   }
-  return <><CreatePage title="対応マークのひな形" notice={notices} footerActions={footer(submit, () => guarded(onCancel))} dirty={false}>
+  return <><CreatePage title="対応マークのひな形" notice={notices} footerActions={footer(submit, () => guarded(onCancel, 'close'))} dirty={false}>
     <MarkBasicFields name={name} color={color} onName={setName} onColor={setColor} disabled={busy || locked} error={error || undefined} />
     <Card variant="form" gap="normal"><h2 className={createStyles.cardTitle}>自動で変えるきまり</h2><SaveErrorField names={["autoOnInbound","auto_on_inbound"]}><ToggleField checked={autoOnInbound} onChange={setAutoOnInbound} disabled={busy || locked}>新しいメッセージが来たらこのマークに変える</ToggleField></SaveErrorField><SaveErrorField names={["isDefault","is_default"]}><ToggleField checked={isDefault} onChange={setIsDefault} disabled={busy || locked}>新しい友だちに最初から付ける</ToggleField></SaveErrorField></Card>
-  </CreatePage><UnsavedLeaveDialog open={leaveTarget !== null} subject="マークへの変更" onConfirm={confirmLeave} onCancel={cancelLeave} /></>
+  </CreatePage><UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="マークへの変更" onConfirm={confirmLeave} onCancel={cancelLeave} /></>
 }

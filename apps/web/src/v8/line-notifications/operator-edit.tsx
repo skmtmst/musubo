@@ -5,7 +5,6 @@ import { notifySaved } from '@/components/shared/toast'
 import { useFeatureAccess } from '@/lib/use-feature-access'
 import TextLink from '@/components/shared/text-link'
 import Card, { CardHeader } from '@/components/shared/card'
-import { LinePreviewMessage } from '@/components/shared/line-preview'
 import { useSearchParams } from 'next/navigation'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
 import { Suspense, useEffect, useRef, useState } from 'react'
@@ -30,7 +29,8 @@ import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import type { OperatorNotificationTeam } from '@line-crm/shared'
-import { DEDUPE_OPTIONS, DEFAULT_EVENT_TYPE, EVENT_OPTIONS, IMPORTANCE_OPTIONS, RECIPIENTS_SAVE_GUARD_MESSAGE, SCHEDULE_OPTIONS, THRESHOLD_OPTIONS, eventLabel, eventPlaceLabel, importanceLabel, readConditions } from './operator-words'
+import { DEDUPE_OPTIONS, DEFAULT_EVENT_TYPE, DEFAULT_OPERATOR_CHANNELS, EVENT_OPTIONS, IMPORTANCE_OPTIONS, RECIPIENTS_SAVE_GUARD_MESSAGE, SCHEDULE_OPTIONS, THRESHOLD_OPTIONS, operatorChannels, operatorMailPreview, readConditions, testSendResult } from './operator-words'
+import MailUnavailableNotice from './mail-unavailable-notice'
 import styles from './operator-edit.module.css'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -152,7 +152,8 @@ function OperatorEditInner() {
   const [schedule, setSchedule] = useState('anytime')
   const [dedupeMinutes, setDedupeMinutes] = useState('10')
   const [onlyAvailable, setOnlyAvailable] = useState(false)
-  const [emailFallback, setEmailFallback] = useState(true)
+  /* 届け方は画面では選ばない。なおすときは保存ずみのものを引き継ぐ。 */
+  const [channels, setChannels] = useState<string[]>([...DEFAULT_OPERATOR_CHANNELS])
   // id付きで開いたときは最初からそのIDを更新先にする。読み込み失敗のまま新規作成へ落ちると、同じお知らせが増える。
   const [savedRuleId, setSavedRuleId] = useState<string | null>(editId)
   // 開いたときの版。保存のたびに読んだ版を送り、古い版からの上書きを止める。
@@ -160,7 +161,7 @@ function OperatorEditInner() {
   const [ruleLoading, setRuleLoading] = useState(Boolean(editId))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<{ tone: 'success' | 'warn'; text: string } | null>(null)
   const [recipientsError, setRecipientsError] = useState<unknown>(null)
   /* 未保存の基準。作成時は宛先の自動選択が終わってから、なおし時は読み直しの完了後に掴む。 */
   const [baseline, setBaseline] = useState<string | null>(null)
@@ -194,7 +195,7 @@ function OperatorEditInner() {
         setSchedule(saved.schedule)
         setDedupeMinutes(saved.dedupeMinutes)
         setOnlyAvailable(saved.onlyAvailable)
-        setEmailFallback(rule.channels.includes('email'))
+        setChannels(operatorChannels(rule.channels))
         setRuleLoading(false)
       })
       .catch((caught) => {
@@ -220,11 +221,11 @@ function OperatorEditInner() {
     setRecipientsError(null)
     return api.lineNotifications.operatorRules.previewRecipients({
       lineAccountId: accountId,
-      channels: ['dashboard', 'line'],
+      channels: [...DEFAULT_OPERATOR_CHANNELS],
     }).then((result) => {
       if (generation !== recipientsGeneration.current) return
       if (!result.success) throw new Error(result.error)
-      if (!result.data || !Array.isArray(result.data.items) || result.data.items.some(item => !item || typeof item.id !== 'string' || typeof item.name !== 'string' || !item.channels || typeof item.channels.line !== 'boolean' || typeof item.channels.dashboard !== 'boolean')) throw new Error('invalid recipients')
+      if (!result.data || !Array.isArray(result.data.items) || result.data.items.some(item => !item || typeof item.id !== 'string' || typeof item.name !== 'string' || !item.channels || typeof item.channels.email !== 'boolean' || typeof item.channels.dashboard !== 'boolean')) throw new Error('invalid recipients')
       setRecipients(result.data)
       setRecipientsError(null)
       setError((current) => (current === RECIPIENTS_SAVE_GUARD_MESSAGE ? '' : current))
@@ -252,7 +253,7 @@ function OperatorEditInner() {
     if (selectedTeam) { setRecipientIds(selectedTeam.staffIds); setTeamName(selectedTeam.name) }
   }, [teamId, teams])
 
-  const signature = JSON.stringify([name, eventType, threshold, importance, recipientIds, teamId, schedule, dedupeMinutes, onlyAvailable, emailFallback])
+  const signature = JSON.stringify([name, eventType, threshold, importance, recipientIds, teamId, schedule, dedupeMinutes, onlyAvailable])
 
   useEffect(() => {
     if (baseline !== null) return
@@ -266,7 +267,7 @@ function OperatorEditInner() {
     if (!editId && !teamsSettled) return
     if (!editId && autoIdsRef.current !== null) {
       const autoTeam = autoTeamRef.current
-      setBaseline(JSON.stringify(['新しい予約が入りました', DEFAULT_EVENT_TYPE, 'one', 'normal', autoTeam ? autoTeam.staffIds : autoIdsRef.current, autoTeam ? autoTeam.id : '', 'anytime', '10', false, true]))
+      setBaseline(JSON.stringify(['新しい予約が入りました', DEFAULT_EVENT_TYPE, 'one', 'normal', autoTeam ? autoTeam.staffIds : autoIdsRef.current, autoTeam ? autoTeam.id : '', 'anytime', '10', false]))
       return
     }
     setBaseline(signature)
@@ -296,7 +297,7 @@ function OperatorEditInner() {
     }
     if (recipientIds.length === 0) {
       if (recipients !== null && recipients.items.length === 0) {
-        setError('受け取る人がいません。先にログインユーザーでスタッフ登録とLINE連携を済ませてください。')
+        setError('受け取る人がいません。先にログインユーザーでスタッフを登録してください。')
       } else {
         if (recipientsError !== null) setError(RECIPIENTS_SAVE_GUARD_MESSAGE)
         else {
@@ -331,7 +332,7 @@ function OperatorEditInner() {
           onlyAvailable,
           lifecycle: 'draft',
         },
-        channels: emailFallback ? ['dashboard', 'line', 'email'] : ['dashboard', 'line'],
+        channels,
       }
       if (savedRuleId && ruleVersion === null) {
         setError('お知らせの版が分かりません。一覧へ戻って開き直してください。')
@@ -425,10 +426,11 @@ function OperatorEditInner() {
     try {
       const ruleId = await saveDraft(true)
       if (!ruleId) return
-      setError(''); setNotice('')
+      setError(''); setNotice(null)
       const result = await api.lineNotifications.operatorRules.test(ruleId, selectedAccountId)
       if (!result.success) throw new Error(result.error)
-      setNotice(result.data.accepted > 0 ? '自分へのテスト送信を受け付けました。' : '受け取れる通知方法がありません。受信設定を確認してください。')
+      const sent = testSendResult(result.data)
+      setNotice({ tone: sent.complete ? 'success' : 'warn', text: sent.text })
     } catch (caught) {
       const fieldFailure = saveErrors.capture(caught)
 
@@ -443,7 +445,9 @@ function OperatorEditInner() {
 
   const items = recipients?.items ?? []
   const selectedRecipients = items.filter((item) => recipientIds.includes(item.id))
-  const lineReachable = selectedRecipients.filter((item) => item.channels.line)
+  const sendsMail = channels.includes('email')
+  const mailReachable = selectedRecipients.filter((item) => item.channels.email)
+  const mail = operatorMailPreview(name.trim() || 'お知らせ名', eventType)
   const saveDisabled = saving || ruleLoading || publishing || testingSend
   const title = editId
     ? `「${loadedName ?? (ruleLoading ? '…' : name.trim() || 'お知らせ')}」を編集する`
@@ -469,14 +473,11 @@ function OperatorEditInner() {
             expanded={previewExpanded}
             onExpandedChange={setPreviewExpanded}
             aside={<>
-              <FormSection variant="aside" id="operator-preview-heading" title="お店の人にはこう届きます" description="文面はここで確かめられます">
-                <div className={styles.previewBack}>
-                  <LinePreviewMessage accountName="musubo" avatar={<Send size={16} aria-hidden="true" />} time="" density="compact">
-                    <strong>【{importanceLabel(importance)}】{name.trim() || 'お知らせ名'}</strong><br />
-                    {eventLabel(eventType)}・{dedupeMinutes === '0' ? 'その都度知らせる' : `${dedupeMinutes}分のあいだは1回だけ`}<br />
-                    {`${eventPlaceLabel(eventType)}で見る ›`}
-                  </LinePreviewMessage>
-                </div>
+              <FormSection variant="aside" id="operator-preview-heading" title="お店の人にはこう届きます" description={sendsMail ? 'メールの件名と本文の見本です。管理画面のお知らせにも出ます' : '管理画面のお知らせに出る見本です'}>
+                <Card appearance="outlined" layout="vertical" padding="compact" gap="tight" aria-label={sendsMail ? '届くメールの見本' : '管理画面のお知らせの見本'}>
+                  <p className={styles.mailSubject}>{sendsMail ? `件名：${mail.subject}` : name.trim() || 'お知らせ名'}</p>
+                  <p className={styles.mailBody}>{mail.body}</p>
+                </Card>
                 {canWrite ? (
                   <Button type="button" variant="secondary" className={styles.wideButton} widthReserve="idle" onClick={() => testSend()} disabled={saveDisabled} busy={testingSend} busyLabel="送信中…">
                     <Send size={16} aria-hidden="true" />自分にテストを送る
@@ -518,7 +519,7 @@ function OperatorEditInner() {
                 </div>
               </FormSection>
 
-              <FormSection id="operator-who-heading" title="だれが受け取るか" description="LINEログイン済みの人にだけ届きます。お客様の連絡先は宛先に入りません。">
+              <FormSection id="operator-who-heading" title="だれが受け取るか" description={`${sendsMail ? '管理画面のお知らせとメールで届きます。' : '管理画面のお知らせに出します。メールは送りません。'}お客様の連絡先は宛先に入りません。`}>
                 <div className={styles.pair}>
                   <Field id="operator-recipient-kind" label="送り先" value="staff" onChange={() => undefined} options={[{ value: 'staff', label: 'チーム' }]} readOnly={!canWrite} />
                   <Field
@@ -557,7 +558,7 @@ function OperatorEditInner() {
                     ? (items.length === 0 ? (
                       <div className={styles.emptyRecipients}>
                         <p className={styles.emptyTitle}>受け取る人がいません</p>
-                        <p className={styles.cardNote}>スタッフを登録し、LINE連携が済んだ人が宛先になります。</p>
+                        <p className={styles.cardNote}>登録したスタッフが宛先になります。メールを登録して確認まで済ませると、メールでも届きます。</p>
                         <TextLink href="/staff">スタッフ一覧へ</TextLink>
                       </div>
                     ) : (
@@ -568,7 +569,7 @@ function OperatorEditInner() {
                           setTeamId('')
                           setRecipientsFieldError('')
                           setRecipientIds(ids)
-                        }} options={items.map((recipient) => ({ value: recipient.id, label: recipient.name, description: `${recipient.channels.line ? 'LINE' : 'LINE 未ログイン'}・${recipient.channels.dashboard ? '管理画面' : '管理画面 未対応'}` }))} />
+                        }} options={items.map((recipient) => ({ value: recipient.id, label: recipient.name, description: !sendsMail ? '管理画面' : recipient.channels.email ? 'メール・管理画面' : recipient.emailUnavailableReason ?? 'メールは届きません' }))} />
                     ))
                     : recipientsError !== null
                       ? (
@@ -585,7 +586,7 @@ function OperatorEditInner() {
                   {items.length > 0 ? (
                     <>
                       <p className={styles.staffSummary}>
-                        {`選択 ${formatNumber(recipientIds.length)} 人／LINEで受け取れる ${formatNumber(lineReachable.length)} 人／管理画面で受け取れる ${formatNumber(recipientIds.length)} 人`}
+                        {`選択 ${formatNumber(recipientIds.length)} 人${sendsMail ? `／メールで受け取れる ${formatNumber(mailReachable.length)} 人` : ''}／管理画面で受け取れる ${formatNumber(recipientIds.length)} 人`}
                       </p>
                       <p className={styles.staffNote}>公開するには、受け取る人を1人以上選んでください。</p>
                     </>
@@ -604,18 +605,15 @@ function OperatorEditInner() {
                   ) : null}
                 </Card>
                 )}
-                {canWrite ? <>
+                {sendsMail ? <MailUnavailableNotice people={selectedRecipients} /> : null}
+                {canWrite ? (
                   <SaveErrorField names={["onlyAvailable","only_available"]}><Checkbox checked={onlyAvailable} onCheckedChange={setOnlyAvailable}>
                     手が空いている人だけに送る（対応中の人には送りません）
                   </Checkbox></SaveErrorField>
-                  <SaveErrorField names={["emailFallback","email_fallback"]}><Checkbox checked={emailFallback} onCheckedChange={setEmailFallback}>
-                    だれも受け取れないときはメールでも送る（LINE未ログインの人がいるとき）
-                  </Checkbox></SaveErrorField>
-                </> : <>
-                  {/* 閲覧のみ：チェックは置かず、いまの設定を文字で見せる。 */}
+                ) : (
+                  /* 閲覧のみ：チェックは置かず、いまの設定を文字で見せる。 */
                   <p className={styles.cardNote}>{`手が空いている人だけに送る：${onlyAvailable ? 'する' : 'しない'}`}</p>
-                  <p className={styles.cardNote}>{`だれも受け取れないときはメールでも送る：${emailFallback ? 'する' : 'しない'}`}</p>
-                </>}
+                )}
               </FormSection>
 
               <FormSection id="operator-when-send-heading" title="いつ送るか・重ならないか">
@@ -628,7 +626,7 @@ function OperatorEditInner() {
               </FormSection>
 
               {error ? <Notice tone="danger" className={styles.formErrorNoticePlacement} >{error}</Notice> : null}
-              {notice ? <Notice tone="success">{notice}</Notice> : null}
+              {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
           </DetailColumns>
 
           <StickyBar

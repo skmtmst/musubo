@@ -75,7 +75,7 @@ export function formSavedContentMatches(sent: FormSavedContent, current: FormSav
 
 /* ---------------- カードの画像URL：form-validate.ts と同じ ---------------- */
 
-export const OG_IMAGE_URL_ERROR = 'カードの画像URLは https:// で始まるURLを入れてください'
+export const OG_IMAGE_URL_ERROR = 'カードの画像は使えません。画像を入れ直してください'
 
 export function ogImageUrlError(url: string | null | undefined): string {
   const trimmed = (url ?? '').trim()
@@ -212,7 +212,7 @@ export function blockTitleLine(block: FormBlock): string {
   }
 }
 
-export type AddCard = { key: string; label: string; hint: string; fresh?: boolean; make: (count: number) => FormBlock }
+export type AddCard = { key: string; label: string; hint: string; make: (count: number) => FormBlock }
 
 const input = (type: FormInputType, patch: Partial<FormInputBlock> = {}) => (count: number): FormBlock => {
   const block = makeFormBlock('input', type, count) as FormInputBlock
@@ -247,7 +247,7 @@ export const ADD_GROUPS: { title: string; cards: AddCard[] }[] = [
   { title: '日にち・予約', cards: [
     { key: 'date', label: '日付', hint: 'カレンダーで選ぶ', make: input('date', { label: '日付' }) },
     { key: 'time', label: '時刻', hint: '時計で選ぶ', make: input('text', { label: '時刻', limit: { format: 'time' } }) },
-    { key: 'booking', label: '予約を入れる', hint: '空いている枠から選ぶ', fresh: true, make: input('booking', { booking: null }) },
+    { key: 'booking', label: '予約を入れる', hint: '空いている枠から選ぶ', make: input('booking', { booking: null }) },
     { key: 'file', label: 'ファイル', hint: '写真・書類を送る', make: input('file', { label: 'ファイル' }) },
   ] },
   { title: '飾り', cards: [

@@ -28,7 +28,7 @@ import {DataTable,TableHeadRow,Th,Td,Tr,RowNameButton} from './table'
 import StatusBadge from './status-badge'
 import {formatDate} from '@/lib/format'
 import RestaurantFloorMap,{floorTableAccessibleLabel,type FloorTableLiveState} from './restaurant-floor-map'
-import RestaurantFloorViewer,{fitFullFloorView,initialFloorView} from './restaurant-floor-viewer'
+import RestaurantFloorViewer,{initialFloorView} from './restaurant-floor-viewer'
 import ReservationMonth from './reservation-month'
 import CalendarPeriod from './calendar-period'
 import { ListToolbarFrame, ListToolbarRow, ListToolbarEnd, ListToolbarOptional } from './list-toolbar'
@@ -96,12 +96,20 @@ function scrollParent(node:Element|null):Element|null{
 }
 /** 画面の上の帯を除いて、いちどに見えている高さ。画面そのものが動く形では、帯の下から窓の下端までを数える。 */
 const visibleHeight=(page:Element|null)=>page?Math.min(page.clientHeight,window.innerHeight-page.getBoundingClientRect().top-window.scrollY):window.innerHeight
+/**
+ * 表の高さ。開いた時の位置のまま、表の下端まで画面に収める。
+ * 表の上が長くて読める高さが残らない画面だけ、日付の段まで送った時に1画面で収まる高さにする。
+ */
+function boardMaxHeight(node:Element,frame:Element,page:Element|null){
+ const top=node.getBoundingClientRect().top,visible=visibleHeight(page)-BOARD_PAGE_GAP
+ const opened=visible-(top-(page?page.getBoundingClientRect().top:0)+(page?page.scrollTop:window.scrollY))
+ return Math.floor(opened>=BOARD_MIN_HEIGHT?opened:Math.max(BOARD_MIN_HEIGHT,visible-(top-frame.getBoundingClientRect().top)))
+}
 /** 保存先による違いは表示型と変更契約に閉じ、すべての入口を同じ盤で描く。 */
-export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,defaultFitFloor=false,floorStatusLegend=false,floorTableStates,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,closures,openingHours,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false,hideMonthAxis=false,hidePrint=false}: {
+export default function ReservationBoard({entries,resources,axis:controlledAxis='resource',onAxis,canWrite=false,busy=false,onOpen,onMove,loadFreeTables,paper=false,actions,menus,toolbar,trailingToolbar,legend,notice,floor,floors,onFloorChange,selectedFloorTableId,onSelectFloorTable,fitFloorScreen=false,floorStatusLegend=false,floorTableStates,loadPrintEntries,printContext,title='予約台帳',compact=false,dates,slots,onSlot,kind:requestedKind,columns='standard',diningContentColumns=false,monthNamePresentation,onMonthDay,timeDirection,keepFrame,renderBody,renderList,formatListDateTime,selectedId,breaks,closures,openingHours,singleRowToolbar=false,nextDayEntries,printAroundEntries,resourceNames,hideAxisSwitch=false,hideMonthAxis=false,hidePrint=false}: {
  hideAxisSwitch?:boolean;
  hideMonthAxis?:boolean;
  hidePrint?:boolean;
- defaultFitFloor?:boolean;
  floorStatusLegend?:boolean;
  floorTableStates?:Readonly<Record<string,FloorTableLiveState>>;
  /** 印刷の写しだけで使う。背景の設定に頼らない罫線の盤（見出しは各ページにくり返す）で描く。 */
@@ -136,7 +144,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  loadPrintEntries?:()=>Promise<ReservationBoardEntry[]>;printContext?:string;title?:string;compact?:boolean;dates?:string[];slots?:ReservationBoardSlot[];
  onSlot?:(resourceId:string,startsAt:string)=>void;
 }) {
- const [floorView,setFloorView]=useState(()=>defaultFitFloor?fitFullFloorView:initialFloorView)
+ const [floorView,setFloorView]=useState(initialFloorView)
  const [now,setNow]=useState(()=>new Date())
  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(timer)},[])
  const [localAxis,setLocalAxis]=useState(controlledAxis),[error,setError]=useState(''),[printLoading,setPrintLoading]=useState(false),[printSheet,setPrintSheet]=useState<{kind:'rows';rows:ReservationBoardEntry[]}|{kind:'reload-required'}|null>(null),[localSelectedFloorTableId,setLocalSelectedFloorTableId]=useState('')
@@ -191,8 +199,8 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const scroller=useRef<HTMLDivElement|null>(null),[boardWidth,setBoardWidth]=useState(0),[scrollerNode,setScrollerNode]=useState<HTMLDivElement|null>(null),[boardMax,setBoardMax]=useState(0),[tall,setTall]=useState(false)
  const measureRef=useCallback((node:HTMLDivElement|null)=>{scroller.current=node;setScrollerNode(node)},[])
  useLayoutEffect(()=>{const node=scrollerNode;if(!node||!scrollable)return;const frameNode=node.closest('[data-reservation-board]'),page=scrollParent(frameNode)
-  /* 日付の段から表の下端までが、1画面に収まる高さにする。上の段の数が変わっても測り直す。 */
-  const measure=()=>{setBoardWidth(node.clientWidth);if(!frameNode)return;const max=Math.max(BOARD_MIN_HEIGHT,Math.floor(visibleHeight(page)-(node.getBoundingClientRect().top-frameNode.getBoundingClientRect().top)-BOARD_PAGE_GAP));setBoardMax(max);setTall(node.scrollHeight>max)}
+  /* 上の段の数が変わっても測り直す。 */
+  const measure=()=>{setBoardWidth(node.clientWidth);if(!frameNode)return;const max=boardMaxHeight(node,frameNode,page);setBoardMax(max);setTall(node.scrollHeight>max)}
   measure();const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(measure)
   observer?.observe(node);if(frameNode)observer?.observe(frameNode);if(page)observer?.observe(page);window.addEventListener('resize',measure)
   return()=>{observer?.disconnect();window.removeEventListener('resize',measure)}
@@ -213,7 +221,8 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  /* 色の見本は、表に出ている状態だけ（ふつう2〜3個）。全部は「印の見本」の小さな窓で見る。 */
  const shownStates=(()=>{const shown=axis==='month'?entries.filter(e=>dayKey(e.startsAt).startsWith(renderedDays[0].slice(0,7))):[...entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))||axis==='resource'&&carried(e)),...(axis==='resource'?nextDayEntries??[]:[])];const set=new Set<BookingState>(shown.map(e=>reservationBookingState(e)));if(axis==='resource'&&shown.some(e=>e.resourceIds.some(id=>{const resource=resources.find(r=>r.id===id);return resource?overBooked(e,boardDay?shown:shown.filter(other=>dayKey(other.startsAt)===dayKey(e.startsAt)),resource):false})))set.add('attention');return [...set]})()
  const shownDate=renderedDays[0],shownNow=minutesFrom(shownDate,now.toISOString()),/* 日付が変わっても、今の時刻が盤にある間は「今」を見せる。 */todayShown=shownDate===japanDate(now)||shownNow>=24*60&&shownNow<to
- const moveTo=(minute:number,smooth=true)=>scroller.current?.scrollTo({left:Math.max(0,(minute-from)/60*hourWidth),behavior:smooth&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'})
+ /* 送りの終わりを待つ値を返すと、共通のボタンが保存中の見た目になる。移るだけなので何も返さない。 */
+ const moveTo=(minute:number,smooth=true)=>{scroller.current?.scrollTo({left:Math.max(0,(minute-from)/60*hourWidth),behavior:smooth&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'})}
  const firstAt=entries.length?Math.min(...entries.map(e=>minutesFrom(shownDate,e.startsAt))):from
  const startAt=todayShown?Math.floor((shownNow-90)/30)*30:firstAt-30
  const placed=useRef(''),frame=useRef(0)
@@ -284,7 +293,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
    {dining?<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>:null}
    <Td grow={diningContentColumns&&dining}>{paper?e.customerName:<><>{diningContentColumns&&dining?<RowNameButton title={e.customerName} onClick={()=>onOpen(e.id)}>{e.customerName}</RowNameButton>:<Button presentation="restaurant" variant="text" textTone="ink" size="inline" onClick={()=>onOpen(e.id)}>{e.customerName}</Button>}</>{dining&&e.contactLabel?<span className={styles.contact}>{e.contactLabel}</span>:null}</>}</Td>
    <Td>{e.guestCount}</Td><Td>{e.resourceIds.length?(paper?e.resourceIds.map(id=>resources.find(r=>r.id===id)?.label??e.resourceLabel??id).join('＋'):<TruncatedText value={e.resourceIds.length>1?e.resourceIds.map(id=>resources.find(r=>r.id===id)?.label??id).join('＋'):e.resourceLabel??resources.find(r=>r.id===e.resourceIds[0])?.label??'—'}/>):<StatusBadge tone="warning">未配席</StatusBadge>}</Td>
-   {dining?<><Td>{paper?`${e.courseName??'席のみ'}${(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)?.length?'（含む：'+(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)!.join('・')+'）':''}`:<TruncatedText value={e.courseName??'席のみ'}/>}</Td><Td>{paper?paperAllergySummary(e):<ReservationAllergyNotice notice={resolveBoardEntryAllergyNotice(e)} variant="list" truncateHeadline={diningContentColumns}/>}</Td></>:<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>}
+   {dining?<><Td>{paper?`${e.courseName??'席のみ'}${(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)?.length?'（含む：'+(e.courseAllergens?.length?e.courseAllergens:e.dining?.courseAllergens)!.join('・')+'）':''}`:<TruncatedText value={e.courseName??'席のみ'}/>}</Td><Td>{paper?paperAllergySummary(e):<ReservationAllergyNotice notice={resolveBoardEntryAllergyNotice(e)} variant="list" singleLine={diningContentColumns}/>}</Td></>:<Td><ReservationSource value={e.source} entryPoint={e.entryPoint} note={e.note}/></Td>}
    <Td>{paper?(e.holdExpiresAt?'押さえ':e.status==='confirmed'?'予約確定':(e.departedAt?'退店済み':state(e.status))):<BookingStatus state={reservationBookingState(e)}>{e.holdExpiresAt?'押さえ':e.status==='confirmed'?(dining?'予約確定':'予約中'):(e.departedAt?'退店済み':state(e.status))}</BookingStatus>}</Td>{actions&&canWrite&&!paper?<Td>{actions(e)}</Td>:null}{menus&&canWrite&&!paper?<Td>{menus(e)}</Td>:null}
   </Tr>)}</tbody></DataTable>
  }
@@ -364,7 +373,7 @@ export default function ReservationBoard({entries,resources,axis:controlledAxis=
  const activeFloorTableId=onSelectFloorTable?(selectedFloorTableId??''):localSelectedFloorTableId
  const selectedFloorTable=axis==='floor'?resources.find(r=>r.id===activeFloorTableId)??null:null
  const hasFloorShell=Boolean(onSelectFloorTable||(floors&&floors.length>1))
- const floorBody=floor?<>{kind==='seats'?unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))),boardDay||undefined):null}{floors&&floors.length>1?<div className={styles.floorTabs} onClick={onSelectFloorTable?e=>e.stopPropagation():undefined}><SegmentedControl fit="content" size="medium" aria-label="階・エリア" value={floor.id} onChange={id=>{onSelectFloorTable?.('');onFloorChange?.(id)}} options={floors.map(f=>({value:f.id,label:f.name}))}/></div>:null}{kind==='people'?<RestaurantFloorMap floor={floor} labels={resources} tableStates={floorTableStates} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>:<RestaurantFloorViewer view={floorView} onViewChange={setFloorView} defaultFitFull={defaultFitFloor} statusLegend={floorStatusLegend} floor={floor} labels={resources} tableStates={floorTableStates} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>}{!onSelectFloorTable&&selectedFloorTable?<p className={styles.floorSelected} role="status">{`選択中の卓：${floorTableAccessibleLabel(selectedFloorTable,selectedFloorTable.id)}`}</p>:null}{kind==='seats'?null:unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))))}</>:null
+ const floorBody=floor?<>{kind==='seats'?unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))),boardDay||undefined):null}{floors&&floors.length>1?<div className={styles.floorTabs} onClick={onSelectFloorTable?e=>e.stopPropagation():undefined}><SegmentedControl fit="content" size="medium" aria-label="階・エリア" value={floor.id} onChange={id=>{onSelectFloorTable?.('');onFloorChange?.(id)}} options={floors.map(f=>({value:f.id,label:f.name}))}/></div>:null}{kind==='people'?<RestaurantFloorMap floor={floor} labels={resources} tableStates={floorTableStates} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>:<RestaurantFloorViewer view={floorView} onViewChange={setFloorView} statusLegend={floorStatusLegend} floor={floor} labels={resources} tableStates={floorTableStates} selectedId={selectedFloorTable?.id} fitScreen={fitFloorScreen} onClearSelection={onSelectFloorTable?()=>onSelectFloorTable(''):undefined} onSelect={id=>{if(id.startsWith('fixture:')){onSelectFloorTable?.('');return}if(onSelectFloorTable){onSelectFloorTable(id);return}setLocalSelectedFloorTableId(id);const e=entries.find(e=>e.resourceIds.includes(id));if(e)onOpen(e.id)}}/>}{!onSelectFloorTable&&selectedFloorTable?<p className={styles.floorSelected} role="status">{`選択中の卓：${floorTableAccessibleLabel(selectedFloorTable,selectedFloorTable.id)}`}</p>:null}{kind==='seats'?null:unassigned(entries.filter(e=>renderedDays.includes(dayKey(e.startsAt))))}</>:null
  const boardBody = axis==='floor'&&floor ? (hasFloorShell ? <div className={styles.floorArea} onClick={onSelectFloorTable?e=>{if(e.target===e.currentTarget)onSelectFloorTable('')}:undefined}>{floorBody}</div> : floorBody) : axis==='list'||compact ? renderList?.()??list(entries) : axis==='month' ? <ReservationMonth resources={resources} key={onMonthDay ? renderedDays[0].slice(0,7) : undefined} onDayLedger={onMonthDay} month={renderedDays[0].slice(0,7)} entries={entries} onOpen={onOpen} readableNames={monthNamePresentation==='readable'}/> : <>{renderedDays.map(timeline)}</>
  /* 操作が1行の台帳は［印の見方］を操作の行に置き、印の見方だけの行を作らない。 */
  const legendInToolbar=!!singleRowToolbar&&!compact&&axis!=='list'

@@ -8,9 +8,12 @@ import styles from './notice.module.css'
 import { humanizeErrorText } from './human-error-text'
 import { jstDate } from '@/lib/jst-datetime'
 
-/** 複数の帯の間隔をまとめて持ち、各帯の外側の余白を二重にしない。 */
-export function NoticeStack({children}:{children:ReactNode}){
-  return <div className={styles.stack} data-notice-stack>{children}</div>
+/**
+ * 複数の帯の間隔をまとめて持ち、各帯の外側の余白を二重にしない。
+ * 画面の縦の並びが前後の間隔を持つ所では `flush` を渡し、束の外側の余白を付けない（帯どうしの間だけ持つ）。
+ */
+export function NoticeStack({children,flush=false,...props}:Omit<HTMLAttributes<HTMLDivElement>,'className'|'style'>&{flush?:boolean}){
+  return <div {...props} className={styles.stack} data-notice-stack={flush?'flush':''}>{children}</div>
 }
 
 /** 本文の後に置く操作と補足の間隔を揃える。 */
@@ -97,6 +100,8 @@ export type NoticeProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   actionLayout?: 'stack-on-narrow'
   /** 閉じる印を出す。押すと呼ばれる。 */
   onClose?: () => void
+  /** 閉じる印の名前（読み上げと吹き出し）。省略時は「通知を閉じる」。 */
+  closeLabel?: string
   /**
    * 読まなくても操作できる定義だけの補足。文のすぐ右の「？」へ入れる
    * （★管理画面・§2-1b）。警告・失敗・操作の結果は入れない。
@@ -137,6 +142,7 @@ export default function Notice({
   action,
   actionLayout,
   onClose,
+  closeLabel,
   className,
   help,
   helpLabel,
@@ -172,7 +178,7 @@ export default function Notice({
       {helpHref ? <a href={helpHref}>くわしく</a> : null}
     </HelpTip>
   ) : null
-  const closeButton = onClose ? <button data-close-control="" type="button" className={styles.close} data-notice-close onClick={onClose} aria-label="通知を閉じる"><X aria-hidden="true" size={16} /></button> : null
+  const closeButton = onClose ? <button data-close-control="" type="button" className={styles.close} data-notice-close onClick={onClose} aria-label={closeLabel ?? '通知を閉じる'} title={closeLabel}><X aria-hidden="true" size={16} /></button> : null
   return (
     <div
       {...props}

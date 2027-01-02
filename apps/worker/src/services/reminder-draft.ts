@@ -1,3 +1,4 @@
+import { reminderFollowupSample } from './restaurant-followup-sample.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { CouponDeliveryBlockedError, COUPON_DELIVERY_CODE } from './coupon-delivery-error.js';
 import { failOutboundSend } from './outbound-idempotency.js';
@@ -499,7 +500,7 @@ export async function testReminderDraft(
   }
   const account = await getLineAccountById(db, settings.lineAccountId);
   if (!account) throw new Error('REMINDER_LINE_ACCOUNT_NOT_FOUND');
-  const built = await buildReminderStepMessage(db, step, friend, new Date(), 'test_send');
+  const built = await buildReminderStepMessage(db, step, friend, new Date(), 'test_send', await reminderFollowupSample(db, version.reminder_id, friend) ?? undefined);
   const response = await new LineClient(account.channel_access_token)
     .pushMessageWithRequestId(friend.line_user_id, built.messages??[built.message], requestKey).catch(async error => {
       if (error instanceof CouponDeliveryBlockedError) await failOutboundSend(db,{key:requestKey,leaseToken:reservation.leaseToken,status:'failed',code:error.code,retryable:false,nextRetryAt:null,now});

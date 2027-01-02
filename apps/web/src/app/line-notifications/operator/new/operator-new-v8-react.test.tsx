@@ -34,9 +34,9 @@ vi.mock('@/contexts/account-context', () => ({
 
 const recipientsData = {
   items: [
-    { id: 'sato', name: '佐藤直人', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'suzuki', name: '鈴木美咲', lineLinked: true, emailVerified: false, channels: { line: true, email: false, dashboard: true }, canReceive: true },
-    { id: 'tanaka', name: '田中明子', lineLinked: false, emailVerified: false, channels: { line: false, email: false, dashboard: true }, canReceive: true },
+    { id: 'sato', name: '佐藤直人', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
+    { id: 'suzuki', name: '鈴木美咲', lineLinked: true, emailVerified: true, emailUnavailableReason: null, channels: { line: false, email: true, dashboard: true }, canReceive: true },
+    { id: 'tanaka', name: '田中明子', lineLinked: false, emailVerified: false, emailUnavailableReason: 'メールが無いため届きません', channels: { line: false, email: false, dashboard: true }, canReceive: true },
   ],
   summary: { staff: 3, canReceive: 3, line: 2, email: 0, dashboard: 3, unavailable: 0 },
 }

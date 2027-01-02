@@ -20,7 +20,7 @@ export async function validateReservationAllergies(db: D1Database, storeId: stri
   return validateRestaurantReservationAllergies(input, [...options, ...existingOptions], legacyOther, existingOthers);
 }
 
-function allergyProjection(row: { allergies_json?: unknown; allergy_note?: unknown }) {
+export function allergyProjection(row: { allergies_json?: unknown; allergy_note?: unknown }) {
   if (typeof row.allergies_json === 'string') {
     try {
       const parsed: unknown = JSON.parse(row.allergies_json);
@@ -192,14 +192,16 @@ export async function attachStoreDeviceCustomerAllergies(
   }
 }
 
-export function reservationAllergyProjection(row:{allergies_json?:unknown;allergy_note?:unknown;dining_snapshot_json?:unknown;friend_allergy?:unknown;friend_allergy_status?:unknown;course_allergens_json?:unknown;course_name?:unknown}) {
- const projected=allergyProjection(row),dining=diningSnapshot(row.dining_snapshot_json);
+export function reservationAllergyProjection(row:{line_uid?:unknown;allergies_json?:unknown;allergy_note?:unknown;dining_snapshot_json?:unknown;friend_allergy?:unknown;friend_allergy_status?:unknown;course_allergens_json?:unknown;course_name?:unknown}) {
+ const projected=allergyProjection(row),dining=diningSnapshot(row.dining_snapshot_json,row);
  const courseAllergens=canonicalAllergyOptions([...parseCourseAllergensJson(row.course_allergens_json),...(dining?.courseAllergens??[])]);
  const friendAllergyStatus: FriendAllergyReadStatus = row.friend_allergy_status === 'unreadable' ? 'unreadable' : 'ready';
  const friendAllergy = typeof row.friend_allergy === 'string' ? row.friend_allergy : null;
  const notice = resolveRestaurantReservationAllergyNotice({
   allergies: projected.allergies,
   allergyNote: projected.allergy_note,
+  customerAnswer: dining?.customerAnswer,
+  customerAnswerUnknown: dining?.customerAnswerUnknown,
   friendAllergy,
   friendAllergyStatus,
   snapshotAllergy: snapshotAllergyOf(dining),
@@ -227,5 +229,5 @@ export async function reservationDiningDetails(db:D1Database,id:string){
    WHERE r.id=?`).bind(DEFAULT_TENANT_ID,id).first<{allergies_json:string|null;allergy_note:string|null;dining_snapshot_json:string|null;store_id:string;line_uid:string|null;course_name:string|null;course_allergens_json:string|null;tenant_id:string}>();
  if(!row)return {};
  const [withFriend]=await attachReservationFriendAllergies(db,row.tenant_id,[row]);
- return {...reservationAllergyProjection(withFriend),dining:diningSnapshot(row.dining_snapshot_json)};
+ return {...reservationAllergyProjection(withFriend),dining:diningSnapshot(row.dining_snapshot_json,row)};
 }

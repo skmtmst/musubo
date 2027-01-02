@@ -1,0 +1,5210 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`登録された送信・公開経路と代理ログインの門 > 全更新系の登録表で、追加・削除と禁止判定の変更を必ずレビューする 1`] = `
+[
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/account-email/:accountId/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ad-platforms/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/affiliates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/auth/api-key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/auth/passkeys/self",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/auth/sessions/:tokenHash",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/auth/trusted-logins/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/auto-replies/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/automations/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/bookings/:id/visit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/exceptions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/friends/:friendId/prepay",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/menus/:id/payment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/payment-connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/resources/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/staff/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/staff/:id/google-calendar",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/staff/:id/shifts/:shiftId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/booking/admin/waitlist/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/broadcast-message-assets/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/broadcasts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/broadcasts/:id/ab-test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/chats/:id/scheduled/:scheduleId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/common-vars/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/common-vars/:id/schedules/:scheduleId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/conversions/definitions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/conversions/points/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/dashboard/preferences",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/dashboard/style/cards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/entry-routes/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/events/admin/events/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/events/admin/events/:id/slots/:slotId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/file-scans/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/forms/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/forms/:id/submissions/:submissionId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friend-add-rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friend-add-rules/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friend-fields/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friend-reminders/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/friends/:friendId/rich-menu",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friends/:id/data",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friends/:id/tags/:tagId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/friends/people/:id/links/:friendId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/funnels/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/banners/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/banners/images/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/broadcasts/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/broadcasts/saved-views/:viewId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/media/:id",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "DELETE /api/hq/media/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/media/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/:id/test-tokens/:tokenId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/media",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/media/upload-sessions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/hq/templates/saved-views/:viewId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/images/:key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/inbox/saved-views/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/instagram/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/integrations/google-calendar/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/liff/booking/seat-waitlist/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/liff/booking/waitlist/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/line-account-folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/line-account-tags/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/line-accounts/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/line-accounts/:id/senders/:senderId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/me/push/subscriptions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/media/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/meet-consultations/:externalEventId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/message-templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/mileage/rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/nen-campaigns/columns/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/nen-campaigns/pets/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/nen/rank-settings/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/notifications/rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/notifications/teams/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ops/announcements/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ops/retention/unattributed/:id/review",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ops/staging-qa/runs/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ops/support/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/ops/support/tickets/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/qa-entries/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/reminders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/reminders/:id/steps/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/closures/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/delivery/line/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/delivery/ubereats/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/external-links/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/floors/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/followups/:storeId/bindings/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/reservations/:id/visit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/seat-waitlist/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/restaurant-test/tables/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/rich-menu-groups/:groupId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/rich-menu-groups/:groupId/edit",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/rich-menu-groups/external/:richMenuId",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/rich-menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/saved-searches/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scenario-drafts/:key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scenarios/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scenarios/:id/actions/:actionId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scenarios/:id/steps/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scenarios/:id/triggers/:triggerId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/scoring-rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/shopping/connection",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/staff/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "DELETE /api/staff/:id/two-factor",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/support-mark-rules/:ruleId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/support-marks/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/tag-groups/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/tags/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/tracked-links/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/traffic-pools/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/traffic-pools/:id/accounts/:accountId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/users/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/visit-stamps/staff-qr/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/webhooks/incoming/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/webhooks/outgoing/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "DELETE /api/webinars/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/account-email/:accountId/threads/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/action-scores/rules/draft",
+  },
+  {
+    "policy": "本文・DB判定: LINE連携済みの変更通知は禁止。外部同期は判断待ち",
+    "route": "PATCH /api/booking/admin/board/:id",
+  },
+  {
+    "policy": "本文・DB判定: 即時通知は禁止。外部同期と後日通知は判断待ち",
+    "route": "PATCH /api/booking/admin/bookings/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/booking/admin/exceptions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/booking/admin/menus/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "PATCH /api/booking/admin/requests/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/booking/admin/resources/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/booking/admin/series/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "PATCH /api/chats/:id/scheduled/:scheduleId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/common-vars/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/conversions/events/:id/approval",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/bookings/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/classes/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/event-bookings/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/event-waitlist/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/events/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/meet/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/dashboard/style/restaurant-reservations/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/entry-route-genres/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/entry-routes/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friend-add-rules/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friend-add-rules/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friend-fields/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friend-fields/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/:id/support-mark",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/duplicates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/migrations/:id/items/:itemId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/people/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/people/:id/delivery-priorities",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/friends/people/:id/profile-values",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/banners/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/banners/images/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/banners/projects/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/broadcasts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/broadcasts/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/broadcasts/saved-views/:viewId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/media/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/media/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/templates/folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/hq/templates/saved-views/:viewId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/inbox/saved-views/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-account-folders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-account-tags/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-accounts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-accounts/hierarchy",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-accounts/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-notifications/customer-definitions/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/line-notifications/operator-rules/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/measurement-sites/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/media/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/mileage/earning-rules/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/mileage/rewards/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/agencies/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/members/:staffId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/support/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/support/tickets/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/tenants/:id/feature-packs",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/ops/tenants/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/reminders/:id/registrants/:enrollmentId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/reminders/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/approvals/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/closures/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/external-links/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/followups/:storeId/bindings/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/memberships/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/menu/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/reservations/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/store-groups/:id/members/:storeId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/stores/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/restaurant-test/tables/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/rich-menu-groups/:groupId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/saved-searches/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/saved-searches/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/scenarios/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/staff/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support-mark-rules/:ruleId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support-marks/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support-marks/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support/email/threads/:id/assignee",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support/email/threads/:id/notes",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/support/email/threads/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tag-groups/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tags/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tags/:id/group",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tags/:id/mileage",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tags/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tenants/:id/feature-packs",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "PATCH /api/tenants/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tenants/me",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tenants/me/company-contact",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/tracked-links/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PATCH /api/webhooks/incoming/:id/config",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/connection/login",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/connection/verify",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/read-all",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/threads/:id/read",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-email/:accountId/threads/:id/replies",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers/:id/execute",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers/:id/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers/:id/rollback",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/account-handovers/link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/accounts/:id/migrate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/action-scores/adjustments",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/action-scores/bands/preview",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/action-scores/rules/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/action-scores/rules/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/action-scores/rules/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-costs",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-costs/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-platforms",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-platforms/:id/connect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-platforms/:id/cost-import",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-platforms/logs/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ad-platforms/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/broadcast-coverage",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/broadcasts/:id/reset-to-draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/content-leak-check",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/refresh-profiles",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/tag-leak-check",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/admin/tag-remove-content-dups",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-offers",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-offers/:id/versions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-payments/:id/confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-payout-batches",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-payout-batches/:id/export",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-settlements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-settlements/unsynced-rewards/:eventId/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/affiliate-statements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliate-statements/:id/extend",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/affiliate-statements/:id/resend-notice",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliates",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliates/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/affiliates/click",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-connect/approve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-connect/connections/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-inputs/claim",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-inputs/open",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-inputs/settle",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-settings/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ai-settings/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/cross/query",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/customer-segments/cells/:r/:f/saved-search",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/exports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/funnels",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/funnels/:id/run",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/funnels/:id/versions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/report-schedules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/report-schedules/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/results/:id/audiences",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/analytics/saved",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/agency-invite/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/api-key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/login",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/logout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/ops-invite/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/ops-notify-email/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/ops-notify-email/check",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/passkeys/login/options",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/passkeys/login/verify",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/passkeys/register/options",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/passkeys/register/verify",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/password/forgot",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/password/login",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/password/reset",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/register/complete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/register/request",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/register/resend-expired",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/sessions/revoke-others",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/sessions/trust-current",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/step-up",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/two-factor/setup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/two-factor/setup/confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auth/two-factor/verify",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/auto-replies/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies/:id/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies/:id/validate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/auto-replies/drafts",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/auto-reply-runs/:id/retry",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/automation-drafts/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automation-runs/:id/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/automation-runs/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automation-templates/:key/drafts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automations/:id/audience-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automations/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automations/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automations/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/automations/:id/status",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/automations/:id/test",
+  },
+  {
+    "policy": "本文判定: 即時通知は禁止。既定の後日通知と外部同期は判断待ち",
+    "route": "POST /api/booking/admin/bookings",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/booking/admin/bookings/:id/calendar/rewrite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/bookings/:id/charges",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/bookings/:id/group/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/bookings/:id/meeting",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/booking/admin/bookings/:id/notifications/:runId/retry",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "POST /api/booking/admin/bookings/:id/reassign",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/booking/admin/bookings/:id/sync/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/bookings/:id/visit",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/booking/admin/calendar-sync/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/charges/:id/refund",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/charges/:id/waive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/customers",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/entitlements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/entitlements/:id/operations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/exceptions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/friends/:friendId/prepay",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/groups",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/groups/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/menus",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/menus/:id/versions/:version/revert",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/notice-templates/validate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/pass-notices/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/pass-plans",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/pass-plans/:id/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/pass-plans/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/pass-purchases/simulate-event",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/payment-connection/authorize",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/payment-connection/callback",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/payment-events/:id/replay",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/booking/admin/payments/:id/send-link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/resources",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/series",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/series/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/series/:id/impact",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/series/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/staff",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/staff/:id/shifts/generate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/bookings/:id/setup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/charges/:id/charge",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/charges/:id/refund",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/operations/:id/reconcile",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/payments/:id/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/stripe-test/payments/:id/refund",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/sync-notices/:id/done",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/waitlist",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/admin/waitlist/:id/convert",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/pass-payments/webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/payments/:id/booking",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/payments/:id/refund",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/payments/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/payments/webhook/:provider",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/booking/stripe-test/webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcast-message-assets",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/broadcast-message-assets/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcast-message-assets/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcast-message-assets/upload",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcast-message-assets/upload-sessions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcast-message-assets/upload-sessions/:id/complete",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "POST /api/broadcasts",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/ab-test/choose",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/approval-approve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/approval-cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/approval-reject",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/approval-remind",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/approval-request",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/correction",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/fetch-insight",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/resume",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/retry-failed",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/send",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/send-segment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/simulate-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/:id/stop",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/broadcasts/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/dedup-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/preflight",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/saved-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/broadcasts/simulation-drafts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/ai/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/ai/summary",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/ai/typing",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/attachments/upload",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/attachments/upload-sessions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/attachments/upload-sessions/:sessionId/complete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/loading",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/read",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/:id/render-preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/chats/:id/schedule",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/chats/:id/send",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/chats/:id/send-combined",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/chats/read-all",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/client-errors",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions/:id/bindings/:bindingId/version",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions/:id/unarchive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-actions/:id/versions",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/common-actions/:id/versions/:versionId/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/:id/impact-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/:id/replace",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/:id/schedules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/exports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/common-vars/exports/:id/regenerate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/approvals/bulk",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/ingest-disable",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/ingest-enable",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/ingest-secret",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/conversions/definitions/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/replace",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/revise",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/:id/usages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/definitions/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/events/:id/reversals",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/ingest/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/points",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/conversions/track",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/coupons/:id/redemptions/:redemptionId/revoke",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/coupons/:id/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/coupons/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/activate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/closures",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/closures/confirmation",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/closures/confirmed",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/new-bookings/acknowledgements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/new-bookings/acknowledgements/:operationId/undo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/results/:id/audiences",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/starter-items/:key/accept-update",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/dashboard/style/starter-items/ensure",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/delivery-purposes/preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/ec-commerce/action-executions/:id/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/ec-commerce/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/attribution/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/cap/unknown/:id/release",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/live/unknown/:id/resolve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/rules/:kind/enable",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/rules/:kind/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/auto-line/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ec/events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/entry-route-genres",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/entry-routes",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/entry-routes/:id/qr-image",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/entry-routes/:id/qr-pdf",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/application-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/bookings/:id/absence",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/events",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/events/admin/events/:id/bookings/:bookingId/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/events/admin/events/:id/bookings/:bookingId/decide",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/events/:id/change-review",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/events/admin/events/:id/change-review/apply",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/events/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/events/:id/lifecycle",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/events/:id/slots",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/occurrences/:id/applicant-broadcasts/preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/events/admin/occurrences/:id/waitlist/promote",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/occurrences/:id/waitlist/reorder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/admin/occurrences/:id/waitlist/skip",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/events/liff/bookings/:id/change",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/file-scans/:id/release",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/file-scans/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/folders/:id/swap-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/exports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/files",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/opened",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/partial",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/forms/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/routing/preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/forms/:id/submissions/:submissionId/retry-effects",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/submit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/test-token",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/:id/unarchive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/forms/drafts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/:id/duplicate",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/friend-add-rules/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/:id/test",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friend-add-rules/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/:id/unarchive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/:id/validate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/drafts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-add-rules/test",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friend-add-runs/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-fields",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-fields/:id/migration-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-fields/:id/migrations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friend-fields/bulk",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/:friendId/rich-menu",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/:id/messages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/:id/score",
+  },
+  {
+    "policy": "判断待ち: タグ起点のシナリオ・イベントの間接実行",
+    "route": "POST /api/friends/:id/tags",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/bulk-runs",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/bulk-runs/:id/approve",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/friends/bulk-runs/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/bulk-runs/:id/undo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/bulk-runs/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/exports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/imports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/imports/:id/execute",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/migrations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/migrations/:id/execute",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/migrations/:id/rollback",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/saved-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/friends/support-mark/bulk",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/funnels",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/getting-started/booking-trial/complete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/getting-started/booking-trial/identity",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/getting-started/dismiss",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/getting-started/first-message/identity",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/getting-started/first-message/send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/folders/:id/swap-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/generations/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/generations/:id/run",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/banners/images/:id/deliver",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/projects",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/projects/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/projects/:id/generations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/banners/projects/:id/uploads",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/card-confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/card-setup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/musubo/last-line-end",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/musubo/line-addition",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/musubo/line-removal/:lineId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/musubo/resumption/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/musubo/resumption/connect",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/billing/pay-now",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/billing/portal",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/billing/webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/approval-cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/approval-request",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/approve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/followup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/preflight",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/reject",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/broadcasts/:id/send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/:id/stop",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/broadcasts/:id/targets/:accountId/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/broadcasts/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/folders/:id/swap-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/broadcasts/saved-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/media",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/media/:id/archive",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/media/:id/deliver",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/hq/media/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/media/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/media/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/notices/:id/read",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/onboarding/pricing",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/onboarding/quotes/:id/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/store-comparison/export",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/style-starter-sets/:style/distribute",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/style-starter-sets/:style/preflight",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/style-starter-sets/:style/reset",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/support/requests",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/support/requests/:id/messages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/templates/:id/distribute",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/:id/preflight",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/:id/restore",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/hq/templates/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/:id/test-token",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/:id/versions/:version/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/folders/:id/swap-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/media",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/media/upload-sessions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/media/upload-sessions/:id/complete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/rich-menu-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/saved-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/tags/import",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/templates/tags/import/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/hq/visit-stamps/cards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/identity-candidates/:id/decide",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/identity-candidates/:id/undo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/identity-candidates/detect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/images",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/inbox/routing/apply-unassigned",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/inbox/saved-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/instagram/conversations/:senderId/read",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/instagram/conversations/:senderId/resolve",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/instagram/messages/:id/reply",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/instagram/oauth/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/instagram/refresh",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/instagram/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/instagram/webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/ai-loop/reports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/codex-slack/events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/eccube/columns",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/eccube/coupon-usages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/eccube/events",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/integrations/google-calendar/book",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/google-calendar/connect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/google-sheets/connect/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/google-sheets/disconnect",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/integrations/google-sheets/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/ig-harness/engagement",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/slack/actions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/slack/events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/stripe/webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/integrations/tiktok-pnl/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/internal/deployments/events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/affiliate/links",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/liff/affiliate/offers/:id/enroll",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/affiliate/register",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/:id/reschedule",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/page-views",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/pass-plans/:id/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/payments/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/requests",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/seat-waitlist",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/seat-waitlist/:id/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/series/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/setup-intent",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/setup-webhook",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/booking/waitlist",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/coupons/:id/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/entry-route-coupon",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/entry-route-coupon/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/:id/bookings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/bookings/:id/absence",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/makeup-credits/:id/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/me/:bookingId/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/me/waitlist/:waitlistId/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/events/waitlist/:token/accept",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/forms/:id/routing/resolve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/friend-add-intent",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/hq-form-tests/:id/submit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/mileage/rewards/:id/redeem",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/nen/health-logs",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/nen/pets",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/nen/pets/:id/photo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/nen/photos",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/profile",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/confirmations/:requestId/respond",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/form-booking",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/holds",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/referrals",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/reservations/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/reservations/:id/confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/restaurant/reservations/:id/reschedule",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/send-form-link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/shopping/cart",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/shopping/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/shopping/quote",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/tracked-link-identity",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/cards/:id/operations/:operationId/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/cards/:id/paper-photos",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/cards/:id/paper-requests",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/cards/:id/rewards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/qr/redeem",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/visit-stamps/redemptions/:id/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/webinars/:slug/comments",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/webinars/:slug/cta-click",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/webinars/:slug/funnel-event",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/webinars/:slug/heartbeat",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/liff/webinars/:slug/register",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-account-folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-account-folders/:id/swap-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-account-tags",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/activate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/connection-checks",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/deactivate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/follower-import/detect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/follower-import/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/follower-import/step",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/:id/senders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/connect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/connect/check",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-accounts/verify-connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/customer-definitions",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/line-notifications/customer-definitions/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/customer-definitions/:id/stop",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/line-notifications/customer-definitions/:id/test",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/line-notifications/deliveries/:id/resend",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "POST /api/line-notifications/deliveries/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-outbox/sweep",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-rules",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/line-notifications/operator-rules/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-rules/:id/recipients-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-rules/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-rules/:id/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/line-notifications/operator-rules/recipients-preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/line-webhook-events/:id/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/links/wrap",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/manual-links/check",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mcp-connections",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mcp-connections/:id/rotate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mcp-connections/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/me/push/subscriptions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/me/push/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/measurement-sites",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/measurement-sites/:id/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/measurement-sites/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/:id/replace-usages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/:id/replacement-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/:id/versions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/upload-sessions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/media/upload-sessions/:id/complete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/meet-callback",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/meet-consultations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/member-ranks/activate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/member-ranks/notices/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/member-ranks/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/member-ranks/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/message-templates",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/mileage/adjustment-approvals/:id/approve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/adjustment-approvals/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/adjustment-approvals/:id/reject",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "POST /api/mileage/adjustments",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/mileage/earning-rules/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/earning-rules/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/entries/:id/confirm",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/mileage/entries/:id/notification-retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/entries/:id/void",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/exports",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/redemptions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/redemptions/:id/retry-fulfillment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/reward-folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards/:id/codes",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards/:id/draft",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/mileage/rewards/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rewards/:id/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/mileage/rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-campaigns/columns",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-campaigns/columns/:id/deliver",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-campaigns/columns/:id/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-campaigns/columns/:id/read-events",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-campaigns/columns/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-campaigns/columns/import",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-campaigns/deliveries/:id/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-campaigns/deliveries/pending-now",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-campaigns/pets",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-campaigns/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photo-reward-policy/revert",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photo-reward-policy/versions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/assessments/re-evaluate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/assets/process",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-members/photos/:id/notification/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/original-download",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/point-reconcile",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/point-retry",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/nen-members/photos/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/safety/decision",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/safety/interrupt",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/photos/:id/safety/recheck",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-members/photos/decisions/bulk",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/nen-members/rich-menu/install",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen-members/tags/resync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen/rank-settings/initialize",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen/rank-settings/member-sync/:operationId/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/nen/rank-settings/resync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/center/:id/read",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/center/read-all",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/operator-events",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/operator-outbox/sweep",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/notifications/operator-rules/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/operator-rules/:id/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/operator-rules/recipients-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/notifications/teams",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/alerts/:id/acknowledge",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/alerts/:id/notifications/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/health/runs",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/incidents",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/incidents/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/incidents/:id/restore-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/security-alerts/:id/acknowledge",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/operations/security-alerts/:id/resolve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agencies",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agencies/:id/link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agencies/:id/payouts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agencies/:id/payouts/:month/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agencies/:id/resend-invite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agency-reward-patterns",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/agency-reward-patterns/:id/delete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/announcements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/announcements/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/applications/:applicationId/quotes",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/applications/:applicationId/quotes/:id/resolve-send",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/ops/applications/:applicationId/quotes/:id/send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/applications/:id/approve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/applications/:id/contact",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/applications/:id/resend-invite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/billing/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/impersonation/end",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/impersonation/pii-reveal",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/impersonation/read",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/impersonation/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/impersonation/write",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/members",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/members/:staffId/resend-invite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/notice-line-account/connect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/notify-emails",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/notify-emails/remove",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/notify-emails/resend",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/pricing-conditions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/retention/unattributed/:id/review",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/security-alerts/:id/acknowledge",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/security-alerts/:id/resolve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/security-alerts/run-once",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/staging-qa/runs",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/staging-qa/runs/:id/cron",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/staging-qa/runs/:id/friends",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/staging-qa/runs/:id/session",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/support/template-folders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/support/templates",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/support/tickets",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/support/tickets/:id/messages/:messageId/resend",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/ops/support/tickets/:id/reply",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/support/tickets/:id/spam",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/ops/tenants/:tenantId/musubo-pricing-switch",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/public/inquiries",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/public/v1/friends/:friendId/tags",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/public/web-conversions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/qa-entries",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/qa-entries/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/qa-entries/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/recipes",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/recipes/:id/clone",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/reminder-runs/:runId/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/audience",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/duplicate",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/reminders/:id/enroll/:friendId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/message-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/preview",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/reminders/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/registrants/:enrollmentId/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/reminders/:id/registrants/:enrollmentId/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/steps",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/reminders/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/:id/validate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/reminders/drafts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/channel-close-tasks/:id/done",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/channel-close-tasks/:id/opened",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/closures",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/closures/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/intake/check-confirmed",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/intake/resume",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/intake/stop",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/menu-items/bulk-sold-out",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/accept",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/confirm-result",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/handed-over",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/ready",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/orders/:id/reject",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/ubereats/connect/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/ubereats/connection/check",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/delivery/ubereats/stores/select",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/delivery/webhooks/:service",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/external-links",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/floors",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/followups/:storeId/bindings/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/followups/:storeId/engines/:trigger/draft",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/followups/:storeId/engines/:trigger/start",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/followups/:storeId/engines/:trigger/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/followups/:storeId/engines/initialize",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/followups/:storeId/request-start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/followups/:storeId/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/gbp/posts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/changes/:id/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/google/changes/:id/send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/connect/select-location",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/connect/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/disconnect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/hours/from-closure",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/hours/propose",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/hours/review",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/performance/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/posts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/posts/:id/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/google/posts/:id/instagram/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/google/posts/:id/publish",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/google/posts/:id/remove",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/posts/:id/unschedule",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/posts/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/profile/propose",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/profile/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/reviews/:id/draft/generate",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/restaurant-test/google/reviews/:id/reply",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/google/reviews/sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/inbound-emails/:id/manual-import",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/inbound/reservations",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/intake-addresses",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/inventory/generate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/media",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/media-verifications/:id/start",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/memberships",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/menu",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/payments/:id/cancel",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/payments/:id/onsite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/payments/:id/reconcile",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/payments/:id/refund",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/payments/reservations/:id/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservation-link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/:id/attendance",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/:id/reveal-phone",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/:id/visit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/customer-coupons/:couponId/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/customer-passes/:id/operations/:operationId/reverse",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/customer-passes/:id/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/holds",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/manual",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/reservations/walk-in",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/seat-waitlist",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/seat-waitlist/:id/convert",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/setup-progress/booking-sites",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/store-groups",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/stores",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/stores/:id/select",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/stores/connect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/stores/selection/clear",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/tables",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/tables/:id/stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/restaurant-test/terms-agreement",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/apply-to-tag",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/clear-draft-default",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/device-confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/duplicate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/edit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/pages/:pageId/image",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/preview-targets",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/publish",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/publish-runs/:requestId/retry",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "POST /api/rich-menu-groups/:groupId/reconcile",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/schedule",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/schedules/:scheduleId/cancel",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/test-apply",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/test-apply/revert",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menu-groups/:groupId/unpublish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/:groupId/validate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/import",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/rich-menu-groups/reorder-priorities",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menus",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menus/:id/default",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/rich-menus/:id/image",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/saved-searches",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/saved-searches/preview",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenario-subscriptions/:subscriptionId/move",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenario-subscriptions/:subscriptionId/pause",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenario-subscriptions/:subscriptionId/resume",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenario-subscriptions/:subscriptionId/retry",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/actions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/duplicate",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenarios/:id/enroll/:friendId",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/scenarios/:id/publish",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenarios/:id/question-answers/:executionId/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/simulate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/steps",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/steps/:stepId/duplicate",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenarios/:id/steps/:stepId/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/steps/reorder",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/scenarios/:id/test-send",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/:id/triggers",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scenarios/bulk-stop",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/scoring-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/segments/count",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/settings/features/impact",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/shopping/connection/install",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/shopping/embedded/approval",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/shopping/webhooks",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/site/collect",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/site/link",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/staff",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/staff/:id/resend-invitation",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/staff/:id/resend-invite",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/staff/:id/two-factor/confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/staff/:id/two-factor/setup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/staff/email-change/confirm",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/staff/invitations/confirm/verify",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support-marks",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support-marks/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support-marks/:id/automation-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support-marks/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support/email/read-all",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/support/email/threads/:id/read",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/support/email/threads/:id/reply",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tag-groups",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags/:id/retroactive-preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags/import",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tags/import/preview",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/templates",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/templates/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/templates/:id/revert",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/templates/bulk-delete",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tenants",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/tracked-links",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/traffic-pools",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/traffic-pools/:id/accounts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/users",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/users/:id/link",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/users/match",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/grants",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/legacy-corrections",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/legacy-corrections/use",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/next-tier",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/operations/:operationId/resume",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/staff-qr",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/storefront-qr",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/cards/:id/wallets/:friendId/revoke",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/entries/:id/reverse",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/paper-requests/:id/review",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/visit-stamps/qr-reader",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/visit-stamps/visits/:kind/:id/checkout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/api-tokens",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/api-tokens/:id/reactivate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/api-tokens/:id/revoke",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/api-tokens/:id/rotate",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/incoming",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/incoming/:id/receive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/incoming/:id/restore",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/incoming/:id/test",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/webhooks/interactions/:id/retry",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/webhooks/interactions/retry-failed",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/maintenance/secret-backfill",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/outgoing",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/outgoing/:id/restore",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/webhooks/outgoing/:id/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webhooks/unmatched/:id/resolve",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars/:id/archive",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars/:id/duplicate",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "POST /api/webinars/:id/notifications/test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars/:id/pause",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars/:id/public-page/test",
+  },
+  {
+    "policy": "許可: 定義確定・有効化は要判断",
+    "route": "POST /api/webinars/:id/publish",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "POST /api/webinars/:id/video-asset/advance",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-handovers/:id/decisions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/allergy-options",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/customer-look",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/hotel-stay-times",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/link-base-url",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/personal-data-retention",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/setup-precheck",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/test-recipients",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/account-settings/tracked-link-base-url",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ad-platforms/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ad-platforms/mappings/:pointId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/affiliate-offers/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/affiliates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ai-features/:feature",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ai-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/analytics/customer-segments/cells/:r/:f/name",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/analytics/funnels/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/analytics/report-schedules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/analytics/report-schedules/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/auth/two-factor/policy",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/auto-replies/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/auto-replies/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/auto-replies/unmatched-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/automation-drafts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/automations/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/assignment-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/calendar-sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/cancellation-options",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/cancellation-policy",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/channels/:channel/settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/channels/settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/deposit-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id/deposit",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id/meeting-url",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id/payment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id/photo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/:id/resources",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/menus/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/noshow-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/notice-templates",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/pass-plans/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/pass-plans/:id/notice-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/pass-sales-disclosure",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/payment-config",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/routing-staff-groups/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff-menus",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/availability-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/break-dates",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/breaks",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/calendar-sync",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/google-calendar",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/meeting-url",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/menus",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/photo",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/staff/:id/shifts",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/store-photos",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/stripe-test/auto-charge",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/booking/admin/sync-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcast-message-assets/:id",
+  },
+  {
+    "policy": "本文・DB判定: 予約確定・顧客通知だけ禁止",
+    "route": "PUT /api/broadcasts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcasts/:id/ab-test",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcasts/:id/simulation-draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcasts/:id/variants/:key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcasts/approval-threshold",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/broadcasts/notification-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/chats/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/common-actions/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/conversions/points/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/preferences",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/preferences/default",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/style",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/style/cards",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/style/holidays/:date",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/style/members/:friendId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/dashboard/style/targets",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ec-commerce/connector",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ec-commerce/settings/:eventType",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ec/auto-line/rules/:kind",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/:id/makeup-rule",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/events/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/events/:id/bookings/:bookingId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/events/:id/payment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/events/:id/price",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/events/admin/events/:id/slots/:slotId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/file-scans/config",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/forms/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/forms/document-settings/:accountId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friend-add-rules/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friend-add-rules/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friends/:id/delivery-consents/:purpose",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friends/:id/fields",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/friends/:id/metadata",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/getting-started/guide",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/hq/broadcasts/:id/exclusions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/hq/style-starter-sets/:style",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/hq/visit-stamps/cards/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/inbox/routing-settings",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "PUT /api/integrations/google-calendar/bookings/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/integrations/google-sheets/target",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/liff/affiliate/bank",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/liff/nen/pets/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/liff/nen/photos/:id/publication-consent",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/liff/notification-preferences/:purpose",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/line-accounts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/line-accounts/:id/folder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/line-accounts/:id/senders/:senderId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/line-accounts/:id/tags",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/line-accounts/default",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/manual-links",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/manual-links/:key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/me/presence",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/me/push/preferences",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/member-ranks/program",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/member-ranks/tiers",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/message-templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/adjustment-policy",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/earning-rules-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/reward-folders/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/rewards-order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/rewards/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/rewards/:id/folder",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/mileage/rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/birthday-coupon",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/columns/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/columns/:id/message",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/pets/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/settings/:campaignKey",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-campaigns/settings/:campaignKey/enabled",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-members/care-flags/:id",
+  },
+  {
+    "policy": "禁止: 顧客送信・外部書込・統括配布・契約破壊",
+    "route": "PUT /api/nen-members/photos/:id/review",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-members/photos/:id/rotation",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-members/photos/publications/:id/placements",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-members/photos/publications/:id/withdraw",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen-members/photos/publications/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen/feeding-products",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen/lifetime-milestones",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/nen/rank-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/notifications/rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/notifications/teams/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/agencies/:id/reward",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/agencies/:id/status",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/agency-reward-patterns/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/agency-reward-patterns/:id/standard",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/announcements/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/applications/:applicationId/quotes/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/notice-line-account",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/pricing-conditions/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/support/signature",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/support/tickets/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/ops/tenants/:id/agency",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/qa-entries/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/reminders/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/reminders/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/assignment-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/close-notification-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/delivery/line/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/delivery/line/settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/floors/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/floors/order",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/followups/:storeId/reservation-form",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/followups/:storeId/rows/:trigger",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/followups/:storeId/setup",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/followups/:storeId/steps/:stepId/messages",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/gbp/reviews/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/google/hours/workspace",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/google/posts/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/google/reviews/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/inventory-rules",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/inventory/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/inventory/allocation",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/line-flows/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/media-email-import/:code",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/media-links/:code",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/media-links/:code/store-code",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/memberships/:id/login",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/menus/:id/payment",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/opening-hours",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/payments/stores/:storeId/policy",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/service-period-boundary",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/stores/:id/referral-location",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/table-auto-assignment-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/restaurant-test/tables/layout",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scenario-drafts/:key",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scenarios/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scenarios/:id/actions/:actionId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scenarios/:id/draft",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scenarios/:id/steps/:stepId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/scoring-rules/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/settings/company",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/settings/features",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/settings/sns/google-primary",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/shopping/connection",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/shopping/embedded",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/templates/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/traffic-pools/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/traffic-pools/:id/accounts/:accountId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/users/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/visit-stamps/cards/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/visit-stamps/group-card",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/visit-stamps/notification-settings",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/visit-stamps/pins/:staffId",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webhooks/incoming/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webhooks/outgoing/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/actions",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/comments",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/ctas",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/editor",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/notifications",
+  },
+  {
+    "policy": "許可: 既存の認証・経路権限を維持",
+    "route": "PUT /api/webinars/:id/sessions/:startAt",
+  },
+]
+`;

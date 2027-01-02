@@ -184,7 +184,7 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
 
         <Card variant="form" gap="normal">
           <SectionHeader title="配ったときの扱い" help="配った先に同じ名前のリッチメニューがあるときの扱いです。公開中のメニューは上書きしません。" helpLabel="配ったときの扱いの説明" />
-          <RadioCardGroup legend="配ったときの扱い" className="grid grid-cols-2 gap-3">
+          <RadioCardGroup legend="配ったときの扱い" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RadioCard
               name="hq-duplicate"
               value="overwrite"
@@ -213,6 +213,8 @@ export function renderHqPublishStep({ areaActionSummary, goToStep, group, host, 
   }
 
 type RenderPublishStepContext = {
+  /** 公開中のメニューの変更は、すぐの公開だけにする。 */
+  editingPublished?: boolean
   accountId: string | null
   aggregateOnly: boolean
   areaActionSummary: (area: Area) => string
@@ -252,7 +254,7 @@ type RenderPublishStepContext = {
   validating: boolean
 }
 
-export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus, onRetryRestoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
+export function renderPublishStep({ editingPublished = false, accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus, onRetryRestoreMenus, setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }: RenderPublishStepContext) {
     if (host) return renderHqPublish()
     const timingIsScheduled = publishPlan.mode !== 'now'
     if (done) {
@@ -364,7 +366,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
         {/* いつ公開するか */}
         <Card variant="form" gap="normal">
           <SectionHeader title="いつ公開するか" actions={!host && group ? <RichMenuSchedules key={`${accountId}:${group.id}`} groupId={group.id} canOperate={canOperate && !aggregateOnly} restoreMenus={restoreMenus} /> : undefined} />
-          <SaveErrorField names={["timing","mode","publishPlan.mode","endEnabled","timingIsScheduled","publishPlan"]}><RadioCardGroup legend="いつ公開するか" className="grid grid-cols-2 gap-3">
+          <SaveErrorField names={["timing","mode","publishPlan.mode","endEnabled","timingIsScheduled","publishPlan"]}><RadioCardGroup legend="いつ公開するか" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <RadioCard
               name="timing"
               value="now"
@@ -382,6 +384,8 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
               name="timing"
               value="scheduled"
               checked={timingIsScheduled}
+              disabled={editingPublished}
+              disabledReason="公開中のメニューの変更は、すぐ公開だけです"
               onChange={() => updatePublishPlan({ ...publishPlan, mode: endEnabled ? 'period' : 'scheduled' })}
               title="日時を決めて公開する"
               icon={<CalendarClock aria-hidden="true" />}
@@ -399,7 +403,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
             </div>
           ) : null}
           {/* 板 `F4gELj`：終わりを決めるは枠の箱。上の行に題とトグル、下の行に「日時 に終わり、［戻す先］に戻す」。オフのときは入力を無効化。 */}
-          <div className={styles.endBox}>
+          {editingPublished ? null : <div className={styles.endBox}>
             <div className={styles.endHead}>
               <span className={styles.endTitle} title="指定した期間だけLINEに登録し、終わったら切り替えを予約します。誰の画面に出るかは「公開すると何が変わるか」で確認してください">終わりを決める <OptionalBadge /></span>
               <SaveErrorField names={["endEnabled","end_enabled"]}><Toggle
@@ -442,7 +446,7 @@ export function renderPublishStep({ accountId, aggregateOnly, areaActionSummary,
             </div>
             {/* 欄ごとに出すと狭い欄の下で折り返すので、行の下に1つだけ出す。 */}
             {!endEnabled ? <p id="rich-menu-end-note" className={styles.endNote} role="note">「終わりを決める」をオンにすると設定できます</p> : null}
-          </div>
+          </div>}
         </Card>
 
         {/* 公開の前の確認 */}

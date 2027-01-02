@@ -1,3 +1,13 @@
+- [座席・卓の詳細と全体表示の修正履歴](release-log/unreleased/758-codex-kenta-seats-detail-0137.md)
+- [スマホの予約で人数を先に選ぶ修正履歴](release-log/unreleased/758-kenta-booking-party-first-0139.md)
+- [お客さまのメニューの詳細とスマホの見本の追加履歴](release-log/unreleased/758-kenta-menu-detail-0140.md)
+- [検証で見つけた予約・連携・回数券・配信の画面の修正履歴](release-log/unreleased/758-kenta-stg-findings12-0133.md)
+- [受信箱の一覧の幅と右の欄の直し](release-log/unreleased/758-kenta-inbox-panel-0135.md)
+- [検証で見つけたスタンプ・予約・表示・タグの修正履歴](release-log/unreleased/758-kenta-stg-findings6-0127.md)
+- [飲食店の空き案内と次回予約の修正履歴](release-log/unreleased/758-kenta-waitlist-accept-0131.md)
+- [予約枠・メニュー管理・回数券の画面の並びの修正履歴](release-log/unreleased/758-kenta-screen-tidy-0138.md)
+- [飲食店のオートメーション・はじめにやること・分析の見え方の修正履歴](release-log/unreleased/758-kenta-stg-findings7-0128.md)
+- [検証環境で見つかった画面の不具合の修正履歴](release-log/unreleased/758-kenta-stg-findings3-0124.md)
 - [パンくず・来店スタンプの知らせ・初期設定の窓・読み直し中のボタン理由の修正履歴](release-log/unreleased/729-kenta-shared-small-1230.md)
 - [イベント保存と2027年の祝日追加の修正履歴](release-log/unreleased/731-kenta-trigger-depth.md)
 - [スタンプが増えた時のLINE通知を画面から切り替える追加履歴](release-log/unreleased/722-kenta-stamp-notify-ui-1228.md)
@@ -500,9 +510,9 @@
 - [回答フォームの編集の動き（BEHAVIOR.md）](../apps/web/src/v8/form-edit/BEHAVIOR.md)
 - [集まった回答（V8）の動き](../apps/web/src/v8/form-responses/BEHAVIOR.md)
 - [回答フォーム一覧の動き（BEHAVIOR.md）](../apps/web/src/v8/forms/BEHAVIOR.md)
-- [友だち追加時の配信 作る⑤ 確認・完了（V8）の動き](../apps/web/src/v8/friend-add-publish/BEHAVIOR.md)
-- [友だち追加時の配信の実行結果（V8）の動き](../apps/web/src/v8/friend-add-runs/BEHAVIOR.md)
-- [友だち追加時の配信（V8）の動き](../apps/web/src/v8/friend-add/BEHAVIOR.md)
+- [友だち追加URLの決まり 作る⑤ 確認・完了（V8）の動き](../apps/web/src/v8/friend-add-publish/BEHAVIOR.md)
+- [友だち追加URLの決まりの実行結果（V8）の動き](../apps/web/src/v8/friend-add-runs/BEHAVIOR.md)
+- [友だち追加URLの決まり（V8）の動き](../apps/web/src/v8/friend-add/BEHAVIOR.md)
 - [友だち詳細の動き（BEHAVIOR.md）](../apps/web/src/v8/friend-detail/BEHAVIOR.md)
 - [友だち（V8）の動き（BEHAVIOR.md）](../apps/web/src/v8/friends/BEHAVIOR.md)
 - [統括の対応が要るもの（BEHAVIOR.md）](../apps/web/src/v8/hq-attention/BEHAVIOR.md)
@@ -2554,4 +2564,28 @@
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
 - [公式サイトの新しいトップの反映履歴](release-log/unreleased/754-kenta-hp-1231.md) — 反映履歴、確認 2026-12-31。
 - [公式サイトの見出しの書体の利用条件（M PLUS 1）](../sites/musubo/public/assets/fonts/OFL-mplus1.txt) — 書体の利用許諾、確認 2027-01-01。
+- [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
+- [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
+- [ショッピングのお支払い・郵便番号の反映履歴](release-log/unreleased/757-claude-shopping-checkout.md) — 反映履歴、確認 2027-01-02。
 - [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。
+- [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/758-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
+- [LINE来店フォローのカードの追加履歴](release-log/unreleased/758-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
+- [パスキーの本人確認の切り替わりの修正履歴](release-log/unreleased/758-kenta-passkey-flash-0119.md) — 反映履歴、確認 2027-01-01。
+- [友だちの詳細の来店スタンプの追加履歴](release-log/unreleased/758-kenta-friend-stamps-0119.md) — 反映履歴、確認 2027-01-01。
+- [リッチメッセージと画像の枠の修正履歴](release-log/unreleased/758-kenta-rich-one-card-0119.md) — 反映履歴、確認 2027-01-01。
+- [スタイルを選ぶ窓の見本の動画](release-log/unreleased/758-kenta-style-demo-video-0119.md) — 反映履歴、確認 2027-01-01。
+- [ホテルのスタイルの見本の動画](release-log/unreleased/758-kenta-hotel-video-0134.md) — 反映履歴、確認 2027-01-01。
+- [飲食店のダッシュボードと座席表の変更履歴](release-log/unreleased/758-kenta-rest-dashboard-0119.md) — 反映履歴、確認 2027-01-01。
+- [送信方法ごとの差し込みの修正履歴](release-log/unreleased/758-kenta-insert-surfaces-0119.md) — 反映履歴、確認 2027-01-01。
+- [保存前に離れる確認の統一履歴](release-log/unreleased/758-kenta-leave-dialog-0119.md) — 反映履歴、確認 2027-01-01。
+- [友だち追加時の画面を友だち追加URLにまとめた変更履歴](release-log/unreleased/758-kenta-entry-merge-0119.md) — 反映履歴、確認 2027-01-01。
+- [友だち追加URLの最初のメッセージの保存と送信の修正履歴](release-log/unreleased/758-kenta-entry-first-message-0119.md) — 反映履歴、確認 2027-01-01。
+
+- [シナリオの送信後の動作と選択肢の修正履歴](release-log/unreleased/758-kenta-scenario-after-actions-0122.md) — 反映履歴、確認 2027-01-01。
+- [検証で見つけた予約・住所・機能設定の修正履歴](release-log/unreleased/758-kenta-stg-findings4-0125.md) — 反映履歴、確認 2027-01-01。
+- [検証で見つかった画面と予約の窓の直しの反映履歴](release-log/unreleased/758-kenta-stg-findings-0121.md)
+
+- [スタッフへのお知らせを管理画面とメールに変えた履歴](release-log/unreleased/758-kenta-staff-notice-mail-0132.md) — 反映履歴、確認 2027-01-01。
+- [代理ログイン中の送信・外部書き込み制限の修正履歴](release-log/unreleased/758-kenta-impersonation-send-0129.md) — 反映履歴、確認 2027-01-01。
+- [予約の確認通知とコースの時間帯の修正履歴](release-log/unreleased/758-kenta-booking-confirm-0130.md) — 反映履歴、確認 2027-01-01。
+- [検証で見つけた画面の不具合の修正履歴（2本目）](release-log/unreleased/758-kenta-stg-findings2-0123.md) — 反映履歴、確認 2027-01-01。

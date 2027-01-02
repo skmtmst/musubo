@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyLayout } from '@line-crm/shared';
+import { INTERPOLATION_SURFACES, emptyLayout } from '@line-crm/shared';
 import { interpolationCandidates } from './candidates.js';
 import { getFriendFieldsForScope, listFormAnswerDefinitions } from '@line-crm/db';
 import { accountFeatureAvailability } from '../../services/feature-enforcement.js';
@@ -71,12 +71,33 @@ describe('候補と個人の実値を混同しない',()=>{
       const connected=await interpolationCandidates(db,{...req,surface},access);
       expect(connected.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason===null)).toBe(true);
     }
-    for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
+    for(const surface of ['ec_auto_line','nen_campaign','booking_notice','mileage_notification'] as const) {
       const res=await interpolationCandidates(db,{...req,surface},access);
-      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='resolver_pending')).toBe(true);
+      expect(res.candidates.filter(c=>c.category==='reservation').every(c=>c.disabledReason?.code==='unsupported_surface')).toBe(true);
     }
   });
 
+});
+
+it('来店フォローでは、名前・店・日付・予約・情報欄・共通情報を選べる',async()=>{
+  const {candidates}=await interpolationCandidates(db,{...req,surface:'restaurant_followup'},access);
+  for(const category of ['name','store','date','reservation'] as const) {
+    const shown=candidates.filter(c=>c.category===category);
+    expect(shown.length,category).toBeGreaterThan(0);
+    expect(shown.every(c=>c.disabledReason===null),category).toBe(true);
+  }
+  expect(candidates.some(c=>/接続を準備|接続準備中/.test(c.disabledReason?.message??''))).toBe(false);
+});
+
+it('来店フォローの予約の日時と人数は、LINEの来店フォローで予約機能がある店だけに出す',async()=>{
+  const visit=async(patch:object)=>(await interpolationCandidates(db,{...req,...patch},access)).candidates.filter(c=>c.token.startsWith('{{var.restaurant_visit_'));
+  const shown=await visit({surface:'restaurant_followup'});
+  expect(shown.map(c=>c.token)).toEqual(['{{var.restaurant_visit_summary}}','{{var.restaurant_visit_date}}','{{var.restaurant_visit_time}}']);
+  expect(shown.every(c=>c.disabledReason===null&&c.perRecipient&&Boolean(c.example))).toBe(true);
+  for(const surface of ['chat','broadcast','reminder','template'] as const) expect(await visit({surface})).toEqual([]);
+  expect(await visit({surface:'restaurant_followup',media:'email'})).toEqual([]);
+  vi.mocked(accountFeatureAvailability).mockResolvedValue({effectiveEnabled:false} as Awaited<ReturnType<typeof accountFeatureAvailability>>);
+  expect(await visit({surface:'restaurant_followup'}).catch(()=>[])).toEqual([]);
 });
 
 it('送信で解決する経路だけ回答と日付生成を開放する',async()=>{
@@ -87,9 +108,9 @@ it('送信で解決する経路だけ回答と日付生成を開放する',async
     expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason).toBeNull();
     expect(response.capabilities).toEqual({dateOffset:true,daysUntil:true});
   }
-  for(const surface of ['friend_add','form_reply','scenario_question'] as const) {
+  for(const surface of ['ec_auto_line','nen_campaign','booking_notice','mileage_notification'] as const) {
     const response=await interpolationCandidates(db,{...req,surface},access);
-    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('resolver_pending');
+    expect(response.candidates.find(c=>c.category==='form_answer')?.disabledReason?.code).toBe('unsupported_surface');
   }
 });
 
@@ -104,4 +125,23 @@ it('リマインダは友だち情報・共通情報・回答・予約を選べ�
   }
   expect(response.candidates.find(c=>c.token==='{{field.photo}}')).toMatchObject({disabledReason:{code:'attachment_only'}});
   expect(response.capabilities).toEqual({dateOffset:false,daysUntil:false});
+});
+
+it.each(INTERPOLATION_SURFACES)('%s の公開種類と日付計算は送信経路に一致する',async surface=>{
+  const response=await interpolationCandidates(db,{...req,surface},access);
+  const unsupported=['ec_auto_line','nen_campaign','booking_notice','mileage_notification'].includes(surface);
+  expect(response.candidates.filter(c=>c.disabledReason===null).length>0).toBe(!unsupported);
+  expect(response.candidates.some(c=>c.disabledReason?.code==='resolver_pending')).toBe(false);
+  expect(response.capabilities).toEqual({dateOffset:!unsupported&&surface!=='reminder',daysUntil:!unsupported&&surface!=='reminder'});
+});
+
+it('友だち追加のあいさつでは、まだ誰も持っていない回答と予約だけを、理由を出して選ばせない',async()=>{
+  const layout=emptyLayout();layout.header=[{id:'block-a',name:'answer',label:'見本の質問',kind:'input',type:'text'}];
+  vi.mocked(listFormAnswerDefinitions).mockResolvedValue([{id:'form-a',name:'見本フォーム',layout:JSON.stringify(layout)}]);
+  vi.mocked(getFriendFieldsForScope).mockResolvedValue([{id:'field',field_key:'memo',name:'見本の欄',type:'text'}] as Awaited<ReturnType<typeof getFriendFieldsForScope>>);
+  const {candidates}=await interpolationCandidates(db,{...req,surface:'friend_add'},access);
+  const closed=candidates.filter(c=>c.category==='form_answer'||c.category==='reservation');
+  expect(new Set(closed.map(c=>c.category)).size).toBe(2);
+  expect(closed.every(c=>c.disabledReason?.code==='unsupported_surface'&&c.disabledReason.message.includes('あいさつが届かない'))).toBe(true);
+  for(const category of ['name','store','date','friend_field'] as const)expect(candidates.some(c=>c.category===category&&c.disabledReason===null)).toBe(true);
 });

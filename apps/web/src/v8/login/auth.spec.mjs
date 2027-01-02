@@ -24,7 +24,7 @@ for (const width of [1152,1440,1920]) test(`shared list tools and support action
     const url = new URL(route.request().url())
     return route.fulfill({ response: await route.fetch({ url: `http://127.0.0.1:${mockPort}${url.pathname}${url.search}` }) })
   })
-  for (const path of ['/auto-replies/runs?id=ar-2', '/friend-add-settings/runs', '/mileage/friends/detail?id=friend-1', '/ops/tenants', '/ops/support']) {
+  for (const path of ['/auto-replies/runs?id=ar-2', '/inflow-links/common/runs', '/mileage/friends/detail?id=friend-1', '/ops/tenants', '/ops/support']) {
     await page.goto(path)
     await expect(page.locator('[data-list-toolbar]').first()).toBeVisible()
     if (path === '/ops/support') await expect(page.getByRole('button', { name: '返信する', exact: true })).toBeVisible()
@@ -387,7 +387,7 @@ test('pass summary keeps real billing unavailable without counting simulation re
   await useIndustryFixture(page, 'lesson')
   await page.goto('/booking/menus?tab=passes')
   const card = page.locator('[data-kpi-presentation="band"][data-kpi-density]').filter({ has: page.locator('[data-kpi-label][title="引き落としの失敗"]') })
-  await expect(card).toContainText('自動の引き落としは未開始です')
+  await expect(card).toContainText('自動引き落としは未開始')
   await expect(card).not.toContainText('試験')
   await expect(card.locator('[data-kpi-number]')).toHaveText('—')
   for (const width of [1152, 1440, 1920]) {
@@ -435,7 +435,7 @@ for (const [savedStyle, style] of [['standard', 'restaurant'], ['restaurant', 's
     if (close === 'button') await selection.getByRole('button', { name: '閉じる', exact: true }).click()
     else if (close === 'escape') await page.keyboard.press('Escape')
     else await selection.locator('..').click({ position: { x: 2, y: 2 } })
-    await page.getByRole('button', { name: '破棄する', exact: true }).click()
+    await page.getByRole('dialog', { name: '保存していない変更があります', exact: true }).getByRole('button', { name: '保存せずに閉じる', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page).toHaveURL(/\/accounts$/)
     await page.reload()

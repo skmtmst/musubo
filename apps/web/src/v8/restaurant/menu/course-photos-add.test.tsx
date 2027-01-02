@@ -26,19 +26,19 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('コースの写真の欄', () => {
-  it('枠の中の［登録メディアから選択する］で選ぶ窓を開き、枚数を枠の下に出す', async () => {
+  it('枠の中の［画像を選ぶ］で選ぶ窓を開き、枚数を枠の下に出す', async () => {
     render(<CoursePhotos accountId="acc-a" photos={[photo('m1'), photo('m2')]} disabled={false} error={null} onChange={vi.fn()} />)
     expect(screen.getByText('2 / 5枚')).toBeTruthy()
-    expect((screen.getByRole('button', { name: '登録メディアから選択する' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: '画像を選ぶ' }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.getByTitle(/登録メディアに入れてから使います/)).toBeTruthy()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' })) })
     expect(screen.getByRole('dialog', { name: 'コースの写真を選ぶ' })).toBeTruthy()
     expect(screen.getByText('選んだ 2 / 5枚')).toBeTruthy()
   })
 
   it('5枚入っているときは、枠から足せない', () => {
     render(<CoursePhotos accountId="acc-a" photos={['a', 'b', 'c', 'd', 'e'].map(photo)} disabled={false} error={null} onChange={vi.fn()} />)
-    expect((screen.getByRole('button', { name: '登録メディアから選択する' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: '画像を選ぶ' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('枠へ入れたファイルは登録メディアへ入れ、検査を通ったら写真の最後に足す', async () => {

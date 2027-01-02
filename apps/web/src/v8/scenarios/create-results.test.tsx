@@ -7,7 +7,7 @@ import { forgetSessionSnapshot } from '@/lib/session-snapshot'
  * ★V8 シナリオを作る①（create.tsx・）と配信結果（results.tsx・）の動きの試験。
  * BEHAVIOR.md の主な動きを守る：
  * - 作る①：はじめは「時刻で指定」を選び、2方式の図を要約で読める。既存の下書きは保存済みの方式。
- *   閲覧のみには保存の操作を灰色と理由付きで残す。「この方式で保存する」で作って1通目へ進む。
+ *   閲覧のみには保存の操作を灰色と理由付きで残す。「次へ：1通目を設定する」で作って1通目へ進む。
  * - 配信結果：購読の状態の札（途中・送れずに止まった・読み終えた）と「何通目まで」。
  *   「…」は配信中・止まっている行だけ、閲覧のみには置かない。配信失敗の行だけ「失敗を再送」。
  */
@@ -166,7 +166,7 @@ describe('作る①（dnzqC）', () => {
     fireEvent.click(screen.getByRole('button', { name: 'シナリオを作るの説明' }))
     expect(screen.getByText('名前とフォルダを決め、配信方式を選んでから1通目を設定します。作ったあとは配信方式を変えられません。')).toBeTruthy()
     /* 押せる保存：作る時もシナリオ名が空のまま押せ、押すと作らずに欄を赤くして「保存できません」を出す。 */
-    const save = screen.getByRole('button', { name: /この方式で保存する/ }) as HTMLButtonElement
+    const save = screen.getByRole('button', { name: /次へ：1通目を設定する/ }) as HTMLButtonElement
     expect(save.disabled).toBe(false)
     expect(save.hasAttribute('data-permission-locked')).toBe(false)
     expect(save.getAttribute('aria-description')).toBeNull()
@@ -210,11 +210,11 @@ describe('作る①（dnzqC）', () => {
     expect((screen.getByRole('radio', { name: /経過時間で指定/ }) as HTMLInputElement).checked).toBe(true)
   })
 
-  test('この方式で保存する：名前と選んだ方式で作り、1通目へ進む', async () => {
+  test('次へ：1通目を設定する：名前と選んだ方式で作り、1通目へ進む', async () => {
     create.mockResolvedValue({ success: true, data: { id: 'new-1' } })
     render(<ScenarioCreateV8 />)
     fireEvent.change(screen.getByRole('textbox', { name: 'シナリオ名' }), { target: { value: '春のフォロー' } })
-    fireEvent.click(screen.getByRole('button', { name: /この方式で保存する/ }))
+    fireEvent.click(screen.getByRole('button', { name: /次へ：1通目を設定する/ }))
     await waitFor(() => expect(push).toHaveBeenCalledWith('/scenarios/first-step?id=new-1'))
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ name: '春のフォロー', deliveryMode: 'absolute_time' }))
   })
@@ -231,7 +231,7 @@ describe('作る①（dnzqC）', () => {
   test('編集鍵が無い担当者にも保存の操作を残し、共通の理由と帯で拒む', () => {
     role = verifiedStaffRole('staff')
     render(<ScenarioCreateV8 />)
-    const save = screen.getByRole('button', { name: /この方式で保存する/ })
+    const save = screen.getByRole('button', { name: /次へ：1通目を設定する/ })
     expect(save.hasAttribute('data-permission-locked')).toBe(true)
     expect(save.getAttribute('aria-disabled')).toBe('true')
     const draft = getPageAction({ name: /あとで決める/ })
@@ -301,7 +301,7 @@ describe('作る①：書きかけをシナリオの下書きの口へ残す（�
     fireEvent.change(screen.getByRole('textbox', { name: 'シナリオ名' }), { target: { value: '春のフォロー' } })
     await settle(2100)
     expect(drafts.size).toBe(1)
-    fireEvent.click(screen.getByRole('button', { name: /この方式で保存する/ }))
+    fireEvent.click(screen.getByRole('button', { name: /次へ：1通目を設定する/ }))
     await settle(0)
     expect(push).toHaveBeenCalledWith('/scenarios/first-step?id=new-1')
     expect(drafts.size).toBe(0)

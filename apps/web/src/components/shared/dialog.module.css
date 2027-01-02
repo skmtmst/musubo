@@ -441,8 +441,6 @@ html:root .panel[data-design-layout='stacked-centered'] .actions [data-variant='
   backdrop-filter: none;
 }
 
-:root .panel[data-confirm-first] .actions .buttonPair > button:last-of-type { order: -1; }
-
 :root .panel[data-design-layout^='stacked'] .close { width: var(--control-icon-size); height: var(--control-icon-size); min-height: 0; padding: 0; }
 
 :root .panel[data-footer-align='start'] .actions[data-dialog-action-pair] { grid-template-columns: auto minmax(0, 1fr); }
@@ -624,14 +622,15 @@ html:root .panel[data-confirmation='compact'][data-design-layout^='stacked'] > .
   :root .panel[data-footer-align='end'] .actions[data-dialog-action-pair] .buttonPair { grid-column: 1; justify-self: stretch; }
 }
 
-html:root .actions[data-dialog-action-pair][data-action-layout='inline'] { grid-template-columns: minmax(0, 1fr); }
-html:root .actions[data-action-layout='inline'] > .buttonPair {
+html:root .actions[data-dialog-action-pair]:is([data-action-layout='inline'], [data-action-layout='columns']) { grid-template-columns: minmax(0, 1fr); }
+html:root .actions:is([data-action-layout='inline'], [data-action-layout='columns']) > .buttonPair {
   grid-column: 1;
   width: 100%;
   flex-direction: row;
   align-items: center;
 }
-html:root .actions[data-action-layout='inline'] > .buttonPair > :is(button, a) { align-self: center; }
+html:root .actions:is([data-action-layout='inline'], [data-action-layout='columns']) > .buttonPair > :is(button, a) { align-self: center; }
+html:root .actions:is([data-action-layout='inline'], [data-action-layout='columns']) > .buttonPair > .designButton { width: auto; }
 
 .confirmReason { grid-column: 1 / -1; margin: 0; min-width: 0; text-align: center; color: var(--color-ink-secondary); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .missingReason { grid-column: 1 / -1; flex: 0 0 100%; width: 100%; min-width: 0; margin: 0; contain: none; }
@@ -824,3 +823,23 @@ html:root .panel > .content { align-items: stretch; }
 html:root .panel[data-has-error] > .content { padding-block-end: 0; }
 html:root .panel[data-has-error] > .content::after { content: none; }
 html:root .panel[data-has-error]:not([data-layout]):not([data-design-layout]) > [data-design-part='notice'] { margin: var(--space-16) var(--polish-space-section); }
+
+@media (max-width: 560px) {
+  html:root .actions[data-action-layout='columns'] > .buttonPair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+  html:root .actions[data-action-layout='columns'] > .buttonPair > :is(button, a) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--control-h);
+    padding: var(--space-8);
+    white-space: normal;
+    word-break: auto-phrase;
+    overflow-wrap: normal;
+    align-self: stretch;
+  }
+}

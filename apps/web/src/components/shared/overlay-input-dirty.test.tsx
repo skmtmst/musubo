@@ -11,11 +11,11 @@ test.each([Dialog, Drawer])('入力がある窓はdirtyの渡し忘れでも閉�
   fireEvent.change(screen.getByRole('textbox', { name: '名前' }), { target: { value: '編集中' } })
   fireEvent.click(screen.getByRole('button', { name: '閉じる', exact: true }))
   expect(close).not.toHaveBeenCalled()
-  expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('編集中')
   fireEvent.click(screen.getByRole('button', { name: '閉じる', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   expect(close).toHaveBeenCalledTimes(1)
 })
 test('元の入力へ戻したときは確認を挟まない', () => {
@@ -28,7 +28,7 @@ test('元の入力へ戻したときは確認を挟まない', () => {
   expect(close).toHaveBeenCalledTimes(1)
 })
 
-test('本文の編集欄も入力を破棄する前に確認する', () => {
+test('本文の編集欄も入力を保存せずに閉じる前に確認する', () => {
   const close = vi.fn()
   render(<Dialog open title="本文" onCancel={close}><div contentEditable role="textbox" aria-label="本文" suppressContentEditableWarning>元の本文</div></Dialog>)
   const input = screen.getByRole('textbox')
@@ -36,5 +36,5 @@ test('本文の編集欄も入力を破棄する前に確認する', () => {
   fireEvent.input(input)
   fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
   expect(close).not.toHaveBeenCalled()
-  expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
 })

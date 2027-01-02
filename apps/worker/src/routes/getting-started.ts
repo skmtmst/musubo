@@ -80,7 +80,8 @@ interface AccountRow {
 function accountStep(rows: AccountRow[], accountId: string | null, version: string | undefined): { state: StepState; reason?: string } {
   if (!rows.length) return { state: 'todo' };
   const selected = accountId && rows.find(row => row.id === accountId);
-  if (version !== 'v8' || !selected || selected.style !== 'restaurant') return { state: 'done' };
+  // version の無い前の呼び方とアカウント未指定は、登録の有無だけを返す。
+  if (version !== 'v8' || !selected) return { state: 'done' };
   if (!selected.is_active) return { state: 'stalled', reason: 'LINEアカウントが停止中です。LINEアカウント画面で稼働状態を確認してください。' };
   if (selected.webhook_ready === 1) return { state: 'done' };
   if (selected.webhook_ready === 0) return { state: 'stalled', reason: 'LINEのWebhookを有効にし、接続を確認してください。' };

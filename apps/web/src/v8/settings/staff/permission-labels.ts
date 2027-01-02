@@ -16,7 +16,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   '/broadcasts': '一斉配信',
   '/reminders': 'リマインダ',
   '/auto-replies': '自動応答',
-  '/friend-add-settings': '友だち追加時の配信',
+  '/friend-add-settings': '友だち追加URLの決まり',
   '/webinars': 'ウェビナー',
   '/templates': 'テンプレート',
   '/rich-menus': 'リッチメニュー',

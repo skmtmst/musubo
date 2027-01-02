@@ -230,20 +230,26 @@ export async function validateScenarioActionReferences(
     case 'event_booking': {
       if (!nonEmpty(c.eventId)) return { ok: true };
       const row = await db
-        .prepare(`SELECT e.line_account_id AS account_id, e.deleted_at, ${tenantOfAccountSql('e.line_account_id')} AS tenant_id FROM events e WHERE e.id = ?`)
+        .prepare(`SELECT e.line_account_id AS account_id, e.deleted_at, e.target_type, e.account_ids, ${tenantOfAccountSql('e.line_account_id')} AS tenant_id FROM events e WHERE e.id = ?`)
         .bind(c.eventId)
-        .first<{ account_id: string | null; deleted_at: string | null; tenant_id: string | null }>();
+        .first<{ account_id: string | null; deleted_at: string | null; target_type: string; account_ids: string | null; tenant_id: string | null }>();
       if (!row || row.deleted_at !== null) {
         return { ok: false, issue: { field: 'eventId', reason: 'missing', message: 'イベントが見つかりません。選び直してください。' } };
       }
       if (row.account_id !== scenarioAccountId && row.tenant_id !== scenarioTenantId) return otherTenant('eventId', 'イベント');
+      if (row.target_type === 'multi-account-dedup' && scenarioAccountId) {
+        try {
+          const accounts: unknown = JSON.parse(row.account_ids ?? '[]');
+          if (Array.isArray(accounts) && accounts.includes(scenarioAccountId)) return { ok: true };
+        } catch { /* Invalid account lists do not grant access. */ }
+      }
       if (scenarioAccountId && row.account_id !== scenarioAccountId) {
         return { ok: false, issue: { field: 'eventId', reason: 'cross-account', message: '別のLINEアカウントのイベントは使えません。' } };
       }
       return { ok: true };
     }
     default:
-      return { ok: false, issue: { field: '', reason: 'missing', message: `知らないアクション種別です: ${actionType}` } };
+      return { ok: false, issue: { field: '', reason: 'missing', message: '動作の種類を選び直してください。' } };
   }
 }
 

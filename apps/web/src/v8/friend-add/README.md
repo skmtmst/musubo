@@ -1,18 +1,20 @@
-> 文書：friend-add のコード案内｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：friend-add のコード案内｜区分：今の説明｜最終確認：2027-01-01（日本時間）
 
-# 友だち追加時の配信（V8）の動き：コードの入口
+# 友だち追加URLの決まり（V8）の動き：コードの入口
 
 現役の読み込み先を探す案内です。URL・保存・権限・失敗時の条件は下の動きの説明と要件を読み、ここへ複製しません。
 
 ## URLから本体へ
 
-- `/friend-add-settings` → [app/friend-add-settings/page.tsx](../../app/friend-add-settings/page.tsx)
+- `/inflow-links/common` → [app/inflow-links/common/page.tsx](../../app/inflow-links/common/page.tsx)
+- `/inflow-links/common/rules` → [app/inflow-links/common/rules/page.tsx](../../app/inflow-links/common/rules/page.tsx)
 
-本体：[editor.tsx](editor.tsx)、[list.tsx](list.tsx)
+本体：[common.tsx](common.tsx)、[editor.tsx](editor.tsx)、[entry-rules-section.tsx](entry-rules-section.tsx)、[list.tsx](list.tsx)
 
 ## 外に見せる名前（index.ts）
 
 - [index.ts](index.ts)：`FriendAddListV8`・`FriendAddEditorV8`・`resendSuppressionText`・`describeFriendAddFailure`・`MESSAGE_TYPE_LABEL`・`useCursorStack`
+- [public/entry-rules/index.ts](public/entry-rules/index.ts)：`EntryRulesSection`・`useEntryRules`・`ENTRY_KINDS`・`deliveryLines`・`entryMessageText`・`entrySelections`・`ruleMessage`・`shownRules`
 - [public/failure/index.ts](public/failure/index.ts)：`describeFriendAddFailure`
 - [public/flow/index.ts](public/flow/index.ts)：`MESSAGE_TYPE_LABEL`
 - [public/text/index.ts](public/text/index.ts)：`resendSuppressionText`
@@ -29,6 +31,8 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 ## 動きと試験
 
 - [BEHAVIOR.md](BEHAVIOR.md)
+- [entry-rules.test.ts](entry-rules.test.ts)
+- [entry-rules-section.test.tsx](entry-rules-section.test.tsx)
 - [list.test.tsx](list.test.tsx)
 - [use-cursor-stack.test.tsx](use-cursor-stack.test.tsx)
 

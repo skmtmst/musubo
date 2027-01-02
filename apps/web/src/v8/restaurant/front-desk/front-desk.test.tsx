@@ -115,7 +115,7 @@ describe('ウォークイン（E-3）', () => {
     fireEvent.focus(field)
     fireEvent.click(screen.getByRole('option', { name:'乳' }))
     fireEvent.click(screen.getByRole('button', { name:'キャンセル' }))
-    expect(await screen.findByText('入力を破棄しますか？')).toBeTruthy()
+    expect(await screen.findByText('保存していない変更があります')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
   })
 
@@ -257,7 +257,7 @@ it('電話予約は中央の窓で開き、入力中のキャンセルで破棄�
   expect(await screen.findByRole('dialog', { name: '電話予約を入れる' })).toBeTruthy()
   fireEvent.change(screen.getByRole('textbox', { name: 'お名前' }), { target: { value: '見本 太郎' } })
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(await screen.findByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(onClose).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   expect(screen.getByRole('textbox', { name: 'お名前' })).toHaveProperty('value', '見本 太郎')

@@ -6,7 +6,7 @@ import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 import { friendAddRules } from './friend-add-rules.js';
 
 /*
- * F8: 友だち追加時の配信の並べ替えを、まとめて並べ替える口
+ * F8: 友だち追加URLの決まりの並べ替えを、まとめて並べ替える口
  * PUT /api/friend-add-rules/order で行う。対象IDの全部・所属・区分・
  * expectedVersion の4点を厳密に見て、1つでも合わなければ 409 で止める。
  */

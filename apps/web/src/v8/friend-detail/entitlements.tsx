@@ -337,6 +337,12 @@ function bookingOf(json: string): string | null {
   try { return (JSON.parse(json) as { bookingId?: string }).bookingId ?? null } catch { return null }
 }
 
+/** だれ：担当者は名前、お客さまのオンライン購入は「お客さま」、予約の確定や取消で動いた物は「自動」。名前が分からない記録に内部の番号は出さない。 */
+export function actorLabel(event: Pick<BookingEntitlementEvent, 'action' | 'actor_type' | 'actor_name'>): string {
+  if (event.actor_type === 'staff') return event.actor_name?.trim() || '不明'
+  return event.action === 'grant' ? 'お客さま' : '自動'
+}
+
 /** 回数券の履歴（XrfOE）：残り・期限・使った と、誰がいつ何をしたか。 */
 export function EntitlementDrawer({ item, accountId, friendName, canEdit, onClose, onAdd }: {
   item: BookingEntitlementView | null
@@ -388,7 +394,7 @@ export function EntitlementDrawer({ item, accountId, friendName, canEdit, onClos
                             <span className={styles.cellSub}>{event.reason}</span>
                           </span></Td>
                           <Td><TruncatedText value={`${before ?? 0}→${after ?? 0}`} /></Td>
-                          <Td><TruncatedText value={event.actor_type === 'system' ? '予約' : event.actor_id} /></Td>
+                          <Td><TruncatedText value={actorLabel(event)} /></Td>
                         </Tr>
                       )
                     })}</tbody>

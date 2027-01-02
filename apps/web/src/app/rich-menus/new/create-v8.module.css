@@ -155,7 +155,7 @@
 }
 
 /* 画像の枠（MediaSlot）の幅。絵の置き場 180。 */
-/* 枠の中の［登録メディアから選択する］が切れない幅（カルーセルの画像の枠と同じ）。 */
+/* 枠の中の［画像を選ぶ］と案内が切れない幅（カルーセルの画像の枠と同じ）。 */
 .imageSlot { width: var(--tpl-carousel-media-first-w); flex-shrink: 0; }
 
 .imageMeta {
@@ -763,4 +763,10 @@
 .softNoticeActions {
   display: flex;
   gap: 8px;
+}
+
+/* スマホは見本の下に動きの一覧を置き、ボタンの名前を隠さない。 */
+@media (max-width: 639px) {
+  .reviewRow { flex-direction: column; }
+  .reviewFaces { width: 100%; flex: none; }
 }

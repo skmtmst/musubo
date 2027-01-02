@@ -47,6 +47,8 @@ vi.mock('@/lib/api', () => ({
   api: { friends: { list: fx.friendsList, get: fx.friendsGet }, staff: { list: fx.staffList }, uploads: { image: fx.uploadImage } },
   describeSaveFailure: (e: unknown) => (e instanceof Error ? e.message : '保存できませんでした。'),
 }))
+const enableQr = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/lib/visit-stamp-qr-reader', () => ({ enableStampQrReader: enableQr }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
 import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOperations } from './held-operation-memory'
@@ -97,6 +99,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('来店スタンプ（管理画面）', () => {
+  it('画面を開いただけで、お客さまの画面のQRの読み取りをオンにする。担当者が開いた時は頼まない', async () => {
+    enableQr.mockClear()
+    const first = render(<VisitStampsV8 />)
+    await waitFor(() => expect(enableQr).toHaveBeenCalledWith('acc-1'))
+    first.unmount(); enableQr.mockClear()
+    fx.role = verifiedStaffRole('staff')
+    render(<VisitStampsV8 />)
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2))
+    expect(enableQr).not.toHaveBeenCalled()
+  })
+
   it('カード一覧の読込中は未保存の変更として扱わない', () => {
     fx.cards.mockReturnValue(new Promise(() => {}))
     window.history.replaceState(null, '', '/visit-stamps?tab=settings')
@@ -379,7 +392,7 @@ describe('来店スタンプ（管理画面）', () => {
     const look = await openStampPart('カードの見た目')
     fireEvent.change(within(look).getByDisplayValue(card.name), { target: { value: '変えかけの名前' } })
     fireEvent.click(within(look).getByRole('button', { name: 'キャンセル' }))
-    fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存せずに閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'カードの見た目' })).toBeNull())
     expect(within(screen.getByRole('region', { name: '来店スタンプの設定' })).getByText(/^然 来店スタンプカード・/)).toBeTruthy()
     expect(fx.save).not.toHaveBeenCalled()

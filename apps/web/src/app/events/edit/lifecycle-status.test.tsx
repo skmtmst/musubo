@@ -49,11 +49,19 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); delete document.documentElement.dataset.theme; vi.useRealTimers() })
 
+/** 見出しの「…」を開いて、中の操作の名前を返す。 */
+function menuLabels() {
+  fireEvent.click(screen.getByRole('button', { name: 'イベントのその他の操作' }))
+  const labels = screen.getAllByRole('menuitem').map(item => item.textContent)
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+  return labels
+}
+
 describe('公開の状態（WEB318/319）', () => {
   it('申込の一覧へ表示中のイベントIDを渡す', async () => {
     net.getEvent.mockResolvedValue({ id: 'ev-1', lifecycle_status: 'published', is_published: 1 })
     render(<EditEventPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'その他の操作' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'イベントのその他の操作' }))
     expect((await screen.findByText('申込の一覧を見る')).closest('a')?.getAttribute('href')).toBe('/events/bookings?id=ev-1')
   })
   it('下書きの状態と公開する操作は見出しに並び、数の帯には重ねない', async () => {
@@ -79,7 +87,7 @@ describe('公開の状態（WEB318/319）', () => {
     const heading = document.querySelector('[data-template-region="heading"]')!
     await waitFor(() => expect(heading.textContent).toContain(label))
     expect(screen.queryByRole('button', { name: '一時停止する' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '公開状態の操作' })).toBeNull()
+    expect(menuLabels()).toEqual(['お客様表示を確認', '申込の一覧を見る'])
   })
 
   it('これからの枠があると公開中の札と一時停止の操作を表示する', async () => {
@@ -88,8 +96,10 @@ describe('公開の状態（WEB318/319）', () => {
     const pause = await screen.findByRole('button', { name: '一時停止する' })
     const heading = pause.closest('[data-template-region="heading"]')!
     await waitFor(() => expect(heading.textContent).toContain('公開中'))
-    expect(screen.getByRole('button', { name: '公開状態の操作' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'その他の操作' })).toBeTruthy()
+    /* 見出しの「…」は1つ。お客様の表示・申込の一覧・残りの公開状態の操作を全部持つ。 */
+    expect(heading.querySelectorAll('button[aria-haspopup="menu"]')).toHaveLength(1)
+    expect(within(heading as HTMLElement).getByRole('link', { name: '変更の影響を確認' }).getAttribute('href')).toBe('/events/change-review?id=ev-1')
+    expect(menuLabels()).toEqual(['お客様表示を確認', '申込の一覧を見る', 'イベントを終了する', '中止する'])
   })
 
   it('すべての枠の終了日時が過ぎた公開中イベントは開催終了の札と一時停止する操作を残し、イベントを終了するの確かめの窓で非表示と元に戻せないことを示す', async () => {
@@ -101,8 +111,7 @@ describe('公開の状態（WEB318/319）', () => {
     expect(pause.closest('[data-template-region="heading"]')?.textContent).toContain('開催終了')
     expect(screen.queryByRole('button', { name: '受付を終了する' })).toBeNull()
     expect(screen.queryByRole('button', { name: '終了する' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'その他の操作' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '公開状態の操作' }))
+    fireEvent.click(screen.getByRole('button', { name: 'イベントのその他の操作' }))
     const finishItem = await screen.findByRole('menuitem', { name: 'イベントを終了する' })
     expect(await screen.findByRole('menuitem', { name: '中止する' })).toBeTruthy()
     fireEvent.click(finishItem)
@@ -116,7 +125,7 @@ describe('公開の状態（WEB318/319）', () => {
     fireEvent.click(confirmButton)
     await waitFor(() => expect(net.setEventLifecycle).toHaveBeenCalledWith('acc-1', 'ev-1', expect.objectContaining({ to: 'ended' })))
     await waitFor(() => expect(screen.queryByRole('button', { name: '一時停止する' })).toBeNull())
-    expect(screen.queryByRole('button', { name: '公開状態の操作' })).toBeNull()
+    expect(menuLabels()).toEqual(['お客様表示を確認', '申込の一覧を見る'])
     expect(document.querySelector('[data-template-region="heading"]')?.textContent).toContain('終了')
   })
 
@@ -229,7 +238,7 @@ describe('公開の状態（WEB318/319）', () => {
     let fail!: (error: unknown) => void
     net.setEventLifecycle.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject })).mockResolvedValue({ lifecycle_status: 'cancelled' })
     render(<EditEventPage />)
-    fireEvent.click(await screen.findByRole('button', { name: '公開状態の操作' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'イベントのその他の操作' }))
     const cancel = await screen.findByRole('menuitem', { name: '中止する' })
     await act(async () => { cancel.click() })
     const dialog = screen.getByRole('alertdialog')

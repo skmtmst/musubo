@@ -28,11 +28,11 @@ export interface RestaurantLinkResponse {
 
 export function restaurantInitialOptions(params: URLSearchParams): RestaurantInitialOptions {
   const guests = Number(params.get('guestCount'));
-  return { date: params.get('date') ?? undefined, guestCount: Number.isInteger(guests) && guests >= 1 && guests <= 100 ? guests : 2, mine: params.get('view') === 'mine' };
+  return { date: params.get('date') ?? undefined, guestCount: Number.isInteger(guests) && guests >= 1 && guests <= 100 ? guests : 0, mine: params.get('view') === 'mine' };
 }
 
 export function restaurantLinkPath(token: string, initial?: RestaurantInitialOptions): string {
-  const query = initial ? `?${new URLSearchParams({ initial: '1', guestCount: String(initial.guestCount), ...(initial.mine ? { mine: '1', mineOnly: '1' } : {}), ...(initial.date ? { date: initial.date } : {}) })}` : '';
+  const query = initial && (initial.guestCount > 0 || initial.mine) ? `?${new URLSearchParams({ initial: '1', guestCount: String(initial.guestCount), ...(initial.mine ? { mine: '1', mineOnly: '1' } : {}), ...(initial.date ? { date: initial.date } : {}) })}` : '';
   return `/api/liff/restaurant/link/${encodeURIComponent(token)}${query}`;
 }
 

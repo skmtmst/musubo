@@ -7,8 +7,9 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RichMenuCreateV8 from '@/v8/rich-menus/new/create'
 import RichMenuDetailV8 from './detail'
+import { ApiError } from '@/lib/api'
 
-const net = vi.hoisted(() => ({ role: 'owner', get: vi.fn(), update: vi.fn(), unpublish: vi.fn(), deleteImpact: vi.fn(), push: vi.fn(), reconcile: vi.fn(), runs: vi.fn(), retry: vi.fn(), preview: vi.fn(), taps: vi.fn() }))
+const net = vi.hoisted(() => ({ role: 'owner', get: vi.fn(), openEdit: vi.fn(), discardEdit: vi.fn(), update: vi.fn(), unpublish: vi.fn(), deleteImpact: vi.fn(), push: vi.fn(), reconcile: vi.fn(), runs: vi.fn(), retry: vi.fn(), preview: vi.fn(), taps: vi.fn() }))
 const account = { id: 'account-1', name: '店A' }
 const group = {
   id: 'g1', accountId: 'account-1', name: 'メニュー', chatBarText: 'メニュー',
@@ -17,6 +18,8 @@ const group = {
   folderId: null, defaultOpen: true, version: 1, publicationGeneration: 3, confirmationRevision: 4,
   pages: [{ id: 'p1', orderIndex: 0, name: '1枚目', aliasId: '', lineRichmenuId: null, imageR2Key: 'img', imageContentType: 'image/jpeg', areas: [] }],
 }
+/** 公開中のメニューを直すための控え。番号は、元の番号に印が付く。 */
+const copy = { ...group, id: 'edit-g1', editsGroupId: 'g1', status: 'draft', defaultPageId: 'edit-p1', pages: [{ ...group.pages[0], id: 'edit-p1' }] }
 vi.mock('next/navigation', async () => {
   const base = (await import('@/test-utils/navigation-mock')).navigationMock()
   const router = { push: net.push, replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }
@@ -36,7 +39,7 @@ vi.mock('@/lib/api', async importOriginal => {
     forms: { ...actual.api.forms, list: async () => ({ success: true, data: [] }) },
     trackedLinks: { ...actual.api.trackedLinks, list: async () => ({ success: true, data: [] }) },
     richMenuGroups: { ...actual.api.richMenuGroups,
-      get: net.get, update: net.update, unpublish: net.unpublish, deleteImpact: net.deleteImpact,
+      get: net.get, openEdit: net.openEdit, discardEdit: net.discardEdit, update: net.update, unpublish: net.unpublish, deleteImpact: net.deleteImpact,
       list: async () => ({ success: true, data: [] }),
       previewTargets: net.preview,
       audienceSummary: net.preview,
@@ -55,6 +58,8 @@ beforeEach(() => {
   net.preview.mockReset().mockResolvedValue({ success: true, data: null })
   net.taps.mockReset().mockResolvedValue({ success: true, data: { byGroup: [] } })
   net.get.mockReset().mockResolvedValue({ success: true, data: group })
+  net.openEdit.mockReset().mockResolvedValue({ success: true, data: copy })
+  net.discardEdit.mockReset().mockResolvedValue({ success: true, data: { discarded: true } })
   net.update.mockReset().mockImplementation(async (_id, input) => ({ success: true, data: { ...group, ...input } }))
   net.unpublish.mockReset().mockResolvedValue({ success: true, data: { warnings: [] } })
   net.runs.mockReset().mockResolvedValue({ success: true, data: { runs: [] } })
@@ -175,14 +180,33 @@ describe('現役V8へ残す旧編集の動き', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: '順番を変更する' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '出す順番' })).toBeNull())
     fireEvent.click(getPageAction({ name: '下書きを保存' }))
-    await waitFor(() => expect(net.update).toHaveBeenCalledWith('g1', expect.objectContaining({ targetingPriority: 0 })))
+    await waitFor(() => expect(net.update).toHaveBeenCalledWith('edit-g1', expect.objectContaining({ targetingPriority: 0, pages: [expect.objectContaining({ id: 'edit-p1' })] })))
+    expect(net.openEdit).toHaveBeenCalledExactlyOnceWith('g1', group.version)
+  })
+  it('公開中のメニューは、直している途中と伝え、変更をやめると公開中の内容に戻る', async () => {
+    net.get.mockImplementation(async (id: string) => ({ success: true, data: id === 'edit-g1' ? { ...copy, name: '直しかけ' } : { ...group, editId: 'edit-g1' } }))
+    await act(async () => { root.render(<RichMenuCreateV8 editGroupId="g1" />) })
+    expect(await screen.findByText(/公開中のメニューを直しています。「公開する」を押すまで/)).toBeTruthy()
+    net.get.mockResolvedValue({ success: true, data: group })
+    fireEvent.click(screen.getByRole('button', { name: '変更をやめる' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog', { name: '直した内容を消しますか？' })).getByRole('button', { name: '変更を消す' }))
+    await waitFor(() => expect(net.discardEdit).toHaveBeenCalledExactlyOnceWith('g1'))
+    expect(await screen.findByText('公開中の内容に戻しました。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '変更をやめる' })).toBeNull()
+  })
+  it('公開中で保存できない返事を、ほかの人の更新と取り違えない', async () => {
+    net.update.mockRejectedValue(new ApiError(409, 'このメニューは公開中です。', 'RICH_MENU_PUBLISHED'))
+    await act(async () => { root.render(<RichMenuCreateV8 editGroupId="g1" />) })
+    fireEvent.click(getPageAction({ name: '下書きを保存' }))
+    expect(await screen.findByText(/このメニューは公開中です/)).toBeTruthy()
+    expect(screen.queryByText('ほかの人がこのメニューを更新しました')).toBeNull()
   })
   it('順番の窓を取り消すと元の値を保つ', async () => {
     const dialog = await openPriority()
     fireEvent.change(within(dialog).getByRole('textbox', { name: '出す順番' }), { target: { value: '1' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
-    const discard = await screen.findByRole('dialog', { name: '入力を破棄しますか？' })
-    fireEvent.click(within(discard).getByRole('button', { name: '破棄する' }))
+    const discard = await screen.findByRole('dialog', { name: '保存していない変更があります' })
+    fireEvent.click(within(discard).getByRole('button', { name: '保存せずに閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '出す順番' })).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: '順番を変更する' }))
     expect((screen.getByRole('textbox', { name: '出す順番' }) as HTMLInputElement).value).toBe('3')

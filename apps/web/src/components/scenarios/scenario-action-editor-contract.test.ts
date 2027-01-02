@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
+import contractCases from '../../../../worker/src/features/scenarios/scenario-action-contract-cases.json'
+import type { ScenarioAction } from '@/lib/api'
 import React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ActionEditor, { ACTION_KINDS } from './action-editor'
+import ActionEditor, { toDraftActions, ACTION_KINDS } from './action-editor'
 
 const net = vi.hoisted(() => ({
   list: vi.fn(),
@@ -70,8 +72,47 @@ afterEach(() => {
 })
 
 describe('送信後アクションの契約', () => {
+  it.each(contractCases)('画面の$actionTypeを各発火点で同じ意味の下書きへ写す', ({ actionType, config, draftType }) => {
+    for (const hook of ['step_sent', 'scenario_completed', 'choice_selected'] as const) {
+      const draft = toDraftActions([{
+        id: 'action', scenarioId: 'scenario', hook, stepId: hook === 'scenario_completed' ? null : 'step',
+        choiceIndex: hook === 'choice_selected' ? 0 : null, sortOrder: 0,
+        actionType: actionType as ScenarioAction['actionType'], config, condition: null, repeatOnRefire: true,
+      }]);
+      expect(draft.map(action => action.type)).toEqual(draftType ? [draftType] : []);
+      expect(draft[0]?.params).toEqual(config);
+      if (draftType) expect(draft[0]).toMatchObject({ hook, choiceKey: hook === 'choice_selected' ? '0' : null });
+    }
+  });
+
+  it.each([false, true])('移動先の保存で同じIDの古い控えを残さない（入替=%s）', async (swap) => {
+    const a = { id: 'a', scenarioId: 'sc-1', hook: 'choice_selected' as const, stepId: 'step', choiceIndex: 1, sortOrder: 0, actionType: 'send_message' as const, config: { content: 'ありがとう' }, condition: null, repeatOnRefire: true };
+    net.list.mockResolvedValue({ success: true, data: [a] });
+    net.draft.mockResolvedValue({ success: true, data: { version: 3, afterActions: [
+      { id: 'a', hook: 'choice_selected', stepId: 'step', choiceKey: '0', type: 'send_message', params: { content: '旧本文' } },
+      ...(swap ? [{ id: 'b', hook: 'choice_selected', stepId: 'step', choiceKey: '1', type: 'send_message', params: { content: '別の動作' } }] : []),
+    ] } });
+    render(React.createElement(ActionEditor, { scenarioId: 'sc-1', hook: 'choice_selected', stepId: 'step', choiceIndex: 1, title: '動作', onClose: vi.fn() }));
+    fireEvent.click(await screen.findByRole('button', { name: /ありがとう|メッセージ/ }));
+    fireEvent.click(await screen.findByRole('switch', { name: /発動2回目以降も実行する/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'このアクションを反映' }));
+    await waitFor(() => expect(net.saveDraft).toHaveBeenCalled());
+    const payload = net.saveDraft.mock.calls.at(-1)?.[1];
+    expect(payload.afterActions.filter((action: { id: string }) => action.id === 'a')).toHaveLength(1);
+    expect(payload.afterActions.find((action: { id: string }) => action.id === 'a').choiceKey).toBe('1');
+  });
+
+  it('既存の再開操作を新規開始に変えず、解除と対象日を失わない', () => {
+    const base = { id: 'a', scenarioId: 's', hook: 'scenario_completed' as const, stepId: null, choiceIndex: null, sortOrder: 0, condition: null, repeatOnRefire: true };
+    expect(toDraftActions([{ ...base, actionType: 'scenario', config: { op: 'resume_previous', scenarioId: 'old' } }])[0]).toMatchObject({ type: 'scenario', params: { op: 'resume_previous', scenarioId: 'old' } });
+    for (const op of ['stop', 'cancel']) {
+      expect(toDraftActions([{ ...base, actionType: 'reminder', config: { reminderId: 'r', op, targetDate: '2099-01-01' } }])[0])
+        .toMatchObject({ type: 'stop_reminder', params: { reminderId: 'r', op, targetDate: '2099-01-01' } });
+    }
+  });
+
   it('作れる動作9種類を定義し、メッセージ・テンプレート・リマインダ・イベント予約を含む', () => {
-    expect(ACTION_KINDS).toHaveLength(9)
+    expect(ACTION_KINDS.map(kind => kind.type).sort()).toEqual(contractCases.map(item => item.actionType).sort())
     const types = ACTION_KINDS.map((k) => k.type)
     expect(types).toContain('send_message')
     expect(types).toContain('send_template')

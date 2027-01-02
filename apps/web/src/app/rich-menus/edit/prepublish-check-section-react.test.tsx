@@ -134,17 +134,18 @@ describe('公開の前の確認', () => {
     expect(net.confirmDevice).not.toHaveBeenCalled()
   })
 
-  it('LINEの検査を通すと結果が出る', async () => {
+  it('musuboの確かめが通ると、押さなくても続けてLINEの検査を通し、結果が出る', async () => {
     net.checkResult = unchecked()
     await act(async () => {
       root.render(<RichMenuCreateV8 editGroupId="g1" />)
     })
     await flush()
 
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1]) })
-    await flush()
     expect(net.validatePublish).toHaveBeenCalledExactlyOnceWith('g1')
     expect(container.textContent).toContain('LINEに送れる形です。')
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1]) })
+    await flush()
+    expect(net.validatePublish).toHaveBeenCalledTimes(2)
   })
 
   it('読めないときは読み込めなかったとだけ出す', async () => {

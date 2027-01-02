@@ -33,9 +33,11 @@ export function PartySummary({ party, first, withFee = false }: { party: PartySt
  * 2 人目以降は「1 人目と同じ」が初めから選ばれていて、別のメニューを選べるのは店が人数 2 以上を許したメニューだけ。
  * 進む操作は下の帯（合計つき）にだけ置く。
  */
-export default function PartyMenuStep({ menu, party, onParty, onChangeMenu }: {
+export default function PartyMenuStep({ menu, party, chosen = true, onChoose, onParty, onChangeMenu }: {
   menu: MenuItem;
   party: PartyState;
+  chosen?: boolean;
+  onChoose?: () => void;
   onParty: (next: PartyState) => void;
   /** 1 人目のメニューを選び直す。 */
   onChangeMenu: () => void;
@@ -55,10 +57,11 @@ export default function PartyMenuStep({ menu, party, onParty, onChangeMenu }: {
       <h2 className="text-xl font-bold text-ink">メニューを選んでください</h2>
       {max > 1 ? (
         <Card className="space-y-2.5 p-3.5">
-          <h3 className="text-sm font-bold text-ink">何人で予約しますか</h3>
+          <h3 className="text-sm font-bold text-ink">何名さまですか？</h3>
+          {!chosen && <p className="text-xs text-liff-sub">人数を選ぶと、空いている日が出ます</p>}
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="人数">
             {Array.from({ length: Math.min(max, 3) }, (_, i) => i + 1).map((n) => (
-              <Button key={n} variant="option" selected={party.size === n} aria-pressed={party.size === n} onClick={() => onParty(resize(party, n))}>
+              <Button key={n} variant="option" selected={chosen && party.size === n} aria-pressed={chosen && party.size === n} onClick={() => { onChoose?.(); onParty(resize(party, n)); }}>
                 <span className="w-full text-center text-sm font-bold">{`${n} 人`}</span>
               </Button>
             ))}

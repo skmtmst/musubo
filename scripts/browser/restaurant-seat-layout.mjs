@@ -164,7 +164,7 @@ function measurePick() {
 function measureCards() {
   const { rect, visual, label } = window.__inspect();
   const list = document.querySelector('ul[aria-label="コース"]');
-  return [...list.querySelectorAll(':scope > li > button')].map((card) => {
+  return [...list.querySelectorAll(':scope > li button[aria-pressed]')].map((card) => {
     const cs = getComputedStyle(card), r = rect(card), v = visual(card), name = card.querySelector('[data-choice-name]') ?? card.querySelector('span span');
     const media = card.querySelector('[data-choice-media]'), meta = card.querySelector('[data-choice-meta]'), mark = card.querySelector('[data-choice-indicator]');
     const nameBox = rect(name);
@@ -287,7 +287,13 @@ try {
     const shoot = (name) => page.screenshot({ path: join(out, `${tag}-${name}.png`), mask: [page.locator('#seat-name'), page.locator('header p[title]')], maskColor: '#111214' });
     const settle = async () => { await page.evaluate(() => document.fonts.ready); await page.locator('.liff-step').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))); };
     await page.goto(`${base}/?liffId=fixture&page=restaurant&token=tok`);
-    await page.getByRole('heading', { name: '人数と日時を選んでください' }).waitFor({ timeout: 20000 });
+    await page.getByRole('heading', { name: '何名さまですか？' }).waitFor({ timeout: 20000 });
+    // 人数は未選択で開く。人数を選ぶまで日にちと時刻は出ない。
+    await page.getByText('人数を選ぶと、空いている日が出ます').waitFor();
+    const timesBeforeGuests = await page.getByRole('radiogroup', { name: '時刻' }).count();
+    await page.getByRole('button', { name: '人数を増やす' }).click();
+    await page.getByRole('button', { name: '人数を増やす' }).click();
+    await page.getByText('2名', { exact: true }).waitFor();
     await page.getByRole('radio', { name: '19:00 空きあり' }).click();
     await page.getByText('12/16（水）は定休日のため選べません').waitFor();
     await settle();
@@ -325,6 +331,7 @@ try {
     const allergyEdge = await allergyGroup.evaluate((el) => { const c = getComputedStyle(el); return ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'marginLeft', 'marginRight'].filter((k) => parseFloat(c[k]) !== 0).map((k) => `${k}=${c[k]}`); });
     if (shots) await shoot('4-allergy');
     const faults = [...pick.faults, ...cardFaults(seatOnly, photoCourse)];
+    if (timesBeforeGuests) faults.push('人数を選ぶ前に時刻が出ている');
     if (pick.count !== 21) faults.push(`時刻の札の数が21でない ${pick.count}`);
     if (seatOnly.length !== 4 || photoCourse.length !== 4) faults.push(`コースのカードの数が4でない ${seatOnly.length}/${photoCourse.length}`);
     if (pickBottom.covered) faults.push(`日時の段の最後の行が下の帯に隠れる ${pickBottom.last}>${pickBottom.barTop}`);

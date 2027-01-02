@@ -441,9 +441,9 @@ it('フォーム名の変更窓は破棄の確認を一度だけ出す', async (
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   await act(async () => { ([...dialog.querySelectorAll('button')].find(button => button.textContent === 'キャンセル') as HTMLButtonElement).click() })
-  const confirmation = [...document.querySelectorAll('[role="dialog"]')].find(element => element.textContent?.includes('入力を破棄しますか？'))!
+  const confirmation = [...document.querySelectorAll('[role="dialog"]')].find(element => element.textContent?.includes('保存していない変更があります'))!
   expect(confirmation).toBeTruthy()
-  await act(async () => { ([...confirmation.querySelectorAll('button')].find(button => button.textContent === '破棄する') as HTMLButtonElement).click() })
+  await act(async () => { ([...confirmation.querySelectorAll('button')].find(button => button.textContent === '保存せずに閉じる') as HTMLButtonElement).click() })
   expect(document.body.textContent).not.toContain('保存していない変更があります')
   expect(document.body.textContent).not.toContain('回答者に表示されるフォーム名も変わります')
 })

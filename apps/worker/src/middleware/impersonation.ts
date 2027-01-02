@@ -186,14 +186,69 @@ export const piiMaskMiddleware: MiddlewareHandler<Env> = async (c, next) => {
 //   解約・権限者の削除・LINE 公式アカウントの削除
 // ---------------------------------------------------------------------------
 
-const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
+export const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
   ['POST', /^\/api\/instagram\/(?:messages\/[^/]+\/reply|conversations\/[^/]+\/resolve)$/],
   ['POST', /^\/api\/chats\/[^/]+\/(?:send|send-combined|messages|schedule)$/],
-  ['POST', /^\/api\/(?:hq\/)?broadcasts\/[^/]+\/(?:send|correction)$/],
+  ['POST', /^\/api\/(?:hq\/)?broadcasts\/[^/]+\/(?:send|send-segment|test-send|correction|resume|retry-failed|ab-test\/choose|targets\/[^/]+\/retry)$/],
   ['POST', /^\/api\/restaurant-test\/google\/reviews\/[^/]+\/reply$/],
   ['POST', /^\/api\/restaurant-test\/google\/posts\/[^/]+\/(?:publish|instagram\/retry)$/],
   ['POST', /^\/api\/restaurant-test\/google\/changes\/[^/]+\/send$/],
   ['POST', /^\/api\/restaurant-test\/followups\/[^/]+\/(?:request-start|engines\/[^/]+\/(?:test-send|start))$/],
+  ['POST', /^\/api\/(?:scenarios|reminders)\/[^/]+\/(?:test-send|enroll\/[^/]+)$/],
+  ['POST', /^\/api\/reminders\/[^/]+\/registrants\/[^/]+\/resume$/],
+  ['POST', /^\/api\/(?:reminder-runs|friend-add-runs|automation-runs)\/[^/]+\/retry$/],
+  ['POST', /^\/api\/(?:friend-add-rules\/[^/]+|ec-commerce|nen-campaigns(?:\/columns\/[^/]+)?)\/test-send$/],
+  ['POST', /^\/api\/support\/email\/threads\/[^/]+\/reply$/],
+  ['POST', /^\/api\/getting-started\/first-message\/send$/],
+  ['POST', /^\/api\/booking\/admin\/payments\/[^/]+\/send-link$/],
+  ['POST', /^\/api\/hq\/(?:templates\/[^/]+\/(?:test-send|distribute)|media\/[^/]+\/deliver)$/],
+  ['POST', /^\/api\/restaurant-test\/google\/posts\/[^/]+\/remove$/],
+  ['POST', /^\/api\/rich-menu-groups\/[^/]+\/(?:publish|unpublish|apply-to-tag)$/],
+  ['POST', /^\/api\/rich-menus(?:\/[^/]+\/(?:default|image))?$/],
+  ['DELETE', /^\/api\/rich-menus\/[^/]+$/],
+  ['POST', /^\/api\/friends\/[^/]+\/rich-menu$/],
+  ['DELETE', /^\/api\/friends\/[^/]+\/rich-menu$/],
+  ['POST', /^\/api\/scenarios\/[^/]+\/steps\/[^/]+\/test-send$/],
+  ['POST', /^\/api\/nen-campaigns\/columns\/[^/]+\/deliver$/],
+  ['POST', /^\/api\/hq\/(?:style-starter-sets\/[^/]+\/distribute|banners\/images\/[^/]+\/deliver)$/],
+  ['POST', /^\/api\/automations\/[^/]+\/test$/],
+  ['POST', /^\/api\/scenario-subscriptions\/[^/]+\/(?:resume|retry|move)$/],
+  ['POST', /^\/api\/friends\/[^/]+\/messages$/],
+  ['POST', /^\/api\/friends\/bulk-runs(?:\/[^/]+\/(?:approve|retry))?$/],
+  ['POST', /^\/api\/broadcasts\/[^/]+\/approval-approve$/],
+  ['PATCH', /^\/api\/chats\/[^/]+\/scheduled\/[^/]+$/],
+  ['POST', /^\/api\/line-notifications\/(?:deliveries\/[^/]+\/resend|customer-definitions\/[^/]+\/test)$/],
+  ['POST', /^\/api\/nen-campaigns\/deliveries\/(?:[^/]+\/retry|pending-now)$/],
+  ['POST', /^\/api\/webinars\/[^/]+\/notifications\/test$/],
+  ['POST', /^\/api\/mileage\/entries\/[^/]+\/notification-retry$/],
+  ['POST', /^\/api\/booking\/admin\/bookings\/[^/]+\/(?:notifications\/[^/]+\/retry|sync\/retry|calendar\/rewrite)$/],
+  ['POST', /^\/api\/restaurant-test\/delivery\/orders\/[^/]+\/(?:accept|reject|cancel)$/],
+  ['POST', /^\/api\/restaurant-test\/delivery\/menu-items\/bulk-sold-out$/],
+  ['DELETE', /^\/api\/rich-menu-groups\/external\/[^/]+$/],
+  ['POST', /^\/api\/rich-menu-groups\/[^/]+\/(?:publish-runs\/[^/]+\/retry|schedule|test-apply(?:\/revert)?)$/],
+  ['POST', /^\/api\/integrations\/google-calendar\/book$/],
+  ['POST', /^\/api\/(?:auto-reply-runs|line-webhook-events)\/[^/]+\/retry$/],
+  ['POST', /^\/api\/webhooks\/(?:outgoing\/[^/]+\/test|interactions\/(?:[^/]+\/retry|retry-failed))$/],
+  ['POST', /^\/api\/nen-members\/(?:rich-menu\/install|photos\/[^/]+\/notification\/retry)$/],
+  ['POST', /^\/api\/ec-commerce\/action-executions\/[^/]+\/retry$/],
+  ['POST', /^\/api\/forms\/[^/]+\/submissions\/[^/]+\/retry-effects$/],
+  ['POST', /^\/api\/meet-consultations$/],
+  ['POST', /^\/api\/scenarios\/[^/]+\/question-answers\/[^/]+\/resume$/],
+  ['POST', /^\/api\/staff\/[^/]+\/(?:resend-invite|resend-invitation)$/],
+  ['POST', /^\/api\/events\/admin\/(?:events\/[^/]+\/bookings\/[^/]+\/(?:decide|cancel)|occurrences\/[^/]+\/waitlist\/promote)$/],
+  ['POST', /^\/api\/booking\/admin\/calendar-sync\/retry$/],
+  ['PATCH', /^\/api\/booking\/admin\/requests\/[^/]+$/],
+  ['PUT', /^\/api\/nen-members\/photos\/[^/]+\/review$/],
+  ['POST', /^\/api\/nen-members\/photos\/decisions\/bulk$/],
+  ['POST', /^\/api\/mileage\/adjustment-approvals\/[^/]+\/approve$/],
+  ['POST', /^\/api\/restaurant-test\/delivery\/intake\/(?:stop|resume)$/],
+  ['POST', /^\/api\/restaurant-test\/delivery\/ubereats\/stores\/select$/],
+  ['PUT', /^\/api\/integrations\/google-calendar\/bookings\/[^/]+\/status$/],
+  ['POST', /^\/api\/affiliate-statements(?:\/[^/]+\/resend-notice)?$/],
+  ['POST', /^\/api\/staff$/],
+  ['POST', /^\/api\/events\/admin\/events\/[^/]+\/change-review\/apply$/],
+  ['POST', /^\/api\/integrations\/google-sheets\/sync$/],
+  ['POST', /^\/api\/visit-stamps\/qr-reader$/],
   ['POST', /^\/v2\/bot\/message\//],
   ['DELETE', /^\/api\/staff(?:\/|$)/],
   ['DELETE', /^\/api\/line-accounts(?:\/|$)/],
@@ -205,4 +260,27 @@ const FORBIDDEN_WHILE_IMPERSONATING: Array<[string, RegExp]> = [
 export function isForbiddenWhileImpersonating(method: string, path: string): boolean {
   const upper = method.toUpperCase();
   return FORBIDDEN_WHILE_IMPERSONATING.some(([m, re]) => m === upper && re.test(path));
+}
+
+/** 予約を残す更新も対象。下書きとして保存する場合は許可する。 */
+export function forbidsBroadcastReservation(body: { saveAsDraft?: unknown; scheduledAt?: unknown }, existingStatus?: string): boolean {
+  return body.saveAsDraft !== true && (body.scheduledAt !== undefined ? Boolean(body.scheduledAt) : existingStatus === 'scheduled');
+}
+
+export function impersonationDeniedMessage(method: string, path: string): string {
+  if (method === 'DELETE' && /^\/api\/(?:staff|line-accounts|accounts)(?:\/|$)/.test(path)) return '代理ログイン中は権限者・LINEアカウントを削除できません';
+  if (path.includes('/billing/') || /^\/api\/tenants\//.test(path)) return '代理ログイン中は契約・利用状態を変更できません';
+  return '代理ログイン中は送信・配信予約・公開・外部サービスへの書き込みはできません';
+}
+
+/** 同じ入口でローカル状態の整理と外部送信を兼ねるものは本文で分ける。 */
+export function forbidsConditionalOutbound(method: string, path: string, body: Record<string, unknown>): boolean {
+  if (method === 'POST' && /^\/api\/rich-menu-groups\/[^/]+\/reconcile$/.test(path)) return body.dryRun === false;
+  if (method === 'POST' && /^\/api\/line-notifications\/deliveries\/[^/]+\/retry$/.test(path)) return body.action !== 'resolve' && body.action !== 'reopen';
+  if (method === 'POST' && path === '/api/mileage/adjustments') return body.notifyFriend === true;
+  return false;
+}
+
+export function hasConditionalOutbound(method: string, path: string): boolean {
+  return method === 'POST' && (path === '/api/mileage/adjustments' || /^\/api\/rich-menu-groups\/[^/]+\/reconcile$/.test(path) || /^\/api\/line-notifications\/deliveries\/[^/]+\/retry$/.test(path));
 }

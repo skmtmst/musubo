@@ -37,6 +37,14 @@ describe('はじめにやること：予約の流れを試す', () => {
 
   const follow = () => sqlite.raw.prepare(`INSERT INTO friends(id,line_user_id,line_account_id,is_following) VALUES('friend-a','U-owner','account-a',1)`).run();
 
+  it.each(['pending','unknown','succeeded'] as const)('標準の確定カードは送達成功だけを完了と数える: %s',async status=>{
+    follow();await readBookingTrial(db,scope,START);reserve('mine');
+    sqlite.raw.prepare(`INSERT INTO workflow_steps(scope_id,process_kind,subject_id,step_key,retry_key,input_json,max_attempts,status,created_at,updated_at)
+      VALUES('line:account-a','booking_line_delivery','restaurant-confirmation:mine:1','send','retry',?,4,?,0,0)`)
+      .run(JSON.stringify({snapshot:{kind:'restaurant_confirmation',route:'standard',reservationId:'mine'}}),status);
+    expect((await readBookingTrial(db,scope,START+400_000)).steps.notice).toBe(status==='succeeded');
+  });
+
   it('友だちになっていないときは何も済みにせず、友だち追加の行き先を返す', async () => {
     const state = await readBookingTrial(db, scope, START);
     expect(state.steps).toEqual({ friend: false, booking: false, notice: false, ledger: false });

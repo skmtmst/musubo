@@ -6,7 +6,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 
-const net = vi.hoisted(() => ({ createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn(), me: vi.fn() }))
+const net = vi.hoisted(() => ({ list: vi.fn(async () => ({ success: true as boolean, data: [{ id: 'rule-1', priority: 6, lineAccountId: 'account-a' }] })), createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn(), me: vi.fn() }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, autoReplies: { ...actual.api.autoReplies, ...net }, staff: { ...actual.api.staff, me: net.me } } }
@@ -97,7 +97,7 @@ it('下書き作成を待つ間のread切替で確認・公開を送らず、作
   let release!: (value: typeof made) => void
   net.createDraft.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   render(<QuickCreate accountId="account-a" {...callbacks} />); fill()
-  act(() => { fireEvent.click(saveButton()) })
+  await act(async () => { fireEvent.click(saveButton()) })
   restrict('read-proxy'); await act(async () => { release(made) })
   expect(net.createDraft).toHaveBeenCalledTimes(1); expect(net.conflicts).not.toHaveBeenCalled(); expect(net.publishDraft).not.toHaveBeenCalled()
   expect(callbacks.onCreated).not.toHaveBeenCalled()

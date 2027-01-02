@@ -1,3 +1,4 @@
+import type { RestaurantFollowupTrigger } from '@line-crm/shared';
 import { hasDatabaseTable } from './schema-presence.js';
 import { activeTenantLineAccountSql, type V6WriteGuard } from '@line-crm/db';
 import { buildExecutionPlan, parseActions, type ActionDefinition } from '../features/automations/automation-plan/index.js';
@@ -106,7 +107,7 @@ function publicationSnapshotQuery(engine:FollowupEngine,sql:string){
 export type FollowupEngineGate = { managed: false; allowed: true } | {
   managed: true; allowed: false;
 } | {
-  managed: true; allowed: true; storeId: string; trigger: string;
+  managed: true; allowed: true; storeId: string; trigger: RestaurantFollowupTrigger;
   snapshot: FollowupEngineSnapshot; guard: V6WriteGuard;
 };
 
@@ -148,7 +149,7 @@ async function readFollowupEngineGateUncached(db: D1Database, input: {
       AND ${state} AND ${activeTenantLineAccountSql('la.id')}) AND ${snapshot.guard.sql}`;
   const binds = [input.targetId,input.engine,input.lineAccountId,input.versionId,snapshot.contentHash,...snapshot.guard.binds];
   if (!await db.prepare(`SELECT 1 WHERE ${sql}`).bind(...binds).first()) return {managed:true,allowed:false};
-  return {managed:true,allowed:true,storeId:target.store_id,trigger:target.trigger,snapshot,guard:{sql,binds}};
+  return {managed:true,allowed:true,storeId:target.store_id,trigger:target.trigger as RestaurantFollowupTrigger,snapshot,guard:{sql,binds}};
 }
 
 export type FollowupApprovalScope=Map<string,Promise<FollowupEngineGate>>;

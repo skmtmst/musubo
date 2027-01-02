@@ -85,7 +85,7 @@ export default function CarouselImage({ url, disabled, maxMB = 10, upload, onUpl
             onUploaded('')
           },
         }
-        /* 登録メディアから選べる店の画面は、枠の中に［登録メディアから選択する］を置く。統括は今までの小さい枠。 */
+        /* 登録メディアから選べる店の画面は、枠の中の［画像を選ぶ］で選ぶ窓を開く。統括は端末から選ぶ。 */
         return onMediaPick
           ? <MediaSlot {...slot} kind="image" size="compact" framePart="image-frame" onMediaPick={onMediaPick} dropsToLibrary={dropsToLibrary} />
           : <ImageFrame {...slot} />

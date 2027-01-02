@@ -383,7 +383,7 @@ export default function ClosuresBoard({ ctx, accountId, today, canWrite, canGoog
             <IconButton aria-label="前の月" className={styles.monthStep} onClick={() => setMonth((m) => shiftMonth(m, -1))}><ChevronLeft size={16} aria-hidden="true" /></IconButton>
             <h2 className={styles.monthTitle} aria-live="polite">{monthTitle(month)}</h2>
             <IconButton aria-label="次の月" className={styles.monthStep} onClick={() => setMonth((m) => shiftMonth(m, 1))}><ChevronRight size={16} aria-hidden="true" /></IconButton>
-            <Button onClick={() => setMonth(today.slice(0, 7))} disabled={month === today.slice(0, 7)}>今月</Button>
+            <Button onClick={() => setMonth(today.slice(0, 7))} lockedReason={month === today.slice(0, 7) ? '今月を表示しています' : undefined}>今月</Button>
             <span className={styles.spacer} />
             <ul className={styles.legend} aria-label="色の見方">
               <li className={styles.legendItem}><span className={`${styles.swatch} ${styles.swatchClosed}`} aria-hidden="true" />臨時休業</li>

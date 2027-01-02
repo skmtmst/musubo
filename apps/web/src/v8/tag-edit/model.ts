@@ -63,7 +63,7 @@ const WHEN_USED = [
   { key: 'events', kind: 'event', label: 'イベント' },
   { key: 'affiliateOffers', kind: 'affiliate_offer', label: '紹介の特典' },
   { key: 'analyticsFunnels', kind: 'analytics_funnel', label: '分析の流れ' },
-  { key: 'friendAddSettings', kind: 'friend_add_setting', label: '友だち追加時の配信' },
+  { key: 'friendAddSettings', kind: 'friend_add_setting', label: '友だち追加URLの決まり' },
 ] as const
 
 /**

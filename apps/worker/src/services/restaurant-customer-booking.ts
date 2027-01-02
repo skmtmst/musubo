@@ -498,7 +498,7 @@ async function storeSeatsParty(db: D1Database, storeId: string, count: number): 
 export async function customerCourse(db: D1Database, storeId: string, courseId?: string | null): Promise<import('@line-crm/shared').RestaurantCustomerCourse | null | undefined> {
   if (courseId == null || courseId === '') return null;
   if (typeof courseId !== 'string') return undefined;
-  const row = await db.prepare("SELECT id,name,duration_minutes,price,allergens_json,service_periods_json FROM rt_menu_items WHERE id=? AND store_id=? AND kind='course' AND status='active'").bind(courseId,storeId).first<{id:string;name:string;duration_minutes:number|null;price:number;allergens_json:string;service_periods_json:string|null}>();
+  const row = await db.prepare("SELECT id,name,duration_minutes,price,description,allergens_json,service_periods_json FROM rt_menu_items WHERE id=? AND store_id=? AND kind='course' AND status='active'").bind(courseId,storeId).first<{id:string;name:string;duration_minutes:number|null;price:number;description:string|null;allergens_json:string;service_periods_json:string|null}>();
   if (!row || !Number.isSafeInteger(row.duration_minutes) || row.duration_minutes! < 1 || row.duration_minutes! > 1440) return undefined;
-  return {id:row.id,name:row.name,durationMinutes:row.duration_minutes!,price:row.price,allergens:JSON.parse(row.allergens_json),servicePeriods:coursePeriods(row.service_periods_json)};
+  return {id:row.id,name:row.name,durationMinutes:row.duration_minutes!,price:row.price,description:row.description,allergens:JSON.parse(row.allergens_json),servicePeriods:coursePeriods(row.service_periods_json)};
 }

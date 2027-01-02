@@ -20,6 +20,7 @@ import { notifyToast } from '@/components/shared/toast'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import { api, ApiError, type FriendAddRule } from '@/lib/api'
 import { useAccount } from '@/contexts/account-context'
+import { ENTRY_RULE_CRUMBS } from '@/lib/entry-rule-paths'
 import { useStaffRole, loadStaffIdentity } from '@/lib/staff-role'
 import { resendSuppressionText, routeTargetText } from '@/v8/friend-add/public/text/index'
 import { actionSummaryText, blockedReason, canPublish, firstSendText, idempotencyKeyFor, PUBLISH_STEPS, editStepHref } from './flow'
@@ -31,9 +32,9 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
 /*
- * ★V8 友だち追加時の配信 作る⑤ 確認（Pencil ）と、有効にしたあとの完了（）。
+ * ★V8 友だち追加URLの決まり 作る⑤ 確認（Pencil ）と、有効にしたあとの完了（）。
  *
- * 入口は /friend-add-settings/publish?id=<設定>。管理画面（app/friend-add-settings/publish）と
+ * 入口は /inflow-links/common/publish?id=<設定>。管理画面（app/inflow-links/common/publish）と
  * 同じ口を同じ順に呼ぶ：設定を読む → 確認（validate）と重なり（conflicts）を読む →
  * 「有効にする」で公開（publish・二重公開を防ぐ鍵つき）→ 完了の面へ差し替える。
  * 画面を開くだけではテストを走らせない（走らせると記録だけ付いて「テスト済み」になる）。
@@ -66,7 +67,7 @@ function slackOf(detail: RuleDetail | null): boolean | null {
 function FriendAddPublish() {
   const saveErrors = useSaveFormErrors()
   usePageTitle('初回案内を作る')
-  usePageCrumbs([{ label: '友だち追加時の配信', href: '/friend-add-settings' }])
+  usePageCrumbs(ENTRY_RULE_CRUMBS)
   const router = useRouter()
   const searchParams = useSearchParams()
   const ruleId = searchParams.get('id')
@@ -276,18 +277,18 @@ function FriendAddPublish() {
   /** 下書きのまま保存：この画面では何も書き換えないので、下書きはもう保存済み。一覧へ戻る。 */
   const keepDraft = () => {
     notifyToast('下書きのまま残しました')
-    router.push('/friend-add-settings')
+    router.push('/inflow-links/common/rules')
   }
 
   if (phase === 'loading') return <SaveErrorScope errors={saveErrors}><ListState kind="loading" title="設定を読み込んでいます" /></SaveErrorScope>
   if (phase === 'forbidden') {
-    return <SaveErrorScope errors={saveErrors}><ListState kind="forbidden" title={failure?.title} description={failure?.description} action={<Button href="/friend-add-settings">設定へ戻る</Button>} /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><ListState kind="forbidden" title={failure?.title} description={failure?.description} action={<Button href="/inflow-links/common/rules">設定へ戻る</Button>} /></SaveErrorScope>
   }
   if (phase === 'missing') {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="unspecified" title="公開する下書きが指定されていません" description="一覧から、公開する下書きを選び直してください。" backHref="/friend-add-settings" backLabel="設定へ戻る" /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="unspecified" title="公開する下書きが指定されていません" description="一覧から、公開する下書きを選び直してください。" backHref="/inflow-links/common/rules" backLabel="設定へ戻る" /></SaveErrorScope>
   }
   if (phase === 'empty') {
-    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="確認する下書きがありません" description="友だち追加時の配信を作ってから、この画面で公開します。" backHref="/friend-add-settings" backLabel="設定へ戻る" /></SaveErrorScope>
+    return <SaveErrorScope errors={saveErrors}><TargetMissing kind="not-found" title="確認する下書きがありません" description="決まりを作ってから、この画面で公開します。" backHref="/inflow-links/common/rules" backLabel="設定へ戻る" /></SaveErrorScope>
   }
   if (phase === 'error' || !detail) {
     return (
@@ -309,7 +310,7 @@ function FriendAddPublish() {
   const rule = detail.rule
   const def = rule.definition
   const noneMode = rule.friendKind === 'returning' && def.returningMode === 'none'
-  const editHref = (step: string) => `/friend-add-settings?view=edit&id=${encodeURIComponent(rule.id)}&step=${step}`
+  const editHref = (step: string) => `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(rule.id)}&step=${step}`
   const statusLabel = rule.status === 'published' ? '有効' : rule.status === 'stopped' ? '停止中' : '下書き'
   const testOk = validation?.lastTestStatus === 'succeeded'
   const ready = canEdit && canPublish({ validation, busy })
@@ -324,7 +325,7 @@ function FriendAddPublish() {
     { label: '友だち追加URL', value: rule.isFallback ? routeNames.join('・') : routeTargetText(def, routeNames), href: editHref('routes') },
     { label: '最初に送るもの', value: firstSendText(rule), href: editHref('message') },
     { label: 'あわせて行うこと', value: actionSummaryText(rule), href: editHref('actions') },
-    { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/friend-add-settings' },
+    { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/inflow-links/common/rules' },
   ]
   const checks: Array<{ ok: boolean; title: string; desc: string; href: string | null; action: string }> = [
     {
@@ -393,7 +394,7 @@ function FriendAddPublish() {
       status={busy ? '有効にしています' : undefined}
       footerActions={canEdit ? (
         <>
-          <Button href="/friend-add-settings">キャンセル</Button>
+          <Button href="/inflow-links/common/rules">キャンセル</Button>
           <Button type="button" onClick={keepDraft} disabled={busy}>下書きのまま保存</Button>
           <Button
             type="button"
@@ -409,7 +410,7 @@ function FriendAddPublish() {
         </>
       ) : (
         <>
-          <Button href="/friend-add-settings">一覧へ戻る</Button>
+          <Button href="/inflow-links/common/rules">一覧へ戻る</Button>
           {role !== null ? <PermissionGatedButton allowed={false} type="button" variant="primary">
             <Power size={16} aria-hidden="true" />有効にする
           </PermissionGatedButton> : null}

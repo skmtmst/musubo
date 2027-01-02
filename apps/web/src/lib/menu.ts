@@ -5,7 +5,7 @@ import { RESTAURANT_MENU_LAYOUT } from '@line-crm/shared'
  * サイドメニューの項目。**ここが正本。**
  *
  * サイドバーと機能設定で別々に項目を持っていた頃は、機能設定に載っていない
- * 項目（友だち追加時の配信・コンテンツ・分析・自動化・予約）があり、
+ * 項目（友だち追加URLの決まり・コンテンツ・分析・自動化・予約）があり、
  * それらはオン／オフを切り替える手段が無かった。逆に機能設定にしか無い項目
  * （多店舗管理）もあり、切り替えてもメニューに出ない項目が並んでいた。
  * 1か所に置いて、両方がこれを読む。
@@ -42,6 +42,8 @@ export interface MenuItem {
    * 例: 本人の勤務は href が '/booking/staff/shifts' だが鍵は 'booking.staff.own'。
    */
   permissionKey?: string
+  /** 左メニューでは、この目印の項目の中に入る。その項目が見えない人にだけ、同じ名前で出す。 */
+  mergedInto?: string
   /** true のとき owner/admin には出さない（staff の本人向け項目）。 */
   staffOnly?: boolean
   /** 赤で出す項目。 */
@@ -115,9 +117,10 @@ export const MENU_SECTIONS: MenuSection[] = [
       { href: '/broadcasts', label: '一斉配信', icon: 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8' , id: 'broadcasts', note: '条件を指定した友だちへのまとめ送信', featureKey: 'broadcasts' },
       { href: '/reminders', label: 'リマインダ', icon: 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9' , id: 'reminders', note: '日付を起点にした事前・事後の配信', featureKey: 'reminders' },
       { href: '/auto-replies', label: '自動応答', icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z' , id: 'auto-replies', note: '受信メッセージへの自動返信', featureKey: 'auto_replies' },
-      { href: '/friend-add-settings', label: '友だち追加時', icon: 'M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z' , id: 'friend-add-settings', note: '友だち追加のきっかけごとに、流すシナリオを分けます', featureKey: 'friend_add_routing' },
-      // 友だち追加URL（旧「流入と計測」）。全店でいつも出す消せない項目で、「友だち追加時」のすぐ下に置く。
-      { href: '/inflow-links', label: '友だち追加URL', icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1' , id: 'inflow', note: 'URLごとのクリックと友だち追加の計測', required: true, staffPermissionApplies: true },
+      // 友だち追加URLの中の「共通」と決まり。保存ずみの並び・入切・権限の目印を保つため項目は残し、左メニューでは友だち追加URLにまとめる。
+      { href: '/inflow-links/common', label: '友だち追加URLの決まり', icon: 'M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z', id: 'friend-add-settings', note: 'どこから追加した人にも届くあいさつと、届けるものの決まり', featureKey: 'friend_add_routing', permissionKey: '/friend-add-settings', mergedInto: 'inflow' },
+      // 友だち追加URL。全店でいつも出す消せない項目。
+      { href: '/inflow-links', label: '友だち追加URL', icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1' , id: 'inflow', note: 'URLごとの計測と、友だちになった人に届くもの', required: true, staffPermissionApplies: true },
       { href: '/webinars', label: 'ウェビナー', icon: 'M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z' , id: 'webinars', note: '動画セミナーの申込と視聴管理', featureKey: 'webinars' },
     ],
   },
@@ -248,6 +251,29 @@ export function generalMenuSections(sections: MenuSection[]): MenuSection[] {
   })
 }
 
+/** ほかの項目の中に入る項目を、入る先の名前で呼ぶ。 */
+export function foldMergedLabels(sections: MenuSection[]): MenuSection[] {
+  const labels = new Map(MENU_SECTIONS.flatMap((section) => section.items.map((item) => [item.id, item.label] as const)))
+  return sections.map((section) => ({
+    ...section,
+    items: section.items.map((item) => item.mergedInto ? { ...item, label: labels.get(item.mergedInto) ?? item.label } : item),
+  }))
+}
+
+/** ほかの項目の中に入る項目を、左メニューから外す。入る先が見えない人には、入る先の名前で出す。 */
+export function foldMergedItems(sections: MenuSection[]): MenuSection[] {
+  const visible = new Set(sections.flatMap((section) => section.items.map((item) => item.id)))
+  return foldMergedLabels(sections)
+    .map((section) => ({ ...section, items: section.items.filter((item) => !item.mergedInto || !visible.has(item.mergedInto)) }))
+    .filter((section) => section.items.length > 0)
+}
+
+/** お気に入りの目印のうち、ほかの項目の中に入った物を、入る先の目印に読み替える。 */
+export function foldMergedIds(ids: readonly string[]): string[] {
+  const targets = new Map(MENU_SECTIONS.flatMap((section) => section.items.flatMap((item) => item.mergedInto ? [[item.id, item.mergedInto] as const] : [])))
+  return ids.flatMap((id) => targets.has(id) ? [id, targets.get(id)!] : [id])
+}
+
 /** 飲食店の初期構成。元の項目を参照するので URL・権限・機能キーは共通のまま。 */
 export function restaurantMenuSections(sections: MenuSection[], itemOrder?: Record<string, string[]> | null): MenuSection[] {
   const items = new Map(sections.flatMap((section) => section.items.map((item) => [item.id, item] as const)))
@@ -296,6 +322,8 @@ export function restaurantMenuSections(sections: MenuSection[], itemOrder?: Reco
  * 管理者には「予約設定」の一部として見せたいため、2つの候補を持つ。
  */
 export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
+  // 前のURL。今の画面へ移す前に、同じ権限で判定する。
+  '/friend-add-settings': 'friend-add-settings',
   // LINEアカウントの登録は統括の「アカウント」から開く（左メニューは統括のまま・絵 ）。
   '/accounts/new': 'hq-stores',
   '/accounts/new/handover': 'hq-stores',
@@ -355,6 +383,11 @@ export const SCREEN_MENU_OWNER: Record<string, string | readonly string[]> = {
 export const SIDEBAR_ACTIVE_MENU_OWNER: Readonly<Record<string, string | readonly string[]>> = {
   '/users': 'friends',
   '/booking/passes/new': 'booking-menus',
+  '/inflow-links/common': ['inflow', 'friend-add-settings'],
+  '/inflow-links/common/rules': ['inflow', 'friend-add-settings'],
+  '/inflow-links/common/publish': ['inflow', 'friend-add-settings'],
+  '/inflow-links/common/runs': ['inflow', 'friend-add-settings'],
+  '/inflow-links/common/runs/detail': ['inflow', 'friend-add-settings'],
 }
 
 function matchScreenMenuOwner(
@@ -390,7 +423,8 @@ export function menuOwnerForScreen(pathname: string, search: string): readonly s
 
 /** 左メニューの現在地強調と組の自動展開に使う所属先候補を返す（門の権限継承には使わない）。 */
 export function sidebarMenuOwnerForScreen(pathname: string, search: string): readonly string[] | undefined {
-  return menuOwnerForScreen(pathname, search) ?? matchScreenMenuOwner(SIDEBAR_ACTIVE_MENU_OWNER, pathname, search)
+  const owner = menuOwnerForScreen(pathname, search) ?? matchScreenMenuOwner(SIDEBAR_ACTIVE_MENU_OWNER, pathname, search)
+  return owner && foldMergedIds(owner)
 }
 
 /**

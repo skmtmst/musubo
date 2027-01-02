@@ -14,6 +14,7 @@ vi.mock('../lib/api.js', () => ({
 vi.mock('@line/liff', () => ({ default: { closeWindow: vi.fn() } }));
 import VisitStamps from './visit-stamps.js';
 import { choiceWallet, legacyWallet, previousSampleCard, previousWallet, sampleMilestoneCard } from './visit-stamp-milestone-fixtures.js';
+import liff from '../lib/liff-runtime.js';
 import { MILESTONE_LEGACY_TITLE, MILESTONE_NONE_YET, MILESTONE_PENDING, MILESTONE_PICK_FIRST, MILESTONE_SHOW, MILESTONE_USED_TITLE } from './visit-stamp-milestone.js';
 
 /** 句読点ごとに分けて描いた文を、段落の全文で探す。 */
@@ -290,6 +291,20 @@ describe('来店スタンプ（紙のカードと同じ決まり）', () => {
     render(<VisitStamps />);
     expect(await screen.findByText(MILESTONE_NONE_YET)).toBeTruthy();
     expect(screen.queryByRole('button', { name: MILESTONE_SHOW })).toBeNull();
+  });
+
+  it('QRを読み取れる時、使える特典が無ければ［QRコードをスキャン］だけを下に出し、あれば［見せる］と並べて出す', async () => {
+    const scan = vi.spyOn(liff, 'canScanCode').mockReturnValue(true);
+    try {
+      fx.cards.mockResolvedValueOnce({ success: true, data: [{ card: sampleMilestoneCard, wallet: { ...previousWallet, previousCards: [], hasMorePreviousCards: false } }] });
+      const first = render(<VisitStamps />);
+      expect((await screen.findByRole('button', { name: 'QRコードをスキャン' })).closest('[data-liff-bottom-bar]')).toBeTruthy();
+      expect(screen.queryByText(MILESTONE_NONE_YET)).toBeNull();
+      first.unmount();
+      render(<VisitStamps />);
+      const bar = (await screen.findByRole('button', { name: MILESTONE_SHOW })).closest('[data-liff-bottom-bar]');
+      expect(screen.getByRole('button', { name: 'QRコードをスキャン' }).closest('[data-liff-bottom-bar]')).toBe(bar);
+    } finally { scan.mockRestore(); }
   });
 
   it('別の操作が進んでいる間はもう一度開くだけの画面にし、［もう一度開く］でカードを読み込む', async () => {

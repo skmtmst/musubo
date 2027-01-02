@@ -60,7 +60,7 @@ describe('★V8 の生成パネル', () => {
     open({}, { onPickReference, onUploadReference })
     expect(screen.getByText(`任意・最大 ${BANNER_MAX_REFERENCE_IMAGES} 枚`)).toBeTruthy()
     for (const description of Object.values(BANNER_REFERENCE_MODE_DESCRIPTION)) expect(screen.getByText(description)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'ライブラリから選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' }))
     expect(onPickReference).toHaveBeenCalledTimes(1)
     const file = document.querySelector('input[type="file"]') as HTMLInputElement
     expect(file.getAttribute('accept')).toBe('image/png,image/jpeg,image/webp')
@@ -71,7 +71,7 @@ describe('★V8 の生成パネル', () => {
 
   it(`参照画像が${BANNER_MAX_REFERENCE_IMAGES}枚そろったら、足す口を閉じて入れ替え方を言う`, () => {
     open({ references: Array.from({ length: BANNER_MAX_REFERENCE_IMAGES }, (_, i) => ({ imageId: `img-${i}`, mode: 'inspire' as const })) })
-    expect(screen.queryByRole('button', { name: 'ライブラリから選択する' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '画像を選ぶ' })).toBeNull()
     expect(document.querySelector('input[type="file"]')).toBeNull()
     expect(screen.getByText(`参照画像は ${BANNER_MAX_REFERENCE_IMAGES} 枚までです。入れ替えるときは、どれかを外してください。`)).toBeTruthy()
   })

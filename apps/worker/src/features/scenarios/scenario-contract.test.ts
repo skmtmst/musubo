@@ -45,6 +45,63 @@ describe('scenario API contract service', () => {
     addStep(testDb.raw, 'scenario-1');
   });
 
+  it.each(['step_sent', 'scenario_completed', 'choice_selected'] as const)('リマインダの開始と解除を%sで下書き保存できる', async (hook) => {
+    testDb.raw.exec(`INSERT INTO reminders (id, name, line_account_id, lifecycle_status, is_active)
+      VALUES ('reminder-1', '来店のお知らせ', 'account-1', 'published', 1)`);
+    const saved = await saveScenarioDraft(testDb.db, {
+      scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 0, staffId: 'owner',
+      afterActions: ['start_reminder', 'stop_reminder'].map((type) => ({
+        id: type, type, hook, stepId: hook === 'scenario_completed' ? null : 'step-1',
+        choiceKey: hook === 'choice_selected' ? '0' : null, params: { reminderId: 'reminder-1' },
+      })),
+    });
+    expect(saved.afterActions.map((action) => action.type)).toEqual(['start_reminder', 'stop_reminder']);
+  });
+
+  it.each(['start_reminder', 'stop_reminder'])('別店・削除済み・利用できないリマインダを%sの分岐内でも拒む', async (type) => {
+    testDb.raw.exec(`INSERT INTO reminders (id, name, line_account_id, lifecycle_status, is_active)
+      VALUES ('reminder-1', '来店のお知らせ', 'account-1', 'published', 1)`);
+    for (const change of ["line_account_id = 'account-2'", "deleted_at = '2027-01-01'", ...(type === 'start_reminder' ? ["lifecycle_status = 'draft'"] : [])]) {
+      testDb.raw.exec(`UPDATE reminders SET line_account_id = 'account-1', deleted_at = NULL, lifecycle_status = 'published', is_active = 1;
+        UPDATE reminders SET ${change}`);
+      const action = { id: 'reminder', type, params: { reminderId: 'reminder-1' } };
+      for (const nested of [false, true]) {
+        await expect(saveScenarioDraft(testDb.db, {
+          scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 0, staffId: 'owner',
+          afterActions: [{ ...(nested ? { id: 'branch', type: 'branch', params: {
+            condition: { operator: 'AND', rules: [] }, then: [action], else: [],
+          } } : action), hook: 'scenario_completed' }],
+        })).rejects.toMatchObject({ code: 'resource_not_found' });
+      }
+    }
+  });
+
+  it('未対応の動作名を利用者へ出さない', async () => {
+    await expect(saveScenarioDraft(testDb.db, {
+      scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 0, staffId: 'owner',
+      afterActions: [{ id: 'unknown', type: 'internal_unknown', hook: 'scenario_completed', params: {} }],
+    })).rejects.toMatchObject({ message: 'この動作は保存できません。動作を選び直してください' });
+  });
+
+  it('旧い下書きがなくても保存済みの動作と同じ内容を引き継げる', async () => {
+    testDb.raw.exec(`INSERT INTO reminders (id,name,line_account_id,lifecycle_status) VALUES ('r','来店前','account-1','stopped');
+      INSERT INTO scenario_actions (id,scenario_id,hook,action_type,config_json) VALUES ('old','scenario-1','scenario_completed','reminder','{"reminderId":"r"}')`);
+    const saved = await saveScenarioDraft(testDb.db, { scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 0, staffId: 'owner', afterActions: [{ id: 'old', hook: 'scenario_completed', type: 'start_reminder', params: { reminderId: 'r' }, sortOrder: 10 }] });
+    expect(saved.afterActions).toHaveLength(1);
+  });
+
+  it('保存した設定はリマインダ停止後の並べ替えでも保持し、削除済みの通の控えを残さない', async () => {
+    testDb.raw.exec(`INSERT INTO reminders (id,name,line_account_id,lifecycle_status) VALUES ('r','来店前','account-1','published')`);
+    const action = { id: 'a', hook: 'step_sent', stepId: 'step-1', type: 'start_reminder', params: { reminderId: 'r' }, sortOrder: 0 };
+    const first = await saveScenarioDraft(testDb.db, { scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 0, staffId: 'owner', afterActions: [action] });
+    testDb.raw.exec("UPDATE reminders SET lifecycle_status='stopped'");
+    const second = await saveScenarioDraft(testDb.db, { scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 1, staffId: 'owner', afterActions: [{ ...first.afterActions[0], sortOrder: 10 }] });
+    expect(second.afterActions).toHaveLength(1);
+    testDb.raw.exec("DELETE FROM scenario_steps WHERE id='step-1'");
+    const third = await saveScenarioDraft(testDb.db, { scenarioId: 'scenario-1', lineAccountId: 'account-1', expectedVersion: 2, staffId: 'owner', afterActions: second.afterActions });
+    expect(third.afterActions).toEqual([]);
+  });
+
   it('simulateは実友だちを数えるだけで購読を増やさない', async () => {
     insertFriend(testDb.raw, 'friend-1', { line_account_id: 'account-1' });
     insertFriend(testDb.raw, 'friend-2', { line_account_id: 'account-1' });

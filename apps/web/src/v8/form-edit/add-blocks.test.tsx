@@ -10,7 +10,7 @@ it('追加する種類を印と説明で見分け、全カードが元の生成�
   const add = vi.fn()
   render(<AddGrid onAdd={add} />)
   for (const card of ADD_GROUPS.flatMap(group => group.cards)) {
-    const button = screen.getByRole('button', { name: `${card.label}${card.fresh ? ' 新' : ''} ${card.hint}` })
+    const button = screen.getByRole('button', { name: `${card.label} ${card.hint}` })
     expect(button.querySelector('svg')).not.toBeNull()
     expect(button.querySelector('svg.lucide-plus')).toBeNull()
     fireEvent.click(button)

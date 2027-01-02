@@ -111,7 +111,7 @@ function InflowDetailContent() {
           orders={detail.orders.data} ordersState={detail.orders.state} onRetryOrders={detail.retryOrders} />
         <div className={styles.columns}>
           <RouteSettingsForm key={route.id} route={route} candidates={choices.candidates} candidatesStatus={choices.status} onRetryCandidates={choices.retry}
-            folderNames={detail.folderNames} accountName={accountName} canEdit={canEdit} onRouteChange={detail.applyRoute} />
+            folderNames={detail.folderNames} accountName={accountName} accountId={route.lineAccountId ?? selectedAccountId} canEdit={canEdit} onRouteChange={detail.applyRoute} />
           <RouteShareCard key={`share-${route.id}`} route={route} shopName={accounts.find((account) => account.id === (route.lineAccountId ?? selectedAccountId))?.name ?? ''} />
         </div>
         <div className={styles.records}>

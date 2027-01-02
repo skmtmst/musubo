@@ -252,7 +252,7 @@ it('素材の名前を変更して閉じると、破棄する前に確認する'
   expect(document.body.textContent).toContain('保存していない変更があります')
   expect(document.body.textContent).toContain('素材への変更')
   expect((container.querySelector('input[placeholder="カルーセルの管理名"]') as HTMLInputElement).value).toBe('変更した素材')
-  const discard = [...document.body.querySelectorAll('button')].find(b => b.textContent === '保存せずに移る')!
+  const discard = [...document.body.querySelectorAll('button')].find(b => b.textContent === '保存せずに閉じる')!
   act(() => discard.click())
   expect(container.querySelector('input[placeholder="カルーセルの管理名"]')).toBeNull()
 })

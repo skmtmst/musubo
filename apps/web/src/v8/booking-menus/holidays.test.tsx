@@ -68,7 +68,7 @@ it.each(['cancel','close','escape','backdrop'])('DC-UI-03：実休業日入力�
  else if(path==='close')fireEvent.click(within(dialog).getByRole('button',{name:'閉じる'}))
  else if(path==='escape')fireEvent.keyDown(document,{key:'Escape'})
  else fireEvent.mouseDown(dialog.parentElement!)
- const confirm=screen.getByRole('dialog',{name:'入力を破棄しますか？'})
+ const confirm=screen.getByRole('dialog',{name:'保存していない変更があります'})
  fireEvent.click(within(confirm).getByRole('button',{name:'編集を続ける'}))
  expect((screen.getByLabelText('休業の理由') as HTMLInputElement).value).toBe('入力を保持')
  delete document.documentElement.dataset.theme

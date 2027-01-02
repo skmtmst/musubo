@@ -532,6 +532,9 @@ html:root .table.table[data-table-presentation='version-history'] > :is(thead, t
 .row[data-highlighted] {
   background: var(--polish-selection-bg);
 }
+.row[data-row-tone='accent'] {
+  background: var(--color-accent-soft);
+}
 
 /* ：列の余白・行の高さは表の部品が持つ。 */
 :root .frame[data-table-presentation='event-list'] .table thead th:first-child,
@@ -731,3 +734,13 @@ html:root .frame[data-content-width] .table > tbody > .row:last-child > :is(th, 
     position: sticky; right: 0; z-index: 1; background: var(--color-canvas);
   }
 }
+
+.cellStack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--polish-space-row);
+  min-width: 0;
+  width: 100%;
+}
+.cellStack > :not(button) { max-width: 100%; }

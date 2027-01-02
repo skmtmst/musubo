@@ -203,8 +203,8 @@ export function useScenarioStepActions({
 
   /*
    * 選択肢別アクションの紐づけを、位置ではなく選択肢の鍵で付け替える。
-   * 口に choiceIndex の書き換えが無いため、移動は「消して作り直し」で行う
-   * （中身・条件・繰り返しは引き継ぐ）。失敗時は文を返し、呼び出し側が
+   * 移動では番号だけを書き換え、動作ID・設定・実行済みの記録を保つ。
+   * 失敗時は文を返し、呼び出し側が
    * 画面を閉じずに知らせる。成功・対象なしは null。
    */
   const remapChoiceActions = async (
@@ -227,21 +227,13 @@ export function useScenarioStepActions({
       const moveTo = moveById.get(row.id)
       if (moveTo === undefined && !plan.removeIds.includes(row.id)) continue
       if (!checkWrite()) return '権限が変わったため、選択肢の動作の付け替えを中止しました。画面を開き直して対応を確認してください。'
-      const removed = await api.scenarios.actions.remove(id, row.id)
-      if (!removed.success) return '選択肢の動作の付け替えに失敗しました。画面を開き直して対応を確認してください。'
       if (moveTo !== undefined) {
         if (!checkWrite()) return '権限が変わったため、選択肢の動作の付け替えを中止しました。画面を開き直して対応を確認してください。'
-        const recreated = await api.scenarios.actions.create(id, {
-          hook: row.hook,
-          stepId: row.stepId,
-          choiceIndex: moveTo,
-          actionType: row.actionType,
-          config: row.config ?? {},
-          condition: row.condition ?? null,
-          repeatOnRefire: row.repeatOnRefire,
-          sortOrder: row.sortOrder,
-        })
-        if (!recreated.success) return '選択肢の動作の付け替えに失敗しました。画面を開き直して対応を確認してください。'
+        const moved = await api.scenarios.actions.update(id, row.id, { choiceIndex: moveTo })
+        if (!moved.success) return '選択肢の動作の付け替えに失敗しました。画面を開き直して対応を確認してください。'
+      } else {
+        const removed = await api.scenarios.actions.remove(id, row.id)
+        if (!removed.success) return '選択肢の動作の削除に失敗しました。画面を開き直して対応を確認してください。'
       }
     }
     return null

@@ -371,7 +371,7 @@ const KIND_LABELS: Record<string, string> = {
   auto_reply: '自動応答',
   form: '回答フォーム',
   automation: 'オートメーション',
-  friend_add: '友だち追加時の配信',
+  friend_add: '友だち追加URLの決まり',
   common_action: '共通アクション',
 }
 

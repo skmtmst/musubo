@@ -56,3 +56,15 @@ it('消えた送り手は、送り手が0人の店でも店の名前へ戻す', 
   render(<SenderSelect accountId="account" value="deleted" onChange={change} />)
   await waitFor(() => expect(change).toHaveBeenCalledWith(''))
 })
+
+it('見出しは欄を出す時だけ出す（見出しだけを残さない）', async () => {
+  list.mockResolvedValueOnce({ success: true, data: [] })
+  const empty = render(<SenderSelect heading="送る名前" layout="field" accountId="account" value="" onChange={vi.fn()} />)
+  await waitFor(() => expect(list).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(empty.container.innerHTML).toBe('')
+  cleanup()
+  list.mockResolvedValueOnce({ success: true, data: [{ id: 's1', name: '本店の担当', status: 'active', visibility: 'all' }] })
+  render(<SenderSelect heading="送る名前" layout="field" accountId="account" value="" onChange={vi.fn()} />)
+  expect(await screen.findByRole('heading', { name: '送る名前' })).toBeTruthy()
+})

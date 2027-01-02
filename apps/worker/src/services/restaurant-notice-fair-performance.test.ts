@@ -4,8 +4,8 @@ import {createTestD1} from '../test-utils/d1-sqlite.js';
 import {localRestaurantD1} from '../test-utils/restaurant-speed-d1.js';
 import {dispatchRestaurantInventoryNotices} from './restaurant-inventory-rules.js';
 import type {Env} from '../worker-env.js';
-const send=vi.hoisted(()=>vi.fn(async(_env:unknown,_input:{accountId:string;to:string})=>true));
-vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:send}));
+const send=vi.hoisted(()=>vi.fn(async(_env:unknown,_input:{accountId:string})=>true));
+vi.mock('./restaurant-staff-notice-mail.js',()=>({sendRestaurantStaffNotice:send}));
 it('100店と90日分の送信済み履歴でも、100件を各店へ公平に回し読取上限を守る',async()=>{
  const fixture=createTestD1();let runtime:Awaited<ReturnType<typeof localRestaurantD1>>|undefined;
  try{

@@ -316,7 +316,6 @@ function OpenBlock(props: RowProps) {
       <div className={styles.openHead}>
         <DragHandle label={`「${blockTitleLine(block)}」を並べ替える`} className={styles.grip} {...handleProps} />
         <span className={styles.openType}>{typeLabel}</span>
-        {input?.type === 'booking' ? <span className={styles.newBadge}>新</span> : null}
         <span className={styles.spacer} />
         {input ? (
           <label className={styles.required}>

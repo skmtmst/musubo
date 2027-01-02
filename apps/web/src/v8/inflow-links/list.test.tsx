@@ -121,6 +121,37 @@ const buttonByLabel = (label: string) =>
 const rowOf = (refCode: string) => host.querySelector(`[data-row-id="${ROUTES.find(row => row.refCode === refCode)?.id ?? refCode}"]`)
 
 describe('V8 友だち追加URLの一覧', () => {
+  it('「届くもの」に、最初のメッセージの名前と付けるタグを出す', async () => {
+    const original = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => new URL(String(input)).pathname === '/api/entry-routes'
+      ? json({ success: true, data: [route({ introTemplateId: 'tpl-1', introTemplateName: 'ようこそ' })] })
+      : original(input))
+    await act(async () => { root.render(<InflowListV8 />) })
+    await waitFor(() => expect(host.textContent).toContain('最初のメッセージ：ようこそ'))
+    await waitFor(() => expect(host.textContent).toContain('付けるタグ：Instagram'))
+  })
+
+  it('付けるタグの候補は今のアカウントだけから読み、切り替えたら前のアカウントのタグ名を残さない', async () => {
+    const original = globalThis.fetch
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname !== '/api/tags') return original(input)
+      asked.push(url.search)
+      const own = url.search.includes('account-a') ? '甲店の札' : url.search.includes('account-b') ? '乙店の札' : '全店の札'
+      return json({ success: true, data: [{ id: 'tag-1', name: own }] })
+    })
+    account.id = 'account-a'
+    await act(async () => { root.render(<InflowListV8 />) })
+    await waitFor(() => expect(rowOf('summer-ig')?.textContent).toContain('付けるタグ：甲店の札'))
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.every((search) => search.includes('account-a'))).toBe(true)
+    account.id = 'account-b'
+    await act(async () => { root.render(<InflowListV8 />) })
+    await waitFor(() => expect(rowOf('summer-ig')?.textContent).toContain('付けるタグ：乙店の札'))
+    expect(host.textContent).not.toContain('甲店の札')
+  })
+
   it('集計に記録がない経路は追加なしの件数と一覧に含まれる', async () => {
     await render()
     const dialog = await openFavoriteFilters()
@@ -523,7 +554,7 @@ describe('V8 友だち追加URLの一覧', () => {
   })
 })
 
-it.each(['/api/entry-route-genres','/api/scenarios','/api/message-templates','/api/tags'])('%sの拒否は空の候補として隠さず読み直す',async(path)=>{
+it.each(['/api/entry-route-genres','/api/scenarios','/api/templates','/api/tags'])('%sの拒否は空の候補として隠さず読み直す',async(path)=>{
  const fixtureFetch=globalThis.fetch
  let failed=true,reads=0
  vi.stubGlobal('fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{

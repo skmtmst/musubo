@@ -1,0 +1,75 @@
+[
+  {
+    "actionType": "tag",
+    "config": {
+      "op": "add",
+      "tagIds": [
+        "tag"
+      ]
+    },
+    "draftType": "tag"
+  },
+  {
+    "actionType": "friend_field",
+    "config": {
+      "op": "set",
+      "fieldId": "field",
+      "value": "値"
+    },
+    "draftType": "friend_field"
+  },
+  {
+    "actionType": "support_mark",
+    "config": {
+      "markId": "mark"
+    },
+    "draftType": "support_mark"
+  },
+  {
+    "actionType": "scenario",
+    "config": {
+      "op": "stop",
+      "scenarioId": "s"
+    },
+    "draftType": "scenario"
+  },
+  {
+    "actionType": "common_var",
+    "config": {
+      "op": "add",
+      "varKey": "visits",
+      "value": 1
+    },
+    "draftType": "common_var"
+  },
+  {
+    "actionType": "send_message",
+    "config": {
+      "content": "本文"
+    },
+    "draftType": "send_message"
+  },
+  {
+    "actionType": "send_template",
+    "config": {
+      "templateId": "t"
+    },
+    "draftType": "send_message"
+  },
+  {
+    "actionType": "reminder",
+    "config": {
+      "reminderId": "r",
+      "targetDate": "2099-01-01"
+    },
+    "draftType": "start_reminder"
+  },
+  {
+    "actionType": "event_booking",
+    "config": {
+      "eventId": "e",
+      "slotId": "slot"
+    },
+    "draftType": "event_booking"
+  }
+]

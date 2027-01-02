@@ -94,7 +94,7 @@ function seedStuckDelivery(
     VALUES (?, ?, 'operator', 'rule-1', 'booking_created', ?, ?, ?, 'pending', ?, ?)
   `).run(
     `instance-${id}`, ACCOUNT, `booking-${id}`,
-    JSON.stringify({ message: '新しい予約が入りました', ruleName: '新しい予約', channels: ['line'] }),
+    JSON.stringify({ message: `新しい予約が入りました ${id}`, ruleName: '新しい予約', channels: ['email'] }),
     `dedupe-${id}`, options.queuedAt, options.queuedAt,
   );
   db.raw.prepare(`
@@ -102,7 +102,7 @@ function seedStuckDelivery(
       (id, line_account_id, instance_id, audience_type, recipient_type, recipient_id,
        channel, idempotency_key, status, retryable, attempts, next_retry_at,
        queued_at, execution_mode, version, updated_at)
-    VALUES (?, ?, ?, 'operator', 'staff', 'owner-1', 'line', ?, 'retry_wait', 1, 1, ?, ?, 'automatic', 1, ?)
+    VALUES (?, ?, ?, 'operator', 'staff', 'owner-1', 'email', ?, 'retry_wait', 1, 1, ?, ?, 'automatic', 1, ?)
   `).run(
     id, ACCOUNT, `instance-${id}`, `key-${id}`,
     options.nextRetryAt, options.queuedAt, options.queuedAt,
@@ -179,7 +179,7 @@ describe('N-327 #663 cron からの運用者通知の回収', () => {
 
   /** この試験の行の送信だけ数える。裏で走り続けた別試験の分は入れない。 */
   function pushCallsFor(key: string): unknown[][] {
-    return pushMessageWithRequestId.mock.calls.filter((call) => call[2] === key);
+    return sendOperationEmail.mock.calls.filter((call) => call[1]?.body.endsWith(key.replace(/^key-/, '')));
   }
 
   it('配信レーンの cron を回すと、期限の来た retry_wait が実際に捌ける', async () => {
@@ -194,7 +194,8 @@ describe('N-327 #663 cron からの運用者通知の回収', () => {
     expect(pushCallsFor('key-delivery-1')).toHaveLength(1);
     const row = deliveryRow(testDb, 'delivery-1');
     expect(row.status).toBe('provider_accepted');
-    expect(row.provider_request_id).toBe('line-request-1');
+    expect(row.provider_request_id).toBeNull();
+    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
   });
 
   it('まだ期限の来ていない retry_wait は、cron を回しても触らない', async () => {
@@ -248,9 +249,9 @@ describe('N-327 #663 cron からの運用者通知の回収', () => {
     const ownKeys = new Set(
       Array.from({ length: total }, (_, index) => `key-delivery-${String(total - index).padStart(3, '0')}`),
     );
-    const ownCalls = pushMessageWithRequestId.mock.calls.filter((call) => ownKeys.has(call[2]));
+    const ownCalls = sendOperationEmail.mock.calls.filter((call) => [...ownKeys].some(key=>call[1]?.body.endsWith(key.slice(4))));
     expect(ownCalls).toHaveLength(OPERATOR_NOTIFICATION_SWEEP_LIMIT);
-    expect(new Set(ownCalls.map((call) => call[2])).size).toBe(OPERATOR_NOTIFICATION_SWEEP_LIMIT);
+    expect(new Set(ownCalls.map((call) => call[1]?.body)).size).toBe(OPERATOR_NOTIFICATION_SWEEP_LIMIT);
     // あふれた1件は落ちていない。**残るのは一番新しい行**でなければならない。
     // 件数だけを数えると、新しい順に捌いて古い行を置き去りにしても緑になる。
     const leftover = testDb.raw.prepare(
@@ -307,7 +308,7 @@ describe('N-327 #663 回収が同時に2回走っても二重に送らない', (
     // 勝った側だけが1件掴み、負けた側は0件。
     expect([resultA.swept, resultB.swept].sort()).toEqual([0, 1]);
     expect(
-      pushMessageWithRequestId.mock.calls.filter((call) => call[2] === 'key-delivery-race'),
+      sendOperationEmail.mock.calls.filter((call) => call[1]?.body.endsWith('delivery-race')),
     ).toHaveLength(1);
     const row = deliveryRow(owner, 'delivery-race');
     expect(row.status).toBe('provider_accepted');

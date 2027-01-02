@@ -1,6 +1,8 @@
 import {
+  isRestaurantFollowupVariable,
   parseFormAnswerInterpolation,
   parseInterpolationDefinitionReference,
+  RESTAURANT_FOLLOWUP_VARIABLES,
 } from '@line-crm/shared'
 import type { InsertTokenNames } from './insert-tokens'
 
@@ -100,6 +102,7 @@ function sampleForReservationKey(resKey: string): { value: string; kind: Preview
 }
 
 function sampleForPrimaryVarKey(varKey: string): { value: string; kind: PreviewSampleKind } | null {
+  if (isRestaurantFollowupVariable(varKey)) return { value: RESTAURANT_FOLLOWUP_VARIABLES[varKey].sample, kind: varKey.startsWith('restaurant_visit_') || varKey === 'restaurant_hold_until' ? 'date' : 'other' }
   if (varKey === 'reservation_datetime' || varKey === 'closure_datetime') return { value: PREVIEW_SAMPLE.dateTime, kind: 'date' }
   if (varKey === 'next_visit_date') return { value: PREVIEW_SAMPLE.date, kind: 'date' }
   if (varKey === 'guest_count') return { value: PREVIEW_SAMPLE.guestCount, kind: 'other' }

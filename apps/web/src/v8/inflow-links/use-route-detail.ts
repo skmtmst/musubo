@@ -7,7 +7,7 @@ import { isPoolsFeatureAvailable } from '@/lib/pools-availability'
 import type { AttributedFriend } from './detail-friends-table'
 import type { LoadState, OrdersState } from './detail-stats'
 import { routeByRef } from './redirect-target'
-import type { MessageTemplate, RouteCandidates } from './route-form'
+import { firstMessageTemplates, type MessageTemplate, type RouteCandidates } from './route-form'
 
 type Loaded<T, S extends string = LoadState> = { key: string; state: S; data: T }
 
@@ -131,7 +131,7 @@ export function useRouteCandidates(route: EntryRoute | null) {
       if (cancelled) return
       const rows = <T,>(result: PromiseSettledResult<ApiResponse<T[]>>): T[] | null => result.status === 'fulfilled' && result.value.success ? result.value.data : null
       const loaded = { tags: rows(tags), scenarios: rows(scenarios), templates: rows(templates) as MessageTemplate[] | null }
-      setCandidates({ tags: loaded.tags ?? [], scenarios: loaded.scenarios ?? [], templates: loaded.templates ?? [], pools: rows(pool) ?? [] })
+      setCandidates({ tags: loaded.tags ?? [], scenarios: loaded.scenarios ?? [], templates: firstMessageTemplates(loaded.templates ?? []), pools: rows(pool) ?? [] })
       setStatus(Object.values(loaded).some((value) => value === null) ? 'error' : 'ready')
     })
     return () => { cancelled = true }

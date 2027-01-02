@@ -47,6 +47,7 @@ const SCREEN_TITLES: ReadonlyArray<[string, string]> = [
   ['/conversions/edit', 'コンバージョン'],
   ['/conversions/new', '成果地点を作る'],
   ['/duplicates', '重複検出'],
+  ['/friend-add-settings', '友だち追加URL'],
   ['/hq/billing/last-line-end', 'LINEの利用終了'],
   ['/hq/billing/line-addition', 'LINEを追加する'],
   ['/hq/billing/payment-recovery', 'お支払いの確認'],

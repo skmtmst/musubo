@@ -44,10 +44,19 @@
   width: var(--tpl-rs-inv-side-w);
 }
 
-.sectionHeadRow {
+/* 見出し・説明の下に、日付（左）とその日への操作（右）の段を表のすぐ上へ置く。 */
+.stockHead {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: var(--tpl-rs-panel-head-gap);
+}
+
+.stockDateRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
 }
 
 .sectionTitle {
@@ -151,7 +160,7 @@
 .colSeats { width: var(--tpl-rs-inv-col-seats); }
 .colFree { width: var(--tpl-rs-inv-col-free); }
 /* 右の欄を畳んだ幅でも、日付の欄は見出しの行の右端に寄せる。 */
-.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; margin-inline-start: auto; }
+.datePicker { width: var(--tpl-rs-rsv-store-w); flex: none; }
 
 .allocationCardHead,
 .allocationSummaryActions {
@@ -245,7 +254,6 @@
   .allocationSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .allocationSummaryActions { justify-content: flex-end; }
   .allocationSummaryActions p { display: none; }
-  .sectionHeadRow { flex-wrap: wrap; }
   .colUse,
   .colSeats,
   .colTables { display: none; }
@@ -512,10 +520,11 @@
 .chUnread { width: var(--tpl-rs-inv-ch-unread); }
 .chOps { width: auto; }
 /* 狭いPC幅では既存の表コンテナ（v8-list-table）で経路列を伸縮にし、右端の操作ボタンまで収める。 */
-@container v8-list-table (max-width: 820px) {
+@container v8-list-table (max-width: 840px) {
   .chName { width: auto; }
-  .chMethod { width: var(--tpl-rs-menu-col-allergy); }
-  .chLast { width: var(--tpl-rs-rsv-lc-status); }
+  .chMethod { width: var(--tpl-rs-inv-ch-unread); }
+  .chStatus { width: var(--tpl-rs-rsv-lc-time); }
+  .chLast { width: var(--tpl-rs-rsv-lc-source); }
   .chOps { width: var(--tpl-rs-inv-ch-today); }
 }
 
@@ -575,6 +584,8 @@
 .googleHoursLink { display: flex; justify-content: flex-start; }
 .googleHoursList { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; color: var(--color-ink); font-size: var(--text-body); line-height: 1.6; }
 .tableGroup { display:flex; flex-direction:column; gap:var(--space-8); }
+.tableGroup + .tableGroup,
+.tableGroup + .freeInfo { margin-top:var(--space-12); }
 .tableGroup h3 { margin:0; font-size:var(--text-caption); color:var(--color-ink-secondary); }
 
 /* 予約サイトの確認：名前・状態・操作と手順・時刻を1行に並べる。 */

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { resolveRestaurantReservationAllergyNotice, seatBoardEntry } from '@line-crm/shared';
 import { createTestD1, type SqliteD1 } from '../test-utils/d1-sqlite.js';
 
 const authMocks = vi.hoisted(() => ({
@@ -80,6 +81,50 @@ describe('予約の食事情報の現在値と履歴',()=>{
  const dining=()=>JSON.parse((testDb.raw.prepare("SELECT dining_snapshot_json FROM rt_reservations WHERE id='dining'").get() as {dining_snapshot_json:string}).dining_snapshot_json);
  it('コースの追加・変更・解除で現在値を更新し、最初の情報を残す',async()=>{seed();const original=dining();expect((await patch('dining',{courseId:'course-a'})).status).toBe(200);expect(dining()).toMatchObject({courseId:'course-a',courseAllergens:['えび'],original});expect(dining().currentCapturedAt).toEqual(expect.any(String));expect((await patch('dining',{courseId:'course-b'})).status).toBe(200);expect(dining()).toMatchObject({courseId:'course-b',courseAllergens:['卵'],original});expect((await patch('dining',{courseId:null})).status).toBe(200);expect(dining()).toMatchObject({courseId:null,courseAllergens:[],original})});
  it('アレルギーの変更・解除、人数でも現在の写しを更新する',async()=>{seed();const original=dining();await patch('dining',{allergies:[{kind:'option',value:'卵'}],guestCount:3});expect(dining()).toMatchObject({allergy:'卵',guestCount:3,original});await patch('dining',{allergies:[]});expect(dining()).toMatchObject({allergy:null,guestCount:3,original});});
+ it('お店がアレルギーを何度変えても、お客さまの最初の答えを残す',async()=>{
+   seed();
+   await patch('dining',{guestCount:3});expect(dining()).not.toHaveProperty('customerAnswer');
+   await patch('dining',{allergies:[{kind:'option',value:'えび'},{kind:'option',value:'乳'}]});
+   expect(dining()).toMatchObject({allergy:'えび、乳',customerAnswer:'えび'});
+   await patch('dining',{allergies:[]});expect(dining()).toMatchObject({allergy:null,customerAnswer:'えび'});
+   await patch('dining',{guestCount:2});expect(dining()).toMatchObject({customerAnswer:'えび'});
+ });
+ /** 台帳と同じ読み方で、出どころの行を出す。 */
+ const shown=async()=>{
+   const response=await app().request('/api/restaurant-test/reservations/day?account_id=account-1&storeId=store-ginza&date=2027-10-01',{headers:{Authorization:'Bearer owner-key'}},env);
+   const {data}=await response.json() as {data:{reservations:Array<Record<string,unknown>>}};
+   const entry=seatBoardEntry(data.reservations.find(row=>row.id==='dining')!);
+   const notice=resolveRestaurantReservationAllergyNotice({allergies:entry.allergies,allergyNote:entry.currentAllergy,customerAnswer:entry.dining?.customerAnswer,customerAnswerUnknown:entry.dining?.customerAnswerUnknown});
+   return {items:notice.combinedValues,rows:notice.sources.map(source=>`${source.longLabel}：${source.text}`)};
+ };
+ /** 最初の答えを残す前の版が書いた予約。最初は卵、今は卵と乳。 */
+ const legacy=(lineUid:string|null,first:unknown='卵',saved='卵、乳')=>{
+   seed();
+   testDb.raw.prepare("UPDATE rt_reservations SET line_uid=?,allergy_note='卵、乳',allergies_json=?,dining_snapshot_json=? WHERE id='dining'").run(lineUid,JSON.stringify([{kind:'option',value:'卵'},{kind:'option',value:'乳'}]),JSON.stringify({allergy:saved,guestCount:2,original:first===null?{raw:null}:{allergy:first}}));
+ };
+ const addEbi=()=>patch('dining',{allergies:['卵','乳','えび'].map(value=>({kind:'option',value}))});
+ it('前の版でお店が足した品目を、お客さまの答えにしない：LINEの予約でなければ最初の答えから戻す',async()=>{
+   legacy(null);
+   expect(await shown()).toEqual({items:['卵','乳'],rows:['予約で答えた：卵','お店で足した：乳']});
+   expect((await addEbi()).status).toBe(200);
+   expect(dining()).toMatchObject({customerAnswer:'卵',original:{allergy:'卵'}});
+   expect(await shown()).toEqual({items:['卵','乳','えび'],rows:['予約で答えた：卵','お店で足した：乳・えび']});
+ });
+ it.each([['LINEの予約','Ureview','卵','卵、乳'],['友だち情報から写した控え','Ureview','["卵"]','卵、乳'],['控えを通らない変更が入った予約',null,'卵','卵'],['最初の答えが残っていない予約',null,null,'卵、乳']])('前の版で変わった%sは、出どころを付けずに出し、編集しても付けない',async(_label,lineUid,first,saved)=>{
+   legacy(lineUid,first,saved);
+   expect(await shown()).toEqual({items:['卵','乳'],rows:[]});
+   expect((await addEbi()).status).toBe(200);
+   expect(dining()).toMatchObject({customerAnswerUnknown:true});expect(dining()).not.toHaveProperty('customerAnswer');
+   expect(await shown()).toEqual({items:['卵','乳','えび'],rows:[]});
+   await patch('dining',{allergies:[{kind:'option',value:'卵'}]});
+   expect(await shown()).toEqual({items:['卵'],rows:[]});
+ });
+ it('友だち情報から写した控えを、予約の答えとして残さない',async()=>{
+   seed();testDb.raw.exec(`UPDATE rt_reservations SET line_uid='Ureview',allergy_note=NULL,dining_snapshot_json='{"allergy":"[\\"卵\\"]"}' WHERE id='dining'`);
+   await patch('dining',{allergies:[{kind:'option',value:'乳'}]});
+   expect(dining()).toMatchObject({customerAnswer:null,original:{allergy:'["卵"]'}});
+   expect(await shown()).toEqual({items:['乳'],rows:['予約で答えた：未回答','お店で足した：乳']});
+ });
  it('古い版・別店舗のコースは写しも変えない',async()=>{seed();const before=dining();expect((await app().request('/api/restaurant-test/reservations/dining?account_id=account-1',{method:'PATCH',headers:{Authorization:'Bearer owner-key','Content-Type':'application/json'},body:JSON.stringify({expectedVersion:99,courseId:'course-a'})},env)).status).toBe(409);expect(dining()).toEqual(before);});
  it('重なりを作成・変更の応答と注意データに返し、解除で消す',async()=>{
    seed(); let response=await patch('dining',{courseId:'course-a',allergies:[{kind:'other',value:'海老'}]});

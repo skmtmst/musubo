@@ -136,8 +136,8 @@ it.each(['add', 'edit', 'delete'] as const)('開いた%s窓は閲覧者への切
   expect(screen.getByRole(dialogRole)).toBeTruthy()
   await click(screen.getByRole('button', { name: 'キャンセル' }))
   if (mode === 'add') {
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
-    await click(screen.getByRole('button', { name: '破棄する' }))
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
+    await click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   }
   expect(screen.queryByRole(dialogRole)).toBeNull()
 })
@@ -203,11 +203,11 @@ it.each(['auto_reply', 'common_action', 'mileage_reward'])('%sの追加・編集
     const input = screen.getByRole('textbox', { name: 'フォルダ名' }) as HTMLInputElement
     fireEvent.change(input, { target: { value: '編集中の名前' } })
     await click(screen.getByRole('button', { name: 'キャンセル' }))
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
     await click(screen.getByRole('button', { name: '編集を続ける' }))
     expect(input.value).toBe('編集中の名前')
     await click(screen.getByRole('button', { name: 'キャンセル' }))
-    await click(screen.getByRole('button', { name: '破棄する' }))
+    await click(screen.getByRole('button', { name: '保存せずに閉じる' }))
     expect(screen.queryByRole('textbox', { name: 'フォルダ名' })).toBeNull()
   }
   expect(api.folders.create).not.toHaveBeenCalled()
@@ -220,7 +220,7 @@ it.each(['auto_reply', 'common_action', 'mileage_reward'])('%sの行メニュー
   const input = screen.getByRole('textbox', { name: 'フォルダ名' }) as HTMLInputElement
   fireEvent.change(input, { target: { value: '変更した名前' } })
   await click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   await click(screen.getByRole('button', { name: '編集を続ける' }))
   expect(input.value).toBe('変更した名前')
   expect(api.folders.update).not.toHaveBeenCalled()

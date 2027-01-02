@@ -490,7 +490,7 @@ describe('送れた記録と、確かめられなかった記録', () => {
     expect(started().greeting).toBe(0);
     await post(follow());
     expect([line.replyMessage.mock.calls.length, line.pushMessage.mock.calls.length]).toEqual([1, 1]);
-    expect(ledger()).toEqual({ status: 'completed', reason: null, sent: 1 });
+    expect(ledger()).toEqual({ status: 'completed', reason: null, sent: 2 });
   });
   it('台帳を確定できなかった受信は成功にせず、やり直しで送れた数のまま確定する', async () => {
     await post(follow(), before(/SET routing_status = CASE/, stopped));

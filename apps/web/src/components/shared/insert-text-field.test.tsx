@@ -258,12 +258,14 @@ describe('閲覧用の差し込み', () => {
     expect(host.querySelector('[data-token]')).toBeNull()
   })
 
-  it('隣り合う差し込みと空の値でも解決済み本文の文字を増減させない', () => {
+  it('隣り合う差し込みは解決済み本文の文字を増減させず、空の値は空欄になると言葉で示す', () => {
     act(() => root.render(<InsertText value="{{name}}{{field.pet}}の件" resolvedValue="利用者ポチの件" />))
     expect(host.textContent).toBe('利用者ポチの件')
     expect(host.querySelector('[data-token]')?.textContent).toBe('利用者ポチ')
     act(() => root.render(<InsertText value="{{name}}さん" resolvedValue="さん" />))
-    expect(host.textContent).toBe('さん')
+    // 値が無い差し込みは中身の無い札にせず、どれが空欄になるかを名前で示す。
+    expect(host.textContent).toBe('（名前は未登録のため空欄）さん')
+    expect(host.querySelector('[data-token]')).toBeNull()
   })
 
 })

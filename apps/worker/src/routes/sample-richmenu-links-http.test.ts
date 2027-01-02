@@ -143,3 +143,25 @@ it('統括が未編集の既存見本へ新版を配る時も、管理画面URI�
   for(const label of ['クーポン','クーポン一覧']) expect(JSON.parse(areas().find(area=>area.label===label)!.action_data).uri).toBe('https://liff.line.me/shop-liff/?page=coupons');
   expect(JSON.parse(areas().find(area=>area.label==='未指定の案内')!.action_data).uri).toBe('');
 });
+
+it.each(['standard','restaurant'] as const)('%sの新しい見本：お問い合わせは次にすることまで送り、お店が決めた文・クーポンの行き先は保つ',async style=>{
+  sql.raw.prepare("INSERT INTO account_styles(line_account_id,style,version,updated_at) VALUES('a',?,0,'now')").run(style);
+  const definition={items:[{key:'menu',kind:'rich_menu',name:'ご案内',buttons:[
+    {label:'お問い合わせ',feature:'contact'},
+    {label:'クーポン',feature:'coupons',actionType:'message',actionData:'クーポン'},
+  ]}]};
+  expect((await request(`/api/hq/style-starter-sets/${style}`,'PUT',{expectedVersion:0,definition,autoInsert:true})).status).toBe(200);
+  const r=await request('/api/dashboard/style?account_id=a','PUT',{expectedVersion:0,style,answers:{image:{mode:'configured'},content:{mode:'configured',value:true},coupons:{mode:'configured',value:true}}});
+  expect(r.status,JSON.stringify(await r.clone().json())).toBe(200);
+  const contact=areas().find(a=>a.label==='お問い合わせ')!;
+  expect(contact.action_type).toBe('message');
+  expect(JSON.parse(contact.action_data).text).toBe('お問い合わせ（このトークに、聞きたいことを続けて送ってください）');
+  expect(JSON.parse(areas().find(a=>a.label==='クーポン')!.action_data).uri).toBe('https://liff.line.me/shop-liff/?page=coupons');
+});
+it('お問い合わせの文をお店が決めている時は、その文のまま作る',async()=>{
+  const definition={items:[{key:'menu',kind:'rich_menu',name:'ご案内',buttons:[{label:'お問い合わせ',feature:'contact',actionType:'message',actionData:'スタッフを呼ぶ'}]}]};
+  expect((await request('/api/hq/style-starter-sets/restaurant','PUT',{expectedVersion:0,definition,autoInsert:true})).status).toBe(200);
+  const r=await request('/api/dashboard/style?account_id=a','PUT',{expectedVersion:0,style:'restaurant',answers:{image:{mode:'configured'},content:{mode:'configured',value:true}}});
+  expect(r.status,JSON.stringify(await r.clone().json())).toBe(200);
+  expect(JSON.parse(areas()[0].action_data).text).toBe('スタッフを呼ぶ');
+});

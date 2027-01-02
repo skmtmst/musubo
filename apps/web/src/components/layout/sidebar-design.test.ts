@@ -28,8 +28,8 @@ const DESIGN: Array<{ section: string | null; items: string[] }> = [
       '一斉配信',
       'リマインダ',
       '自動応答',
-      '友だち追加時',
-      // 1204-1205 A35：旧「流入と計測」を「友だち追加URL」に改め、「友だち追加時」のすぐ下へ。
+      // 保存ずみの並びと入切の目印のために残す項目。左メニューでは「友だち追加URL」にまとめる。
+      '友だち追加URLの決まり',
       '友だち追加URL',
       'ウェビナー',
     ],
@@ -84,7 +84,7 @@ const ROUTES: Record<string, string> = {
   テンプレート: '/templates',
   リマインダ: '/reminders',
   自動応答: '/auto-replies',
-  友だち追加時: '/friend-add-settings',
+  友だち追加URLの決まり: '/inflow-links/common',
   リッチメニュー: '/rich-menus',
   ウェビナー: '/webinars',
   共通情報: '/contents/vars',

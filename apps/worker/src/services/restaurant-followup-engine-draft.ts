@@ -4,7 +4,7 @@ import {
  getReminderPublishedVersion,getReminderDraftVersion,prepareReminderDraftCreation,prepareReminderDraftSave,parseReminderVersionSettings,
  type ReminderDraftSettings,
 } from '@line-crm/db';
-import { RESTAURANT_FOLLOWUP_LABELS,parseAutomationWait,type RestaurantFollowupTrigger,type RestaurantFollowupTiming,type RestaurantFollowupEngineDraftInput } from '@line-crm/shared';
+import { RESTAURANT_FOLLOWUP_LABELS,readRestaurantFollowupCard,restaurantReviewUrlError,parseAutomationWait,type RestaurantFollowupTrigger,type RestaurantFollowupTiming,type RestaurantFollowupEngineDraftInput } from '@line-crm/shared';
 import { automationDraftCreationStatements } from '../features/automations/automation-draft-storage/index.js';
 import { automationRevisionToken,createAutomationDraftFromDefinition,updateAutomationDraft } from '../features/automations/automation-drafts/index.js';
 import { parseBroadcastMessageParts,buildMessages } from '../features/broadcasts/broadcast-message-set/index.js';
@@ -86,7 +86,11 @@ async function saveEngineDraft(db:D1Database,storeId:string,trigger:RestaurantFo
   let parts:ReturnType<typeof parseBroadcastMessageParts>;
   try{
    parts=protectRestaurantFollowupMessageParts(trigger,parseBroadcastMessageParts({messageType:'text',messageContent:'',messageBubbles:input.messageBubbles}));
-   for(const part of parts){const validation=validateTemplateMessage(part.messageType,part.messageContent);if(!validation.ok)throw invalid('messageBubbles',validation.error);}
+   for(const part of parts){const validation=validateTemplateMessage(part.messageType,part.messageContent);if(!validation.ok)throw invalid('messageBubbles',validation.error);
+    const card=readRestaurantFollowupCard(trigger,part.messageType,part.messageContent);
+    if(card&&!card.heading.trim())throw invalid('messageBubbles','カードの見出しを入力してください');
+    // 口コミのページはまだ空でも下書きに残せる。入れた時は、送れる形だけを保存する。
+    const problem=card?.reviewUrl?restaurantReviewUrlError(card.reviewUrl):null;if(problem)throw invalid('messageBubbles',problem);}
    buildMessages(parts);
   }catch(error){
    if(error instanceof FollowupDraftError)throw error;

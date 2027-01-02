@@ -255,8 +255,7 @@ function FolderCreationGuard({ busy, onDiscard, actionRef, draftGuardRef }: {
     open={guard.leaveTarget !== null}
     subject="作りかけのフォルダ"
     busy={busy}
-    description={savingParent ? '作りかけのフォルダを破棄して、画面の内容を保存します。' : undefined}
-    discardLabel={savingParent ? 'フォルダを破棄して保存' : undefined}
+    action={savingParent ? 'close' : 'move'}
     onConfirm={() => { setSavingParent(false); guard.confirmLeave() }}
     onCancel={() => { setSavingParent(false); guard.cancelLeave() }}
   />

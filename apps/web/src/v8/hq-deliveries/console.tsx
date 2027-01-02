@@ -1,4 +1,6 @@
 'use client'
+
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import { HqInterpolationProvider, HqInterpolationTargets } from '@/components/shared/hq-interpolation'
 
 import HqMessageBody from '@/components/shared/hq-message-inserts'
@@ -22,7 +24,6 @@ import { Plus, Send } from 'lucide-react'
 import type { HqTemplateFolder } from '@line-crm/shared'
 import { useDistributionFolders, accountsInFolder, distributionFolderRows } from '@/v8/hq-templates/public/distribution-accounts/index'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { missingInputsReason } from '@/lib/required-input-reason'
 import Button from '@/components/shared/button'
@@ -41,7 +42,7 @@ import styles from './console.module.css'
 
 const TYPES: Array<{ id: HqDeliveryTemplateType; label: string }> = [
   { id: 'auto_reply', label: '自動応答' },
-  { id: 'friend_add_rule', label: '友だち追加時の配信' },
+  { id: 'friend_add_rule', label: '友だち追加URLの決まり' },
   { id: 'reminder', label: 'リマインダ' },
 ]
 const titleOf = (type: HqDeliveryTemplateType) => TYPES.find((item) => item.id === type)?.label ?? '配信設定'
@@ -205,7 +206,7 @@ export default function HqDeliveryConsole({ type }: { type: HqDeliveryTemplateTy
   }
 
   const back = () => guard.guarded(() => { setSelected(null); setPreflight(null); setNotice(''); setView('list') })
-  const notices = <><ConfirmDialog open={guard.leaveTarget !== null} title="入力を破棄しますか？" description="保存していないひな形の変更があります。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="保存せずに移る" busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />{foldersFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice>}{!canEdit && <Notice tone="info">閲覧のみで見ています。変更や配布は統括の管理者に頼んでください。</Notice>}{error && <Notice tone="warn">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{accountsFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAccounts()}>もう一度読み込む</Button>}>配布先を読み込めませんでした。</Notice>}</>
+  const notices = <><UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="ひな形の変更" busy={busy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />{foldersFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadFolders()}>もう一度読み込む</Button>}>フォルダを読み込めませんでした。</Notice>}{!canEdit && <Notice tone="info">閲覧のみで見ています。変更や配布は統括の管理者に頼んでください。</Notice>}{error && <Notice tone="warn">{error}</Notice>}{notice && <Notice tone="success">{notice}</Notice>}{accountsFailed && <Notice tone="warn" action={<Button variant="text" size="inline" data-notice-inline-action type="button" busyLabel="読み込んでいます…" widthReserve="idle" onClick={() => loadAccounts()}>もう一度読み込む</Button>}>配布先を読み込めませんでした。</Notice>}</>
   const stats = <KpiBand>
     <KpiCard title="ひな形" value={!rowsReady ? null : rows.length} unit="件" detail={titleOf(type)} />
     <KpiCard title="配布先" value={!accountsReady ? null : accounts.length} unit="アカウント" detail="配ることのできるアカウント" />

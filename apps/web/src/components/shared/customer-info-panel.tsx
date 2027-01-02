@@ -104,7 +104,7 @@ export default function CustomerInfoPanel({
       if (innerDialog && event.currentTarget.contains(innerDialog)) return
       event.preventDefault()
       event.stopPropagation()
-      guard.guarded(closeEdit)
+      guard.guarded(closeEdit, 'close')
     }}>
       <div className={styles.head}>
         <h3>基本</h3>
@@ -130,7 +130,7 @@ export default function CustomerInfoPanel({
             </div>
           })}
         </dl>}
-      {editing ? <><div className={styles.editActions}><Button disabled={saving} onClick={() => guard.guarded(closeEdit)}>キャンセル</Button><Button variant="primary" busy={saving} onClick={async () => {
+      {editing ? <><div className={styles.editActions}><Button disabled={saving} onClick={() => guard.guarded(closeEdit, 'close')}>キャンセル</Button><Button variant="primary" busy={saving} onClick={async () => {
         if (!canEdit || saving) return
         const started = generation.current
         setSaving(true); setSaveError('');
@@ -155,7 +155,7 @@ export default function CustomerInfoPanel({
     </Button>
     {expanded && more ? <div className={styles.more}>{more}</div> : null}
     <PermissionGatedButton allowed={canEdit} variant="text" onClick={() => setSettings(true)}><Settings2 aria-hidden="true" />表示項目を編集</PermissionGatedButton>
-    <UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="基本情報の変更" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
+    <UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} subject="基本情報の変更" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     {settings && canEdit ? <DisplayItemsDialog title="表示項目" hierarchy items={[
       ...choices.map(choice => { const section = [...sections, ...extraSections].find(item => item.key === choice.key); return {...choice, group:'顧客情報の段', note: section && (section.content == null || section.content === false || (Array.isArray(section.content) && section.content.length === 0)) ? 'いまは出ていません（中身が無い）' : undefined} }),
       ...fixedSpecs.map(spec => ({key:`fixed:${spec.key}`,label:spec.label,group:'基本', note: state === 'ready' && (!fields.some(field => field.fixedKey === spec.key) || (spec.key === 'age' && birthdayVisible)) ? 'いまは出ていません' : undefined})),

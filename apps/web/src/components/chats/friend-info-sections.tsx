@@ -284,6 +284,8 @@ export function createFriendInfoSections({ sectionStyle, canEditChat, statusButt
             id="inbox-panel-tag"
             label="タグ"
             ariaLabel="タグを探して付ける"
+            placeholder="タグを探して付ける"
+            selectionShownOutside
             noun="タグ"
             title="タグを選ぶ"
             unit="件"

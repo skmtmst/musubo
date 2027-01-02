@@ -501,7 +501,7 @@ export const COMMON_VAR_USAGE_KIND_LABELS: Record<CommonVarUsageKind, string> = 
   auto_reply: '自動応答',
   form: '回答フォーム',
   automation: 'オートメーション',
-  friend_add: '友だち追加時の配信',
+  friend_add: '友だち追加URLの決まり',
   common_action: '共通アクション',
 };
 
@@ -563,7 +563,7 @@ export function commonVarUsageHref(item: CommonVarUsageItem): string {
     case 'auto_reply': return `/auto-replies/edit?id=${id}`;
     case 'form': return `/form-submissions/edit?id=${id}`;
     case 'automation': return '/automations';
-    case 'friend_add': return '/friend-add-settings';
+    case 'friend_add': return '/inflow-links/common/rules';
     case 'common_action': return `/common-actions/versions?id=${id}`;
     // 新しい種別が増えても画面のLinkを壊さない。一覧へ戻す。
     default: return '/contents/vars';

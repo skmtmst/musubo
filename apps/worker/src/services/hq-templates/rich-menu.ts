@@ -1,3 +1,4 @@
+import { RICH_MENU_NOT_EDIT_SQL } from '@line-crm/db/src/rich-menus/index.js';
 import type { RichMenuAdapterOptions, RichMenuReferenceResolver } from './rich-menu-contract.js';
 export type { RichMenuReferenceResolver, RichMenuAdapterOptions } from './rich-menu-contract.js';
 import { resolvePortableMenuActions } from './rich-menu-portable-actions.js';
@@ -251,7 +252,7 @@ export function createRichMenuHqTemplateAdapter(options: RichMenuAdapterOptions)
     },
     detectDuplicates: async c => {
       assertContext(c);
-      const rows = await db.prepare('SELECT id FROM rich_menu_groups WHERE account_id=? AND name=? ORDER BY id').bind(c.targetAccountId, g.name).all<{ id: string }>();
+      const rows = await db.prepare(`SELECT id FROM rich_menu_groups WHERE account_id=? AND name=? AND ${RICH_MENU_NOT_EDIT_SQL('id')} ORDER BY id`).bind(c.targetAccountId, g.name).all<{ id: string }>();
       return { kind: 'OK', value: rows.results.map(r => ({ sourceId: g.id, targetId: r.id, reason: 'same_name' })) };
     },
     buildIdMap: async (c, matched) => {
@@ -284,7 +285,7 @@ export function createRichMenuHqTemplateAdapter(options: RichMenuAdapterOptions)
       if (c.mode !== 'overwrite' && target) fail('VERSION_CONFLICT');
       const name = c.mode === 'alias' ? text(choice.aliasName) : g.name;
       if (c.mode === 'alias' && (!name.startsWith(`${g.name} (`) || !/^[2-9][0-9]*\)$|^1[0-9]+\)$/.test(name.slice(g.name.length + 2)))) fail('ALIAS_REQUIRED');
-      const nameMatch = await db.prepare('SELECT id FROM rich_menu_groups WHERE account_id=? AND name=? AND id<>?').bind(c.targetAccountId, name, groupId).first();
+      const nameMatch = await db.prepare(`SELECT id FROM rich_menu_groups WHERE account_id=? AND name=? AND id<>? AND ${RICH_MENU_NOT_EDIT_SQL('id')}`).bind(c.targetAccountId, name, groupId).first();
       if (nameMatch) fail('DUPLICATE_NAME');
       const ownerToken = await digest(JSON.stringify([c.tenantId, c.targetAccountId, c.preflightId, c.idempotencyFingerprint, c.executionAttempt ?? 0]));
       const stage = await Promise.all(g.pages.map(async (p, i) => {

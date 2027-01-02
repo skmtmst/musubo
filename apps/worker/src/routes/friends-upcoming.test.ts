@@ -357,3 +357,30 @@ test('予約のリマインドを配信予定に出し、終了・送信済み�
   db.raw.prepare("UPDATE bookings SET status='cancelled' WHERE id='booking-reminder'").run();
   expect((await upcoming()).body.data?.items).toEqual([]);
 });
+
+
+describe('飲食店の次回予約',()=>{
+  function seedRestaurant(){
+    db.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','account-a','店');
+      INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','本店','test','account-a');`);
+    db.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status)
+      VALUES('seat','store','line','試験','U-friend-1',2,?,?,'confirmed')`).run(FUTURE.soon,FUTURE.mid);
+  }
+  test('本人の確定した未来の席予約を返す',async()=>{seedRestaurant();expect((await upcoming()).body.data?.nextBooking)
+    .toMatchObject({kind:'restaurant_reservation',id:'seat',title:'本店',startsAt:FUTURE.soon});});
+  test('1時間後の予約も日付の下限で取りこぼさない',async()=>{seedRestaurant();const soon=new Date(Date.now()+3_600_000).toISOString();db.raw.prepare("UPDATE rt_reservations SET starts_at=?,ends_at=? WHERE id='seat'").run(soon,new Date(Date.now()+7_200_000).toISOString());expect((await upcoming()).body.data?.nextBooking).toMatchObject({id:'seat',startsAt:soon});});
+  test('開始日時の表記が違っても早い予約を返す',async()=>{seedRestaurant();db.raw.prepare("UPDATE rt_reservations SET starts_at=? WHERE id='seat'").run('2999-01-10 11:00:00');seedBooking('earlier',FUTURE.soon);expect((await upcoming()).body.data?.nextBooking).toMatchObject({id:'earlier'});});
+  test('内部で識別子を付けた友だちもLINE本人で照合する',async()=>{seedRestaurant();db.raw.exec("UPDATE friends SET line_user_id='musubo-scope:friend-1:U-friend-1' WHERE id='friend-1'");expect((await upcoming()).body.data?.nextBooking).toMatchObject({id:'seat'});});
+  test.each(['pending','cancelled','no_show','visited','seated'])('%s は予定に含めない',async status=>{seedRestaurant();db.raw.prepare("UPDATE rt_reservations SET status=? WHERE id='seat'").run(status);expect((await upcoming()).body.data?.nextBooking).toBeNull();});
+  test.each(['departed_at'])('来店済み %s は含めない',async field=>{seedRestaurant();db.raw.exec("INSERT INTO rt_seat_visit_marks(id,reservation_id,store_id,kind,marked_at) VALUES('mark','seat','store','visited','1999-01-01')");db.raw.exec(`UPDATE rt_reservations SET status='visited',${field}='2000-01-01' WHERE id='seat'`);expect((await upcoming()).body.data?.nextBooking).toBeNull();});
+  test('別のLINE UIDの予約は含めない',async()=>{seedRestaurant();db.raw.exec("UPDATE rt_reservations SET line_uid='someone-else'");expect((await upcoming()).body.data?.nextBooking).toBeNull();});
+});
+
+test('同じLINE UIDでも別アカウントの飲食店予約を混ぜない',async()=>{
+  db.raw.exec(`INSERT INTO line_accounts(id,name,channel_id,channel_secret,channel_access_token) VALUES('other-account','別店','other-channel','secret','token');
+    INSERT INTO rt_organizations(id,account_id,name) VALUES('other-org','other-account','別店');
+    INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('other-store','other-org','別店','other','other-account');`);
+  db.raw.prepare(`INSERT INTO rt_reservations(id,store_id,source,customer_name,line_uid,guest_count,starts_at,ends_at,status)
+    VALUES('foreign-seat','other-store','manual','試験','U-friend-1',2,?,?,'confirmed')`).run(FUTURE.soon,FUTURE.mid);
+  expect((await upcoming()).body.data?.nextBooking).toBeNull();
+});

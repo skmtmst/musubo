@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const card = (trigger: RestaurantFollowupTrigger) => screen.getByRole('article', { name: FOLLOWUP_NAMES[trigger] })
-const leave = () => screen.getByRole('dialog', { name: '保存していない変更があります' })
+const leave = () => screen.getAllByRole('dialog', { name: '保存していない変更があります' }).find(dialog => within(dialog).queryByRole('button', { name: /保存せずに移る$/ }))!
 const editor = () => screen.getByRole('dialog', { name: '予約したときを変える' })
 async function ready(strict = false) {
   const view = render(strict ? <StrictMode><LineFollowupV8 /></StrictMode> : <LineFollowupV8 />)
@@ -207,7 +207,7 @@ describe('予約フォームの窓とページの未保存変更', () => {
     const dialog = await screen.findByRole('dialog', { name: '予約の回答フォームを変える' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: /題名/ }), { target: { value: '窓内の題名' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
-    fireEvent.click(within(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).getByRole('button', { name: '破棄する' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: '保存していない変更があります' })).getByRole('button', { name: '保存せずに閉じる' }))
     expect(within(card('reservation_24h')).queryByText('親の変更')).not.toBeNull()
     fireEvent.click(within(formCard).getByRole('button', { name: '変更する' }))
     expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
@@ -220,14 +220,14 @@ describe('予約フォームの窓とページの未保存変更', () => {
     const dialog = await screen.findByRole('dialog', { name: '予約の回答フォームを変える' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: /題名/ }), { target: { value: '窓内の題名' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
     const go = vi.spyOn(window.history, 'go').mockImplementation(() => {})
     fireEvent.popState(window)
     expect(go).toHaveBeenCalledExactlyOnceWith(1)
     expect(leave()).toBeTruthy()
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /保存せずに移る$/ })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
     expect(within(dialog).getByRole('textbox', { name: /題名/ })).toHaveProperty('value', '窓内の題名')
     assertNoWrites()
   })
@@ -293,8 +293,8 @@ describe('編集窓とページの未保存変更', () => {
     clickLink()
     fireEvent.click(within(leave()).getByRole('button', { name: '編集を続ける' }))
     fireEvent.click(within(editor()).getByRole('button', { name: 'キャンセル' }))
-    const local = screen.getByRole('dialog', { name: '入力を破棄しますか？' })
-    fireEvent.click(within(local).getByRole('button', { name: '破棄する' }))
+    const local = screen.getByRole('dialog', { name: '保存していない変更があります' })
+    fireEvent.click(within(local).getByRole('button', { name: '保存せずに閉じる' }))
     expect(within(card('reservation_24h')).queryByText('親に確定した未保存本文')).not.toBeNull()
     expect(screen.queryAllByRole('dialog')).toHaveLength(0)
     await open()
@@ -349,7 +349,7 @@ describe('編集窓とページの未保存変更', () => {
   it('新しいbusyで旧確定口を止め、解除後だけ同じ保留先へ進む', async () => {
     const row = boardRows(snapshot as unknown as FollowupBoardSnapshot)[0]!
     const discard = vi.fn()
-    const props = { row, accountId: 'a', storeName: '店', pageDirty: true, pageBusy: false, onDiscardPage: discard, onCancel: vi.fn(), onConfirm: vi.fn() }
+    const props = { row, sources: { reviewUrl: null, couponsOff: false }, gate: { isOff: () => false, isOn: () => true, ask: vi.fn(), dialog: () => null }, accountId: 'a', storeName: '店', pageDirty: true, pageBusy: false, onDiscardPage: discard, onCancel: vi.fn(), onConfirm: vi.fn() }
     const view = render(<FollowupEditor {...props} />)
     clickLink(); const oldConfirm = f.confirm!
     view.rerender(<FollowupEditor {...props} pageBusy />)
@@ -372,14 +372,14 @@ describe('編集窓とページの未保存変更', () => {
   it('窓の破棄確認中の戻るはページ確認を前面に出し、Escは最前面だけ閉じる', async () => {
     await setup(true, true)
     fireEvent.click(within(editor()).getByRole('button', { name: 'キャンセル' }))
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
     const go = vi.spyOn(window.history, 'go').mockImplementation(() => {})
     fireEvent.popState(window)
     expect(go).toHaveBeenCalledExactlyOnceWith(1)
     expect(leave()).toBeTruthy()
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
-    expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /保存せずに移る$/ })).toBeNull()
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     expect(screen.getByRole('textbox', { name: '本文' }).textContent).toBe('窓内だけの未保存本文')
     assertNoWrites()

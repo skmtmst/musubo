@@ -49,6 +49,7 @@ export interface RestaurantFollowupRow {
     step_id: string | null;
     version: number;
     default_offset_minutes: number;
+    /** 文字だけの見本。送る内容は initialRestaurantFollowupParts が正本。 */
     initial_message: string;
 }
 export interface RestaurantFollowupSetup {
@@ -101,7 +102,12 @@ export interface RestaurantFollowupEngineState {
  enabled:boolean;effectiveSendingStatus:'active'|'stopped';reason:string|null;detailPath:string|null;
  editorContent:RestaurantFollowupEditorContent|null;
 }
+/** 選んだクーポンを今送れない行。送る時はクーポンのボタンを付けず、予約のボタンに替える。 */
+export interface RestaurantFollowupCouponProblem {trigger:RestaurantFollowupTrigger;couponId:string;reason:string}
 export interface RestaurantFollowupEngineBoard {
+ /** Googleビジネスの接続で1つに決まった、口コミを書くページ。決まらない時は null。 */
+ reviewUrl?:string|null;
+ couponProblems?:RestaurantFollowupCouponProblem[];
  reservationForm?:RestaurantReservationFormHealth;
  engines:RestaurantFollowupEngineState[];
  legacyContents:Array<{trigger:RestaurantFollowupTrigger;content:RestaurantFollowupEditorContent|null}>;

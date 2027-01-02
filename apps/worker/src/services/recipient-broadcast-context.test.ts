@@ -190,3 +190,37 @@ it('通知欄の旧店舗名の札も共通情報の正規キーへそろえる'
   const parts=parseBroadcastMessageParts({messageType:'text',messageContent:'見本',altText:'{店の電話番号} {予約ページ}'});
   expect(combinedMessageContent(parts)).toBe('見本\n{{var.store_phone}} {{var.reservation_url}}');
 });
+
+it.each(['missing','archived','foreign'])('一斉配信は%sの友だち情報をLINEへ出さない',async state=>{
+  testDb.raw.exec("INSERT INTO line_accounts(id,channel_id,name,channel_secret,channel_access_token) VALUES('other-account','other-channel','別の店','unused','unused')");
+  if(state!=='missing') {
+    testDb.raw.prepare("INSERT INTO friend_fields(id,name,field_key,type,status) VALUES('insert-field','見本の項目','insert_value','text',?)").run(state==='archived'?'archived':'active');
+    testDb.raw.prepare("INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) SELECT 'insert-field',COALESCE(tenant_id,'00000000-0000-4000-8000-000000000001'), id,'2027-01-01T00:00:00Z' FROM line_accounts WHERE id=?").run(state==='foreign'?'other-account':'sample-account');
+  }
+  testDb.raw.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,target_type,segment_conditions,status,batch_offset,track_links,line_account_id) VALUES('sample-broadcast','見本の配信','text',?,'all',?,'sending',0,0,'sample-account')`).run('{{field.insert_value}}',JSON.stringify([{type:'is_following',value:true}]));
+  const {processQueuedBroadcasts}=await import('../features/broadcasts/broadcast.js');
+  await processQueuedBroadcasts(testDb.db,{} as never);
+  expect(delivery.push).not.toHaveBeenCalled();
+  expect(delivery.multicast).not.toHaveBeenCalled();
+});
+
+it('すぐ送ると同じキューで名前・情報・回答・配信日・店を送信直前まで解決する',async()=>{
+  testDb.raw.exec(`UPDATE line_accounts SET liff_id='sample-liff' WHERE id='sample-account';
+    UPDATE form_submissions SET data='{"answer":"見本の回答"}';
+    INSERT INTO friend_fields(id,name,field_key,type) VALUES('insert-field','見本の項目','insert_value','text');
+    INSERT INTO friend_field_scopes(field_id,tenant_id,line_account_id,created_at) SELECT 'insert-field',COALESCE(tenant_id,'00000000-0000-4000-8000-000000000001'),id,'2027-01-01T00:00:00Z' FROM line_accounts WHERE id='sample-account';
+    INSERT INTO friend_field_values(friend_id,field_id,value) VALUES('sample-a','insert-field','見本の値');
+    INSERT INTO common_vars(id,line_account_id,name,var_key,value) VALUES('insert-var','sample-account','営業時間','hours','10時から');
+    INSERT INTO staff(id,line_account_id,name,display_name) VALUES('insert-staff','sample-account','見本の担当','見本の担当');
+    INSERT INTO menus(id,line_account_id,name,duration_minutes,base_price) VALUES('insert-menu','sample-account','見本の相談',60,0);`);
+  for(const id of ['a','b'])testDb.raw.prepare(`INSERT INTO bookings(id,line_account_id,friend_id,staff_id,menu_id,starts_at,ends_at,block_ends_at,status,price_at_booking,requested_at,meeting_url)
+    VALUES(?,'sample-account',?,'insert-staff','insert-menu','2030-02-01T00:00:00Z','2030-02-01T01:00:00Z','2030-02-01T01:00:00Z','confirmed',0,'2027-01-01T00:00:00Z','https://meet.google.com/sample-only')`).run(`insert-booking-${id}`,`sample-${id}`);
+  const content=`{{name}} {{field.insert_value}} {{var.hours}} ${token} {{date:ymd}} {{date+1:md}} {{days_until:2030-01-01}} {{account.name}} {{liff_id}} {{reservation.reservation_datetime}} {{reservation.course_name}} {{reservation.menu_name}} {{reservation.guest_count}} {{reservation.staff_name}} {{reservation.meet_url}}`;
+  testDb.raw.prepare(`INSERT INTO broadcasts(id,title,message_type,message_content,target_type,segment_conditions,status,batch_offset,track_links,line_account_id) VALUES('sample-broadcast','見本の配信','text',?,'all',?,'sending',0,0,'sample-account')`).run(content,JSON.stringify([{type:'is_following',value:true}]));
+  const {processQueuedBroadcasts}=await import('../features/broadcasts/broadcast.js');
+  await processQueuedBroadcasts(testDb.db,{} as never);
+  expect(delivery.push).toHaveBeenCalledTimes(2);
+  const texts=delivery.push.mock.calls.map(args=>(args as unknown as [string,Array<{text:string}>])[1][0].text);
+  for(const text of texts) {expect(text).not.toContain('{{');expect(text).toContain('見本の店');expect(text).toContain('見本の回答');expect(text).toContain('10時から');}
+  expect(texts.some(text=>text.includes('見本の値'))).toBe(true);
+});

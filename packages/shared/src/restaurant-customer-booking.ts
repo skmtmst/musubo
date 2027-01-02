@@ -26,6 +26,8 @@ export interface RestaurantCustomerConfirmInput extends RestaurantCustomerDetail
 
 export interface RestaurantCustomerCourse {
   id: string; name: string; durationMinutes: number; price: number; allergens: string[]; photoUrl?: string | null;
+  /** お客さまに見せる説明。古い返事には無い。 */
+  description?: string | null;
   /** 出す時間帯。空ならいつでも出す。 */
   servicePeriods?: RestaurantServicePeriod[];
 }
@@ -48,7 +50,7 @@ export function validRestaurantDinnerFromMinute(value: unknown): value is number
  * その日の営業の部から、ある部がランチかディナーかを決める（店ごとの営業時間の区切りで分ける）。
  * - 部を始まりの順に並べ、休みが60分未満の部どうしはつないで1つの部にする（席の入れ替えの短い間を昼夜の区切りとみなさない）
  * - 区切りで分かれた各部を、その部の始まる時刻で決める（店の境目 dinnerFromMinute より前＝ランチ、以降＝ディナー。既定は RESTAURANT_DINNER_FROM_MINUTE）
- * - 区切りの無い日（通し営業）は、店が境目を保存したときだけ、枠の始まり slotStartMinute で分ける。既定のままの店は null＝判定しない（止めない）
+ * - 区切りの無い日（通し営業）は、店が境目を保存したときだけ、枠の始まり slotStartMinute で分ける。既定のままでも昼だけ・夜だけの営業は判定し、境目をまたぐ通し営業だけ null＝判定しない（止めない）
  * 画面のランチ／ディナーの切り替えと、予約の API のコースの判定はこの関数だけを使う。
  */
 export function restaurantServicePeriodOfPart(
@@ -66,7 +68,14 @@ export function restaurantServicePeriodOfPart(
     else blocks.push({ start, end, members: [p] });
   }
   if (blocks.length < 2) {
-    if (!boundary.saved || slotStartMinute === undefined || !blocks.length) return null;
+    if (!blocks.length || !blocks[0].members.some(m => m.opensAt === part.opensAt && m.closesAt === part.closesAt)) return null;
+    if (!boundary.saved) {
+      const block = blocks[0];
+      if (block.start >= RESTAURANT_DINNER_FROM_MINUTE) return 'dinner';
+      if (block.end <= RESTAURANT_DINNER_FROM_MINUTE) return 'lunch';
+      return null;
+    }
+    if (slotStartMinute === undefined) return null;
     return slotStartMinute < boundary.dinnerFromMinute ? 'lunch' : 'dinner';
   }
   const block = blocks.find((b) => b.members.some((m) => m.opensAt === part.opensAt && m.closesAt === part.closesAt));

@@ -830,7 +830,7 @@ describe('POST /webhook — 複数送信の結末は不明を最優先 (#622)', 
     await postFollow('webhook-all-ok');
 
     expect(eventRows()[0]).toMatchObject({
-      routing_status: 'completed', delivery_count: 1, error_code: null,
+      routing_status: 'completed', delivery_count: 2, error_code: null,
     });
     expect(raw.prepare(`SELECT COUNT(*) AS n FROM friend_add_send_claims`).get()).toEqual({ n: 0 });
   });

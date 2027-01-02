@@ -3,28 +3,22 @@
 import { isKnownCount } from './store-list-stats'
 
 /*
- * ★V8 統括のタグの上のタブ（絵の。店のタグ src/v8/tags/list.tsx と同じ4つ）。
- *   タグ（統括のタグのひな形の一覧）・友だち情報欄・対応マーク・保存した検索。
- * 受け付ける URL は店と同じ `?tab=fields|marks|searches`（無い・違う値はタグ）。切り替えは履歴を積まない（replace）。
+ * ★V8 統括のタグの上のタブ（店のタグ src/v8/tags/list.tsx のうち、統括から配れる3つ）。
+ *   タグ（統括のタグのひな形の一覧）・友だち情報欄・対応マーク。
+ * 受け付ける URL は `?tab=fields|marks`（無い・違う値はタグ）。切り替えは履歴を積まない（replace）。
  *
  * 友だち情報欄・対応マークは console の分岐で店の共通画面へ接続する。
- * 保存した検索だけはアカウントごとの機能として入口を残す。
+ * 保存した検索は店ごとの絞り込みなので、店のタグの画面だけに置く。
  */
 import { useEffect, useState } from 'react'
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation'
-import { LogIn } from 'lucide-react'
 import type { HqTemplate } from '@/lib/hq-templates-api'
-import { hqOpenHref } from '@/lib/hq-navigation'
-import { ListPage } from '@/components/templates'
-import Button from '@/components/shared/button'
 import { Tabs } from '@/components/shared/tabs'
-import ListState from '@/components/shared/list-state'
 
 export const ATTRIBUTE_TABS = [
   ['tags', 'タグ'],
   ['fields', '友だち情報欄'],
   ['marks', '対応マーク'],
-  ['searches', '保存した検索'],
 ] as const
 export type AttributeTabKey = (typeof ATTRIBUTE_TABS)[number][0]
 
@@ -66,32 +60,6 @@ export function AttributeTabs({ tab, onSelect }: { tab: AttributeTabKey; onSelec
         label="タグの種類"
         items={ATTRIBUTE_TABS.map(([key, label]) => ({ label, current: tab === key, onClick: () => onSelect(key) }))}
       />
-  )
-}
-
-/** 統括ではまだ一覧の無いタブの1行（「準備中」とは言わず、いまどこで作るかを言う）。 */
-export const OTHER_TAB_LINE: Record<Exclude<AttributeTabKey, 'tags'>, string> = {
-  fields: '友だち情報欄は、いまは各アカウントのタグで作ります。統括から配れるようになると、ここに一覧が出ます。',
-  marks: '対応マークは、いまは各アカウントのタグで作ります。統括から配れるようになると、ここに一覧が出ます。',
-  searches: '保存した検索は、アカウントごとに友だちの絞り込みを残すものです。各アカウントのタグで作ります。',
-}
-
-export function OtherTabPanel({ tab, title, description, onSelect }: {
-  tab: Exclude<AttributeTabKey, 'tags'>
-  title: string
-  description: string
-  onSelect: (key: AttributeTabKey) => void
-}) {
-  return (
-    <ListPage
-      boardId={tab === 'fields' ? 'y0sapC' : tab === 'marks' ? 'Qgjmc' : undefined}
-      headingSize="regular"
-      title={title}
-      help={description}
-      tabs={<AttributeTabs tab={tab} onSelect={onSelect} />}
-    >
-      <ListState kind="empty" title={OTHER_TAB_LINE[tab]}   action={<><Button href={hqOpenHref('tags')}><LogIn size={16} aria-hidden="true" />アカウントを選んで開く</Button></>} />
-    </ListPage>
   )
 }
 

@@ -2,8 +2,9 @@
 import React from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { IndustryStyle, StyleAnalyticsData, StyleMetric, StyleSnapshot } from '@line-crm/shared'
+import type { IndustryStyle, RestaurantCheckoutAnalytics, StyleAnalyticsData, StyleMetric, StyleSnapshot } from '@line-crm/shared'
 import { toAnalytics } from './adapter'
+import { checkoutAnalytics } from './analytics-checkout'
 import { StyleAnalyticsView } from './analytics'
 
 const metric = (value: number | null, status: StyleMetric['status'] = 'available'): StyleMetric => ({ value, status, unit: '件', formula: '開始日が期間内' })
@@ -37,10 +38,10 @@ describe('日別集計のAPI接続', () => {
       { label: '2026-10-14', now: current, prev: previous, previousLabel: '2026-10-12' },
       { label: '2026-10-15', now: 0, prev: 0, previousLabel: '2026-10-13' },
     ])
-    expect(value.chart?.max).toBe(previous)
+    expect(value.chart?.max).toBeGreaterThanOrEqual(previous)
     show(value)
     const plot = screen.getByRole('img')
-    expect(plot.querySelector('[title="2026-10-14：この期間 ' + current + '・比較期間 2026-10-12：' + previous + '"] i[data-k="prev"]')?.getAttribute('style')).toContain('100%')
+    expect(plot.querySelector('[title="2026-10-14：この期間 ' + current + '・比較期間 2026-10-12：' + previous + '"] i[data-k="prev"]')?.getAttribute('style')).toContain(`${previous / value.chart!.max * 100}%`)
     expect(plot.querySelector('[title="2026-10-15：この期間 0・比較期間 2026-10-13：0"]')?.querySelectorAll('i')).toHaveLength(2)
     expect(screen.getByText(/前の期間/)).toBeTruthy()
   })
@@ -87,6 +88,23 @@ describe('日別集計のAPI接続', () => {
     const value = data('restaurant', { current: daily.current, previous: [{ date: '2025-10-14', metrics: { bookings: metric(6) } }] })
     expect(value.chart?.points.map(p => [p.previousLabel, p.prev])).toEqual([['2025-10-14', 6], [undefined, null]])
     expect(value.chart?.axis).toEqual(['10/14', '10/15'])
+  })
+})
+
+describe('目盛りの数と線の高さ', () => {
+  it.each([[0, ['1', '0']], [1, ['1', '0']], [2, ['2', '1', '0']], [3, ['3', '2', '1', '0']], [5, ['6', '4', '2', '0']], [7, ['10', '5', '0']], [10, ['10', '5', '0']], [101, ['150', '100', '50', '0']]])('最大%i件では重ならない整数が等しい間隔で並ぶ', (max, ticks) => {
+    const value = data('restaurant', { current: [{ date: '2026-10-14', metrics: { bookings: metric(max) } }] })
+    expect(value.chart?.ticks).toEqual(ticks)
+    const { container } = show(value)
+    // 上から i 番目の線は、その数の棒と同じ高さになる。
+    ticks.forEach((tick, index) => expect(Number(tick)).toBeCloseTo(value.chart!.max * (1 - index / (ticks.length - 1)), 8))
+    expect(container.querySelector<HTMLElement>('[style*="background-size"]')!.style.backgroundSize).toBe(`100% ${100 / (ticks.length - 1)}%`)
+    expect(container.querySelector<HTMLElement>('i[data-k="now"][style]')!.style.blockSize || container.querySelector('i[data-k="now"][style]')!.getAttribute('style')).toContain(`${max / value.chart!.max * 100}%`)
+  })
+  it.each([[0, ['¥1', '¥0']], [3300, ['¥4,000', '¥2,000', '¥0']], [12345, ['¥15,000', '¥10,000', '¥5,000', '¥0']], [1234567, ['¥1,500,000', '¥1,000,000', '¥500,000', '¥0']]])('お会計の売上（最大%i円）も同じ決まりで並ぶ', (total, ticks) => {
+    const chart = checkoutAnalytics({ daily: [{ date: '2026-12-08', total }] } as unknown as RestaurantCheckoutAnalytics, []).chart!
+    expect(chart.ticks).toEqual(ticks)
+    expect(chart.max).toBe(Number(ticks[0].replace(/[¥,]/g, '')))
   })
 })
 

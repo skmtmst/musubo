@@ -514,7 +514,7 @@ describe('12画面それぞれの409保存競合で共通帯・比較・最新�
     await waitFor(() => expect(mocks.autoRepliesGetDraft.mock.calls.length).toBeGreaterThan(beforeReload))
   })
 
-  it('8. 友だち追加時設定編集(v8/friend-add/editor.tsx): 409競合で帯・比較窓・最新再読込が動く', async () => {
+  it('8. 友だち追加URLの決まりの編集(v8/friend-add/editor.tsx): 409競合で帯・比較窓・最新再読込が動く', async () => {
     const ruleBase = {
       id: 'fa-1', name: '初回あいさつ', friendKind: 'first_time', version: 1, status: 'draft', isActive: false,
       priority: 1, isFallback: false, folderId: null,
@@ -535,7 +535,7 @@ describe('12画面それぞれの409保存競合で共通帯・比較・最新�
     mocks.friendAddConflicts.mockResolvedValue({ success: true, data: { rules: [], conflicts: [] } })
     mocks.friendAddSaveDraft.mockRejectedValueOnce(new ApiError(409, 'conflict', 'VERSION_CONFLICT'))
 
-    nav.pathname = '/friend-add-settings/edit'
+    nav.pathname = '/inflow-links/common/rules'
     nav.query = 'step=basic'
     render(React.createElement(FriendAddEditorV8, { ruleId: 'fa-1' }))
     await screen.findByDisplayValue('初回あいさつ')
@@ -564,7 +564,7 @@ describe('12画面それぞれの409保存競合で共通帯・比較・最新�
       .mockResolvedValueOnce({ success: true, data: structuredClone(groupBase) })
       .mockResolvedValue({ success: true, data: { ...structuredClone(groupBase), name: '相手が変えたメニュー', version: 2 } })
     mocks.richMenuList.mockResolvedValue({ success: true, data: [] })
-    mocks.richMenuUpdate.mockRejectedValueOnce(new ApiError(409, 'conflict', 'VERSION_CONFLICT'))
+    mocks.richMenuUpdate.mockRejectedValueOnce(new ApiError(409, 'conflict', 'RICH_MENU_VERSION_CONFLICT'))
 
     nav.pathname = '/rich-menus/new'
     render(React.createElement(RichMenuCreateV8, { editGroupId: 'rm-1' }))

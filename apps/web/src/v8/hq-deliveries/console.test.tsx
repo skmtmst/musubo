@@ -39,7 +39,7 @@ describe('統括の配信設定を共通の一覧と配布画面で扱う', () =
     expect(row.textContent).not.toContain('—')
   })
 
-  it.each([['auto_reply', '自動応答'], ['friend_add_rule', '友だち追加時の配信'], ['reminder', 'リマインダ']] as const)('%s の一覧の題はパンくずと同じ「%sを配る」', async (type, label) => {
+  it.each([['auto_reply', '自動応答'], ['friend_add_rule', '友だち追加URLの決まり'], ['reminder', 'リマインダ']] as const)('%s の一覧の題はパンくずと同じ「%sを配る」', async (type, label) => {
     render(<HqDeliveryConsole type={type} />)
     await screen.findByRole('searchbox', { name: 'ひな形を検索' })
     expect(screen.getByRole('heading', { name: `${label}を配る` })).toBeTruthy()
@@ -149,7 +149,7 @@ it('編集中の取消しは確認し、戻るを選ぶと本文を残す', asyn
   const input = await screen.findByLabelText('最初に送る内容')
   fireEvent.change(input, { target: { value: '保存前の本文' } })
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル', exact: true }))
-  await screen.findByRole('dialog', { name: '入力を破棄しますか？' })
+  await screen.findByRole('dialog', { name: '保存していない変更があります' })
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける', exact: true }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect((input as HTMLTextAreaElement).value).toBe('保存前の本文')

@@ -27,7 +27,7 @@ describe('ランチ／ディナーは店の営業時間の区切りで分ける'
     const l = { opensAt: '11:00', closesAt: '14:00' }, first = { opensAt: '17:00', closesAt: '19:30' }, second = { opensAt: '20:00', closesAt: '22:30' };
     expect(restaurantServicePeriodOfPart([l, first, second], first)).toBe('dinner');
     expect(restaurantServicePeriodOfPart([l, first, second], second)).toBe('dinner');
-    expect(restaurantServicePeriodOfPart([first, second], first)).toBeNull();
+    expect(restaurantServicePeriodOfPart([first, second], first)).toBe('dinner');
   });
 });
 describe('コースを枠に出せるか', () => {
@@ -79,4 +79,13 @@ describe('選べるディナーの始まり', () => {
     expect([600, 900, 1050, 1260].every(validRestaurantDinnerFromMinute)).toBe(true);
     expect([570, 1290, 915, 900.5, '900', null].some(validRestaurantDinnerFromMinute)).toBe(false);
   });
+});
+
+it.each([
+  ['11:00','14:00','lunch'], ['17:00','23:00','dinner'], ['17:00','02:00','dinner'],
+  ['11:00','23:00',null], ['11:00','15:00','lunch'], ['15:00','22:00','dinner'],
+] as const)('未保存の1部 %s〜%s は %s', (opensAt,closesAt,expected) => {
+  const part={opensAt,closesAt};
+  expect(restaurantServicePeriodOfPart([part],part)).toBe(expected);
+  expect(restaurantServicePeriodOfPart([part],part,{dinnerFromMinute:900,saved:false},18*60)).toBe(expected);
 });

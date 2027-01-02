@@ -249,8 +249,8 @@ describe('V8 シナリオの通し：作る→1通目→詳細', () => {
     expect(timeMode, '時刻指定の選択が見つかりません').toBeTruthy()
     fireEvent.click(timeMode)
 
-    // ★V8 作る①（src/v8/scenarios/create.tsx・）の主ボタンは絵どおり「この方式で保存する」。
-    fireEvent.click(screen.getByRole('button', { name: 'この方式で保存する' }))
+    // ★V8 作る①（src/v8/scenarios/create.tsx・）の主ボタンは絵どおり「次へ：1通目を設定する」。
+    fireEvent.click(screen.getByRole('button', { name: '次へ：1通目を設定する' }))
     await waitFor(() => expect(createScenario).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/scenarios/first-step?id=sc-new'))
   })

@@ -6,6 +6,7 @@ import type {
   FriendUpcoming,
 } from '../types/friends'
 import { fetchApi } from '../transport/request'
+import { withSupportMarkLabel } from '../../support-mark-name'
 import type {
   ApiResponse,
   PaginatedResponse,
@@ -63,7 +64,9 @@ export const friendsMethods = {
       }
       return fetchApi<ApiResponse<PaginatedResponse<FriendListItem> & { nextCursor?: string | null }>>(
         '/api/friends?' + new URLSearchParams(query)
-      )
+      ).then(result => result?.success && Array.isArray(result.data?.items)
+        ? { ...result, data: { ...result.data, items: result.data.items.map(friend => friend?.supportMark ? { ...friend, supportMark: withSupportMarkLabel(friend.supportMark) } : friend) } }
+        : result)
     },
     store: (id: string) =>
       fetchApi<ApiResponse<{ lineAccountId: string; displayName: string }>>(`/api/friends/${encodeURIComponent(id)}/store`, { cache: 'no-store' }),

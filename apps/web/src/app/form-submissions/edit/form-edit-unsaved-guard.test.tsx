@@ -289,7 +289,7 @@ describe('フォーム編集の未保存ガード（FORM-19）', () => {
 describe('フォームを離れる時の保存と自動作成した下書き', () => {
   it('既存フォームは書きかけを保存してから移り、本体を消さない', async () => {
     await show(); await editName('保存して残す名前'); await click(anchor('キャンセル'))
-    await click(dialogButton('下書きに保存して移る'))
+    await click(dialogButton('保存して移る'))
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith('/form-submissions'))
     expect(formsUpdate).toHaveBeenCalledWith('form-1', 'acc-1', expect.objectContaining({ name: '保存して残す名前', expectedContentRevision: 1 }))
     expect(nameInput().value).toBe('保存して残す名前')
@@ -298,7 +298,7 @@ describe('フォームを離れる時の保存と自動作成した下書き', (
   it('保存できない時は移らず、書きかけの名前を残す', async () => {
     formsUpdate.mockRejectedValue(new Error('offline'))
     await show(); await editName('削除しない名前'); await click(anchor('キャンセル'))
-    await click(dialogButton('下書きに保存して移る'))
+    await click(dialogButton('保存して移る'))
     await waitFor(() => expect(formsUpdate).toHaveBeenCalled())
     expect(navigation.push).not.toHaveBeenCalled()
     expect(nameInput().value).toBe('削除しない名前')

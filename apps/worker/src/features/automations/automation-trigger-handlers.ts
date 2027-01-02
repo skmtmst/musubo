@@ -5,6 +5,7 @@ import type { SegmentCondition } from '@line-crm/shared';
 import { matchesCondition, parseCondition } from '../../services/segment-query.js';
 import { processAutomationRun, startAutomationRun, type AutomationActionExecutor } from './automation-engine.js';
 import { type RunStatus } from './run-types.js';
+import { automationAcceptsEvent } from './automation-feature-off.js';
 import { createAutomationActionExecutors } from './automation-action-handlers.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
 
@@ -122,6 +123,8 @@ export interface AutomationEventInput {
   /** もとの友だち追加の時刻。友だち追加の台帳に行が無い時に使う。 */
   followedAt?: string;
   lineAccessToken?: string;
+  /** 出来事を受けた時点で動いてよかったか。無ければ、この入口で1回だけ読む。 */
+  accepted?: boolean;
 }
 
 export interface AutomationDispatchItem {
@@ -244,6 +247,7 @@ async function startCandidate(
       friendId: input.friendId,
       inputEvent: { ...input.eventData, type: input.eventType, ...(input.followedAt ? { __followedAt: input.followedAt } : {}) },
       conditionMatched,
+      featureOff: input.accepted === false,
       now: options.now,
     });
     let status: AutomationDispatchItem['status'] = started.status;
@@ -329,6 +333,7 @@ export async function dispatchAutomationEvent(
 ): Promise<AutomationDispatchItem[]> {
   if (!input.lineAccountId || !input.sourceEventId || !EVENT_TRIGGER_TYPES.has(input.eventType)) return [];
   const limit = Math.max(1, Math.min(options.limit ?? EVENT_CANDIDATE_LIMIT, 500));
+  input = { ...input, accepted: input.accepted ?? await automationAcceptsEvent(db, input.lineAccountId) };
   const candidates = await readEventCandidates(db, input.lineAccountId, input.eventType, limit);
 
   const results: AutomationDispatchItem[] = [];

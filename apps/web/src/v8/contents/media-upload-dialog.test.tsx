@@ -291,10 +291,10 @@ describe('メディアを入れる窓', () => {
     await pick(png('draft.png'))
     await act(async () => { dialog().querySelector<HTMLButtonElement>('button[aria-label="閉じる"]')!.click() })
     await settle()
-    const confirmation = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(element => element.textContent?.includes('入力を破棄しますか？'))
+    const confirmation = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find(element => element.textContent?.includes('保存していない変更があります'))
     expect(confirmation).toBeTruthy()
-    expect(document.body.textContent).not.toContain('保存していない変更があります')
-    const discard = [...confirmation!.querySelectorAll('button')].find(button => button.textContent?.trim() === '破棄する')!
+    expect([...document.querySelectorAll('button')].some(button => button.textContent?.trim() === '保存せずに移る')).toBe(false)
+    const discard = [...confirmation!.querySelectorAll('button')].find(button => button.textContent?.trim() === '保存せずに閉じる')!
     await act(async () => { discard.click() })
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(calls.prepare).toHaveLength(0)

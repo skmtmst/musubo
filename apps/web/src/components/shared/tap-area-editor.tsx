@@ -13,6 +13,7 @@ import styles from './tap-area-editor.module.css'
  *
  * - 面を足す・線を動かして区切り直す画像（リッチメニューの CanvasEditor）は `canvas` で差し替える。
  *   渡さないときは、部品が `areas` の位置（％）で画像の上に押せる面を描く（リッチメッセージ）。
+ * - 画像を入れる欄そのものの上に面を重ねるときは `media`（重ねる面を受け取って、欄に渡す）。画像が無い間も線と記号が出る。
  * - 画面の上にタブの切り替えなどを置くときは `head`。
  */
 
@@ -40,6 +41,8 @@ export interface TapAreaEditorProps {
   onSelect: (id: string) => void
   /** 面を描く画像を差し替える（ドラッグで面を足す・区切り直すとき）。 */
   canvas?: ReactNode
+  /** 画像を入れる欄。渡された面の線と記号を、欄の上に重ねて描く。 */
+  media?: (areas: ReactNode) => ReactNode
   /** 部品が描く画像の URL（`canvas` なしのとき）。無ければ面の線だけ。 */
   imageUrl?: string | null
   /** 画像の縦横比（幅 / 高さ）。既定 1（正方形）。 */
@@ -50,6 +53,8 @@ export interface TapAreaEditorProps {
   head?: ReactNode
   /** 下の選んだ面の動きの欄。 */
   detail?: ReactNode
+  /** 動きの欄を一覧の下（画像の右）に置く。 */
+  detailBeside?: boolean
   /** 外の枠を描く（リッチメニュー作る②）。カードの中に置くときは false。 */
   framed?: boolean
   /** 一覧の読み上げ名。 */
@@ -69,14 +74,41 @@ export default function TapAreaEditor({
   selectedId,
   onSelect,
   canvas,
+  media,
   imageUrl = null,
   aspectRatio = 1,
   emptyNote,
   head,
   detail,
+  detailBeside = false,
   framed = true,
   listLabel = '面の一覧',
 }: TapAreaEditorProps) {
+  const areas = items.map((item, index) => {
+    const selected = item.id === selectedId
+    const x = item.x ?? 0
+    const y = item.y ?? 0
+    const width = item.width ?? 100
+    const height = item.height ?? 100
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={styles.area}
+        data-part="tap-area"
+        data-selected={selected ? '' : undefined}
+        /* 記号は外側の角に置き、真ん中の「画像を選ぶ」と重ねない。 */
+        data-end={media && x > 0 && x + width > 99 ? '' : undefined}
+        data-bottom={media && y > 0 && y + height > 99 ? '' : undefined}
+        aria-pressed={selected}
+        aria-label={`面 ${tapAreaLetter(index)}「${item.name}」を選択する`}
+        onClick={(event) => { event.stopPropagation(); onSelect(item.id) }}
+        style={{ left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${height}%` }}
+      >
+        <span className={styles.areaLetter} aria-hidden="true">{tapAreaLetter(index)}</span>
+      </button>
+    )
+  })
   return (
     <div className={styles.root}>
       <section className={framed ? styles.frame : styles.plain} aria-label={title}>
@@ -86,33 +118,18 @@ export default function TapAreaEditor({
           {description ? <p className={styles.note}>{description}</p> : null}
         </div>
         <div className={styles.body}>
-          <div className={styles.canvas} data-tap-area-canvas={canvas ? 'custom' : 'image'}>
-            {canvas ?? (
+          <div className={styles.canvas} data-tap-area-canvas={canvas ? 'custom' : media ? 'media' : 'image'}>
+            {canvas ?? (media ? media(<div className={styles.mediaAreas} data-image={imageUrl ? '' : undefined}>{areas}</div>) : (
               <div className={styles.image} style={{ aspectRatio: String(aspectRatio) }} data-image={imageUrl ? '' : undefined}>
                 {imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- 管理用の画像（認証つき・外部の URL）
                   <img width={2500} height={1686} src={imageUrl} alt="" />
                 ) : null}
-                {items.map((item, index) => {
-                  const selected = item.id === selectedId
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={styles.area}
-                      data-selected={selected ? '' : undefined}
-                      aria-pressed={selected}
-                      aria-label={`面 ${tapAreaLetter(index)}「${item.name}」を選択する`}
-                      onClick={() => onSelect(item.id)}
-                      style={{ left: `${item.x ?? 0}%`, top: `${item.y ?? 0}%`, width: `${item.width ?? 100}%`, height: `${item.height ?? 100}%` }}
-                    >
-                      <span className={styles.areaLetter} aria-hidden="true">{tapAreaLetter(index)}</span>
-                    </button>
-                  )
-                })}
+                {areas}
               </div>
-            )}
+            ))}
           </div>
+          <div className={styles.side}>
           {items.length > 0 ? (
             <ul className={styles.list} aria-label={listLabel}>
               {items.map((item, index) => {
@@ -139,9 +156,11 @@ export default function TapAreaEditor({
           ) : (
             <p className={`${styles.note} ${styles.empty}`}>{emptyNote ?? '面がありません。'}</p>
           )}
+          {detailBeside ? detail : null}
+          </div>
         </div>
       </section>
-      {detail}
+      {detailBeside ? null : detail}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 /**
- * 友だち追加時の配信（1件詳細・公開・本人テスト送信・宛先確認）の撮影・検証用モック応答。
+ * 友だち追加URLの決まり（1件詳細・公開・本人テスト送信・宛先確認）の撮影・検証用モック応答。
  */
 export function friendAddRuleWriteMock(method, pathname, query, publishFixture) {
   if (method !== 'POST') {

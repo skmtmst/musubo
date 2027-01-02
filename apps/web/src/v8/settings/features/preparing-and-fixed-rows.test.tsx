@@ -2,7 +2,7 @@
 /*
  * 1204-1205 A37・A35：機能設定（飲食店スタイル）の行。
  *  - デリバリー受注：まだ使わないので出さない。保存する並びには残す（サーバーは項目の過不足を断る）。
- *  - 友だち追加URL：「配信」の「友だち追加時」のすぐ下に「消せない」の印つきで並ぶ。
+ *  - 友だち追加URL：「配信」の「友だち追加URLの決まり」のすぐ下に「消せない」の印つきで並ぶ。
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -82,13 +82,13 @@ describe('機能設定（飲食店）：出さない行と消せない行', () =
     expect(card.textContent).toContain('2 件中 2 件オン')
   })
 
-  it('友だち追加URLは「配信」の友だち追加時のすぐ下に、消せない印つきで並ぶ', async () => {
+  it('友だち追加URLは「配信」の友だち追加URLの決まりのすぐ下に、消せない印つきで並ぶ', async () => {
     await act(async () => { root.render(<FeatureSettingsScreen />) })
     await flush()
     const card = await openGroup('配信')
     const names = [...card.querySelectorAll('li')].map((item) => item.querySelector('span')?.textContent)
-    expect(names.indexOf('友だち追加URL')).toBe(names.indexOf('友だち追加時') + 1)
-    const row = [...card.querySelectorAll('li')].find((item) => item.textContent?.includes('友だち追加URL'))!
+    expect(names.indexOf('友だち追加URL')).toBe(names.indexOf('友だち追加URLの決まり') + 1)
+    const row = [...card.querySelectorAll('li')].find((item) => item.querySelector('span')?.textContent === '友だち追加URL')!
     expect(row.textContent).toContain('削除できない')
     expect(within(row).queryByRole('switch')).toBeNull()
     // 「すべてオフ」にしても、この行は消せないまま残る。

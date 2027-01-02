@@ -57,7 +57,7 @@ const ROUTES = [
   '/friends', '/tags', '/tags?tab=fields', '/tags?tab=marks', '/tags?tab=searches',
   '/templates', '/form-submissions', '/broadcasts', '/scenarios', '/rich-menus',
   '/webhooks', '/events', '/automations', '/auto-replies', '/inflow-links',
-  '/webinars', '/contents/vars', '/nen-campaigns', '/friend-add-settings',
+  '/webinars', '/contents/vars', '/nen-campaigns', '/inflow-links/common/rules',
 ]
 
 let server, base

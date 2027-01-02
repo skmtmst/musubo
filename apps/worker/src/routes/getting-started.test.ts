@@ -162,10 +162,10 @@ describe('GET /api/getting-started', () => {
     expect(body.data.steps.map((step) => step.state)).toEqual(['done', 'done', 'done', 'done', 'done']);
   });
 
-  it.each([[0, 1, 'stalled'], [1, 0, 'stalled'], [1, null, 'unknown'], [1, 1, 'done']])(
-    '飲食店の初回設定は稼働状態 %s と確認結果 %s から %s を返す',
-    async (active, webhookReady, status) => {
-      Object.assign(accountRows[0], { style: 'restaurant', is_active: active, webhook_ready: webhookReady });
+  it.each(['restaurant', 'salon', 'standard', null].flatMap(style => ([[0, 1, 'stalled'], [1, 0, 'stalled'], [1, null, 'unknown'], [1, 1, 'done']] as const).map(row => [style, ...row] as const)))(
+    'スタイル %s の初回設定は稼働状態 %s と確認結果 %s から %s を返す',
+    async (style, active, webhookReady, status) => {
+      Object.assign(accountRows[0], { style, is_active: active, webhook_ready: webhookReady });
       const response = await makeApp().fetch(new Request('https://example.com/api/getting-started?account_id=account-1&version=v8'), { DB: database() });
       const result = await response.json() as { data: { steps: Array<{key: string; state: string; reason: string | null}> } };
       const entry = result.data.steps.find(step => step.key === 'accounts');

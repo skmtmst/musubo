@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { allergenOverlap, allergyTextLength, ALLERGY_TEXT_MAX, classifyAllergy, normalizeAllergen, DEFAULT_ALLERGY_OPTIONS, restaurantReservationAllergyLabels, type RestaurantReservationAllergy } from '@line-crm/shared'
 import { api } from '@/lib/api'
@@ -46,6 +46,8 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
   const viewing = readOnly || !canReadOptions
   const [loaded, setLoaded] = useState<{ accountId: string; options: string[]; version: number } | null>(null)
   const [query, setQuery] = useState('')
+  const hintRef = useRef<HTMLParagraphElement>(null)
+  const [hintHeight, setHintHeight] = useState(0)
   const [filterPicked, setFilterPicked] = useState(false)
   const [error, setError] = useState('')
   const [retryable, setRetryable] = useState(false)
@@ -76,7 +78,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
   const editable = !readOnly && !disabled && (role === 'owner' || role === 'admin' || role === 'staff')
   const key = (item: RestaurantReservationAllergy) => JSON.stringify([item.kind, item.value])
   const choices = [...new Map([{kind:'option' as const,value:'なし'}, ...(options ?? []).map(value => ({ kind: 'option' as const, value })), ...values].map(item => [key(item), item])).values()]
-  const change = (next: RestaurantReservationAllergy[]) => {
+  const change = (next: RestaurantReservationAllergy[], keepHintForSave = false) => {
     const live = latest.current
     if (live.readOnly || live.disabled || !['owner','admin','staff'].includes(live.role ?? '')) return
     if (next.length > 32) { setRetryable(false); setError('選択できるアレルギーは32件までです。'); return }
@@ -84,6 +86,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
     next = addedNone ? [{kind:'option',value:'なし'}] : next.filter(item => normalizeAllergen(item.value) !== 'なし' || next.length === 1)
     next = [...new Map(next.map(item => [key(item), item])).values()]
     if (JSON.stringify(next) === JSON.stringify(live.values)) return
+    if (next.length > live.values.length && !keepHintForSave) setHintHeight(0)
     setError(''); setRetryable(false)
     latest.current = { ...live, values: next }
     live.onChange(next)
@@ -118,7 +121,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       ? { kind: 'option', value }
       : { kind: 'other', value }
     queryRef.current = ''; filterPickedRef.current = false; setFilterPicked(false); setQuery('')
-    change([...live.values, item])
+    change([...live.values, item], true)
     return 'committed'
   }
   const commitRef = useRef(commitPendingQuery)
@@ -186,7 +189,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       if (epoch.current === ticket) { creating.current = false; setSaving(false) }
     }
   }
-  if (viewing) return <TextField aria-label="アレルギー" readOnly value={classifyAllergy(values).state === 'none' ? 'アレルギーなし（確認済み）' : restaurantReservationAllergyLabels(values).join('、') || '未設定'} />
+  const readOnlyField = <TextField aria-label="アレルギー" readOnly value={classifyAllergy(values).state === 'none' ? 'アレルギーなし（確認済み）' : restaurantReservationAllergyLabels(values).join('、') || '未設定'} />
   const unlinkedAdmin = !accountId && canAdministerRole(role)
   const trimmedQuery = query.trim()
   const pendingNormalized = editable && options && !saving && !filterPicked && trimmedQuery ? normalizeAllergen(trimmedQuery, options) : ''
@@ -201,9 +204,13 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       : options?.includes(pendingNormalized)
         ? pendingNormalized
         : `その他：${pendingNormalized}`
+  useLayoutEffect(() => {
+    if (pendingSavedLabel && hintRef.current) setHintHeight(hintRef.current.getBoundingClientRect().height)
+  }, [pendingSavedLabel, trimmedQuery])
+  if (viewing) return readOnlyField
   return <>
     <MultiSelect rootElementRef={rootRef} aria-label="アレルギー" options={choices.map(item => ({ value:key(item),label:normalizeAllergen(item.value) === 'なし' ? 'アレルギーなし（確認済み）' : restaurantReservationAllergyLabels([item])[0] }))}
-      values={values.map(key)} query={query} onQueryChange={next => { queryRef.current = next; filterPickedRef.current = false; setFilterPicked(false); setQuery(next) }}
+      values={values.map(key)} query={query} onQueryChange={next => { queryRef.current = next; filterPickedRef.current = false; setFilterPicked(false); setQuery(next); if (next.trim()) { setError(''); setRetryable(false) } }}
       onChange={keys => {
         if (keys.length > values.length && queryRef.current.trim() !== '') {
           filterPickedRef.current = true
@@ -220,7 +227,7 @@ function AllergyControl({ accountId, role, values, onChange, readOnly = false, d
       }}
       disabled={!editable || !options || saving} loading={Boolean(accountId && !options && !error)} placeholder="アレルギーを選ぶ"
       onCreate={rawQuery => { void create(rawQuery) }} createLabel={rawQuery => canAdministerRole(role) && accountId ? `「${rawQuery}」を候補に追加` : `「その他：${rawQuery}」として追加`} maxChips={32} />
-    {pendingSavedLabel ? <p className="text-caption text-ink-faint">{`「${trimmedQuery}」はまだ追加していません。保存すると「${pendingSavedLabel}」として残ります`}</p> : null}
+    {hintHeight > 0 || pendingSavedLabel ? <p ref={hintRef} className="text-caption text-ink-faint" style={{ minBlockSize: hintHeight || undefined }}>{pendingSavedLabel ? `「${trimmedQuery}」はまだ追加していません。保存すると「${pendingSavedLabel}」として残ります` : null}</p> : null}
     {unlinkedAdmin ? <p className="text-caption text-ink-faint">LINE未連携の店舗では共通候補へ保存できないため、「その他」として記録します。</p> : null}
     {error ? <Notice tone="danger" density="compact" message={error} action={retryable ? <Button variant="text" size="inline" onClick={() => setRetry(n => n + 1)}>もう一度読み込む</Button> : undefined} /> : null}
   </>

@@ -13,6 +13,7 @@ export const ROUTE_PENDING_LAYOUTS = {
   '/booking/staff/shifts': { title: '勤務を開いています', variant: 'detail', fixedTitle: false },
   '/common-actions': { title: 'オートメーション', variant: 'detail', fixedTitle: true },
   '/conversions/edit': { title: '成果地点を開いています', variant: 'detail', fixedTitle: false },
+  '/friend-add-settings': { title: '友だち追加URLを開いています', variant: 'detail', fixedTitle: false },
   '/friends': { title: '友だち', variant: 'detail', fixedTitle: true },
   '/friends/detail': { title: '友だちを開いています', variant: 'detail', fixedTitle: false },
   '/friends/identity-candidates': { title: '重複候補を開いています', variant: 'detail', fixedTitle: false },

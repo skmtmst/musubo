@@ -5,10 +5,14 @@
 
 :root .body :is(textarea, [data-insert-field]) { border: 0; box-shadow: none; outline: 1px solid transparent; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-field); padding: var(--tpl-insert-footer-pad); min-width: 0; }
-.row[data-button-row] { border-top: 1px solid var(--color-hairline); }
+.row[data-button-row] { padding: var(--space-2) var(--space-8); border-top: 1px solid var(--color-hairline); }
+/* 1行の欄：欄と差し込む口を横に並べ、枠の線を足した高さをほかの1行の欄と同じにする。行の高さは、差し込みの札が入っても欄が伸びない大きさ。 */
+.singleLine { --single-line-h: calc(var(--control-h) - 2px); display: flex; align-items: flex-start; min-width: 0; }
+.singleLine > [data-insert-field] { flex: 1 1 auto; width: auto; min-width: 0; min-height: var(--single-line-h); padding-block: var(--space-4); line-height: calc(var(--single-line-h) - 2 * var(--space-4)); }
+.row[data-inline] { flex: none; flex-wrap: nowrap; height: var(--single-line-h); padding: 0 var(--space-4) 0 0; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-width: 0; }
 .label { font-size: var(--text-micro); color: var(--color-ink-faint); white-space: nowrap; }
-.button { display: inline-flex; align-items: center; gap: 4px; border: 0; border-radius: var(--radius-control); background: transparent; box-shadow: none; padding: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
+.button { display: inline-flex; align-items: center; gap: var(--space-8); border: 0; border-radius: var(--radius-control); background: transparent; box-shadow: none; padding: 0; color: var(--color-ink-secondary); font-size: var(--text-caption); cursor: pointer; white-space: nowrap; }
 .button svg { width: var(--tpl-insert-icon); height: var(--tpl-insert-icon); stroke-width: 1.75; flex-shrink: 0; }
 @media (hover: hover) and (pointer: fine) { .button:hover { background: var(--color-hover); } }
 .button:focus-visible { outline: var(--polish-focus-width) solid var(--color-focus-ring); outline-offset: var(--polish-focus-offset); }

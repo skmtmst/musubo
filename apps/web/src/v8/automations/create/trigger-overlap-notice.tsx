@@ -45,8 +45,8 @@ export default function TriggerOverlapNotice({ accountId, eventType, automationC
   if (!accountId || !relevant) return null
   const current = result?.scope === scope ? result : null
   const peerOff = (visibility.status === 'ready' && !peerEnabled) || current?.error === 'disabled'
-  const name = eventType === 'friend_add' ? '友だち追加時の配信' : '自動応答'
-  const href = eventType === 'friend_add' ? '/friend-add-settings' : '/auto-replies'
+  const name = eventType === 'friend_add' ? '友だち追加URLの決まり' : '自動応答'
+  const href = eventType === 'friend_add' ? '/inflow-links/common/rules' : '/auto-replies'
   const denied = !canView || current?.error === 'forbidden'
   const networkFailed = current?.error === 'network' || visibility.status === 'error' || automationStatus === 'error'
   const failed = denied || networkFailed
@@ -63,6 +63,6 @@ export default function TriggerOverlapNotice({ accountId, eventType, automationC
     </> : undefined}>
     {`${name}：${peerLabel} ／ オートメーション：${automationLabel}。`}
     {denied ? '確認できない設定があります。閲覧できる担当者に確認を依頼してください。' : visibility.status === 'error' ? '機能の有効状態を確認できません。各画面で確認してください。' : networkFailed ? '件数を読み込めない設定があります。もう一度読み込むか、各画面で確認してください。' : visibility.status !== 'ready' ? '機能の有効状態を確認しています。' : (!current && !peerOff) || automationStatus === 'loading' ? '設定を確認しています。' : overlap ? 'このルールを動かすと、ほかの設定もそれぞれ動く場合があります。同じメッセージを重ねて送らないか確認してください。' : peerOff ? 'この機能からの自動送信は停止しています。' : '登録済みの個別ルールは0件です。'}
-    {eventType === 'friend_add' && !peerOff ? denied ? '共通の初回案内もあわせて担当者へ確認してください。' : '共通の初回案内は件数に含めていません。友だち追加時の配信で内容を確認してください。' : null}
+    {eventType === 'friend_add' && !peerOff ? denied ? '共通の初回案内もあわせて担当者へ確認してください。' : '共通の初回案内は件数に含めていません。友だち追加URLの決まりで内容を確認してください。' : null}
   </Notice>
 }
