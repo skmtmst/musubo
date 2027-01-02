@@ -88,6 +88,16 @@ export async function scheduled(
             },
           }]);
         }
+        // Shopify の注文の知らせと利用料の送り直し。本番は5分ごとの列で動く。
+        if (!qaOutboundStopped(env)) {
+          await runIsolatedScheduledJobs([{
+            name: 'shopping events',
+            run: async () => {
+              const { runShoppingEvents } = await import('../features/shopping/index.js');
+              await runShoppingEvents(env, { now: event.scheduledTime });
+            },
+          }]);
+        }
         if (env.VISIT_STAMP_MILESTONE_ENABLED === 'true') {
           await runIsolatedScheduledJobs([{
             name: 'visit stamps',

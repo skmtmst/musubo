@@ -1,4 +1,4 @@
-import { jstDate, musuboIndividualQuotePrice, musuboPrice,
+import { jstDate, jstDateOffset, musuboIndividualQuotePrice, musuboPrice,
   type AppliedMusuboCondition, type MusuboPriceBreakdown } from '@line-crm/shared';
 import { getMusuboIndividualQuote, musuboQuoteFromRecord,
   type MusuboTenantBillingRecord } from '@line-crm/db';
@@ -23,7 +23,10 @@ function upcomingCharges(billing: MusuboTenantBillingRecord, terms: MusuboCharge
     nextCharge: MusuboNextCharge; annualRenewal: MusuboNextCharge | null; restartCharge: MusuboNextCharge | null } | null {
   const yearly = billing.billing_interval === 'year';
   const first = billing.first_charge_date;
-  const dateOf = (saved: string | null, interval: 'month' | 'year') => billing.status === 'trialing' ? first && upcomingChargeDate(first, first, interval, today)
+  // 請求日を過ぎてもカードの登録が無い会社は、登録した次の日が最初の請求日になる。
+  const late = billing.status === 'trialing' && !billing.core_subscription_id && first !== null && first <= jstDate();
+  const dateOf = (saved: string | null, interval: 'month' | 'year') => late ? jstDateOffset(1)
+    : billing.status === 'trialing' ? first && upcomingChargeDate(first, first, interval, today)
     : saved ? upcomingChargeDate(saved, first, interval, today) : null;
   // 支払い済みの期間の終わりが保存した日より先なら、そちらが次の請求日。新しい期間が始まってすぐは、保存が少し遅れる。
   const later = (saved: string | null, paid: string | null) => {

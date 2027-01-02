@@ -174,6 +174,19 @@ describe('staging LINE token renewal', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('検証の5分tickは注文の知らせを送り直し、外への送信を止めた・別の環境では動かさない', async () => {
+    const shopping = await import('../features/shopping/index.js');
+    vi.spyOn(tokenRefresh, 'refreshLineAccessTokens').mockResolvedValue(undefined as never);
+    const events = vi.spyOn(shopping, 'runShoppingEvents').mockResolvedValue({ done: 0, failed: 0 });
+    const env = { ...staging, DB: {} as D1Database };
+    await tick(STAGING_LINE_TOKEN_REFRESH_CRON, env);
+    expect(events).toHaveBeenCalledOnce();
+    for (const patch of [{ STAGING_QA_OUTBOUND_DISABLED: 'true' }, { D1_DATABASE_ID: 'incorrect-db' }, { DEPLOY_ENV: 'production' }]) {
+      await tick(STAGING_LINE_TOKEN_REFRESH_CRON, { ...env, ...patch });
+    }
+    expect(events).toHaveBeenCalledOnce();
+  });
+
   it('does not overwrite credentials changed while LINE is issuing a token', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(`INSERT INTO line_accounts (id, name, channel_id, channel_secret, channel_access_token)
