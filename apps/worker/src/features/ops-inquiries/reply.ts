@@ -5,7 +5,7 @@ import {
 import { getReplySignature } from '@line-crm/db/src/ops-support-templates.js';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
-import { inquiryReplyMail } from '../../services/musubo-inquiry-mail.js';
+import { inquiryReplyMail, signatureName } from '../../services/musubo-inquiry-mail.js';
 import { sendToLead } from './outgoing.js';
 
 async function deliver(env: Env['Bindings'], inquiry: InquiryRow, message: InquiryMessage): Promise<boolean> {
@@ -13,7 +13,7 @@ async function deliver(env: Env['Bindings'], inquiry: InquiryRow, message: Inqui
   const quoted = before ? { at: before.created_at, body: before.body } : inquiry.body ? { at: inquiry.created_at, body: inquiry.body } : null;
   let sent: string | null = null;
   try {
-    const signature = (await getReplySignature(env.DB)).text.split('{担当者名}').join(message.author_name ?? '').trim();
+    const signature = (await getReplySignature(env.DB)).text.split('{担当者名}').join(signatureName(message.author_name ?? '')).trim();
     sent = await sendToLead(env, inquiry, inquiryReplyMail({
       label: formatTicketNo(inquiry.ticket_no), company: inquiry.company, name: inquiry.name || 'お客さま',
       subject: inquiry.subject.replace(/^(?:re\s*:\s*)+/i, ''), body: message.body, quoted, signed: Boolean(signature) && message.body.trimEnd().endsWith(signature),

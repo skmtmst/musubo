@@ -14,9 +14,9 @@ test('オンにできた店には、もう頼まない', async () => {
     ['/api/visit-stamps/qr-reader', 'POST', 'shop'], ['/api/visit-stamps/qr-reader', 'POST', 'other'],
   ])
 })
-test('LINE側でオンにできない時と、つながらない時は、止めずに次の機会に頼む', async () => {
-  fetchApi.mockResolvedValueOnce({ success: true, data: { enabled: false } }).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ success: true, data: { enabled: true } })
+test('つながらない時は、止めずに次の機会に頼む。LINE側に断られた店には、頼み直さない', async () => {
+  fetchApi.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ success: true, data: { enabled: false } })
   const enable = await load()
   for (let i = 0; i < 4; i++) await expect(enable('shop')).resolves.toBeUndefined()
-  expect(fetchApi).toHaveBeenCalledTimes(3)
+  expect(fetchApi).toHaveBeenCalledTimes(2)
 })
