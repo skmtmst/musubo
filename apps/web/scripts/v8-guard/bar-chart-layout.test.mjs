@@ -92,7 +92,7 @@ function valueBarFixture() {
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({
           contents: path === 'navigation'
             ? 'export const useRouter=()=>({push(){},replace(){},prefetch(){}});export const usePathname=()=>"/";export const useSearchParams=()=>new URLSearchParams();'
-            : 'import React from "react";export default function Link(p){return React.createElement("a",p)};export const RowNavigation=Link;export const useListNavigationHref=()=>"/";',
+            : 'import React from "react";export default function Link(p){return React.createElement("a",p)};export const RowNavigation=Link;export const useListNavigationHref=()=>"/";export const useInAppNavigate=()=>()=>{};',
           resolveDir: webRoot,
         }))
       } }],
