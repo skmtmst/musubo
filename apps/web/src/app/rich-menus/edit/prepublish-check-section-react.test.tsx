@@ -131,7 +131,7 @@ describe('公開する時の確かめ', () => {
     expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
     await click('画像を選ぶ'); await flush()
     expect(step()).toContain('形と画像')
-    expect(screen.queryByRole('button', { name: '画像を選ぶ' })).toBeNull()
+    expect(screen.queryByText(/まだ公開できません/)).toBeNull()
   })
 
   it('動きの無い面があれば止めて、その面へ案内する', async () => {
