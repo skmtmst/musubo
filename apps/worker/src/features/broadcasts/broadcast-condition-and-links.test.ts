@@ -13,6 +13,7 @@ vi.mock('@line-crm/line-sdk', async original => {
   } };
 });
 const { LineClient } = await import('@line-crm/line-sdk');
+const { broadcastConditionNotice } = await import('./broadcast-condition-notice.js');
 const { processQueuedBroadcasts, processScheduledBroadcasts } = await import('./broadcast.js');
 
 const WORKER = 'https://worker.test';
@@ -87,9 +88,39 @@ it('宛先を固定した直後に条件が消えたら、計測リンクを作�
   expect(state()).toMatchObject({ status: 'sent' });
 });
 
-it('複数の店への配信は、店ごとの計測リンクを保ったまま、途中で条件が消えたら次の店へ送らない', async () => {
+const bodies = () => sql.raw.prepare("SELECT body FROM notifications WHERE event_type='broadcast.condition_missing'").pluck().all();
+const MISSING = '条件に使っているタグが見つからないので';
+const PARTIAL = `${MISSING}残りの配信を止めました。すでに送った分があります。同じ配信を作り直すと、届いた人へ二重に届きます`;
+const UNSURE = '配信を止めました。届いたかどうか確かめられない分があります。同じ配信を作り直すと、二重に届くことがあります';
+const seedShared = () => {
   sql.raw.exec(`INSERT INTO tags(id,name) VALUES('shared','共通'); INSERT INTO friend_tags(friend_id,tag_id) VALUES('f1','shared'),('g1','shared')`);
   seed({ ...dedup, ...queued, target_tag_id: 'shared' });
+};
+
+it('複数の店への配信で、1件も送る前に条件が消えたら「送っていません」と知らせる', async () => {
+  seedShared();
+  sql.raw.exec("DELETE FROM tags WHERE id='shared'");
+  await tick();
+  expect(line.sent).toEqual([]);
+  expect(bodies()).toEqual([`${MISSING}送っていません。条件を選び直してください`]);
+});
+
+it('届いたか分からない分がある配信が、消えた条件で止まったら「送っていません」と言い切らない', async () => {
+  seedShared();
+  line.afterSend = () => { sql.raw.exec("DELETE FROM tags WHERE id='shared'"); throw new Error('応答が届く前に切れた'); };
+  await tick();
+  expect(line.sent).toHaveLength(1);
+  expect(sql.raw.prepare("SELECT COUNT(*) FROM broadcast_send_claims WHERE state='sent'").pluck().get()).toBe(0);
+  expect(bodies()).toEqual([MISSING + UNSURE]);
+});
+
+it('送達の記録を読めない時も「送っていません」と言い切らない', async () => {
+  const broken = { prepare: () => ({ bind: () => ({ first: async () => { throw new Error('読めない'); } }) }) };
+  expect(await broadcastConditionNotice(broken as never, 'bc', MISSING)).toBe(MISSING + UNSURE);
+});
+
+it('複数の店への配信は、店ごとの計測リンクを保ったまま、途中で条件が消えたら次の店へ送らない', async () => {
+  seedShared();
   line.afterSend = () => { sql.raw.exec("DELETE FROM tags WHERE id='shared'"); };
   await tick();
   expect(line.sent).toHaveLength(1);
@@ -97,6 +128,7 @@ it('複数の店への配信は、店ごとの計測リンクを保ったまま�
   expect(line.sent[0].messages[0].text).toMatch(TRACKED);
   expect(state()).toMatchObject({ status: 'sending', stopped_at: expect.any(String), batch_offset: 0, batch_lock_at: null });
   expect(events()).toEqual(['broadcast.condition_missing']);
+  expect(bodies()).toEqual([PARTIAL]);
 });
 
 it('一部の人に届いた配信の続きは、条件が消え追加処理が重なっていても、固定した残りの人へ内部の設定を出さずに届ける', async () => {

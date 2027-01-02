@@ -5,6 +5,7 @@ import { jstNow } from '@line-crm/db';
 import { buildSegmentWhere } from '../../services/segment-query.js';
 import { validateConditionReferences } from '../../services/segment-condition-owner.js';
 import { GapError } from '../../services/gap-common.js';
+import { broadcastConditionNotice } from './broadcast-condition-notice.js';
 
 class UnreadableCondition extends Error {}
 const labels = {tag:'タグ',member_tier:'会員ランク',support_mark:'対応マーク',friend_field:'友だち情報欄',scenario:'シナリオ',form:'フォーム',broadcast:'配信（リンク）'};
@@ -72,18 +73,18 @@ export async function holdUnavailableBroadcastCondition(db:D1Database,b:Broadcas
   }
  }
  if(!label)return false;
- const reason=label==='絞り込み条件'?'絞り込み条件を読み取れないので送っていません。条件を選び直してください':`条件に使っている${label}が見つからないので送っていません。条件を選び直してください`;
+ const cause=label==='絞り込み条件'?'絞り込み条件を読み取れないので':`条件に使っている${label}が見つからないので`;
  const dispatched=`EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=broadcasts.id AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) OR EXISTS(SELECT 1 FROM broadcast_ab_live_recipients a WHERE a.broadcast_id=broadcasts.id AND a.state IN ('sent','unknown'))`;
  const [result]=await db.batch([
   db.prepare(`UPDATE broadcasts SET stopped_at=CASE WHEN ${dispatched} THEN ? ELSE NULL END,scheduled_at=NULL,batch_lock_at=NULL,batch_offset=CASE WHEN batch_offset<0 THEN 0 ELSE batch_offset END,segment_conditions=CASE WHEN target_type IN ('tag','all') AND NOT (${dispatched}) THEN NULL ELSE segment_conditions END,status=CASE WHEN ${dispatched} THEN status ELSE 'draft' END WHERE id=? AND lock_version=? AND status=? AND batch_offset=?`).bind(jstNow(),b.id,b.lock_version??1,b.status,expectedOffset),
   db.prepare(`DELETE FROM broadcast_send_claims WHERE broadcast_id=? AND dispatched_at IS NULL AND state='claimed' AND NOT EXISTS(SELECT 1 FROM broadcast_send_claims c WHERE c.broadcast_id=? AND (c.dispatched_at IS NOT NULL OR c.state IN ('sent','unknown'))) AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND status='draft' AND lock_version=?) AND changes()=1`).bind(b.id,b.id,b.id,b.lock_version??1),
  ]);
- if(result.meta.changes)await createNotification(db,{eventType:'broadcast.condition_missing',title:`「${b.title}」の配信を停止しました`,body:reason,channel:'dashboard',category:'error',lineAccountId:b.line_account_id,metadata:JSON.stringify({broadcastId:b.id,url:`/broadcasts/detail?id=${encodeURIComponent(b.id)}`})});
+ if(result.meta.changes)await createNotification(db,{eventType:'broadcast.condition_missing',title:`「${b.title}」の配信を停止しました`,body:await broadcastConditionNotice(db,b.id,cause),channel:'dashboard',category:'error',lineAccountId:b.line_account_id,metadata:JSON.stringify({broadcastId:b.id,url:`/broadcasts/detail?id=${encodeURIComponent(b.id)}`})});
  return true;
 }
 export async function assertBroadcastCondition(db:D1Database,id:string):Promise<void>{
  const b=await getBroadcastById(db,id);
  if(!b)throw new GapError('broadcast_not_found',404);
  if(b.stopped_at)throw new GapError('配信は停止しています。条件を選び直してください',409);
- if(await holdUnavailableBroadcastCondition(db,b))throw new GapError('条件を確認できないため送っていません。条件を選び直してください',409);
+ if(await holdUnavailableBroadcastCondition(db,b))throw new GapError(await broadcastConditionNotice(db,id,'条件を確認できないため'),409);
 }
