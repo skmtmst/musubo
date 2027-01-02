@@ -27,7 +27,7 @@ import { renderShapeStep } from './create-shape-step'
 import { imageUploadErrorText } from './image-upload-error'
 
 
-import { type Group,type Page,type PendingImage,type PrepublishState } from './create-types'
+import { type Group,type Page,type PendingImage } from './create-types'
 
 import { HQ_NEXT_LABEL,HQ_STEP_LABEL,NEXT_LABEL,STEP_KEYS,STEP_LABEL,V8_LAYOUT_KEYS,stepFromParam,type StepKey } from './create-options'
 
@@ -70,7 +70,7 @@ import { usePageTitle } from '@/components/shell/page-chrome'
 import { CreatePage } from '@/components/templates'
 import { useRelayout } from './create-relayout'
 import { EditingPublishedNotice } from './create-editing-published'
-import { useLineCheck } from './create-line-check'
+import { usePublishCheck } from './create-publish-check'
 import { TabCountConfirm } from './create-tab-count-confirm'
 import { Steps } from '@/components/templates/steps'
 import { useAccount } from '@/contexts/account-context'
@@ -78,7 +78,6 @@ import {
 ApiError,
 api,
 type RichMenuGroupListItem,
-type RichMenuScheduleInput,
 type RichMenuTargetPreview,
 } from '@/lib/api'
 import { previewHqRichMenu,type HqRichMenuDraft,type HqRichMenuPreview } from '@/lib/api/helpers/hq-authoring'
@@ -186,9 +185,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [publishPlan, setPublishPlan] = useState<PublishPlanInput>(DEFAULT_PUBLISH_PLAN)
   const [publishBaseline, setPublishBaseline] = useState<PublishPlanInput>(DEFAULT_PUBLISH_PLAN)
   const [endEnabled, setEndEnabled] = useState(false)
-  const [checks, setChecks] = useState<PrepublishState | null>(null)
-  const [checksLoading, setChecksLoading] = useState(false)
-  const [checksError, setChecksError] = useState(false)
 
   const [restoreMenus, setRestoreMenus] = useState<Array<{ id: string; name: string; folderId?: string | null }>>([])
 
@@ -214,6 +210,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const [saving, setSaving] = useState(false)
   const [hostSavingMode, setHostSavingMode] = useState<'draft' | 'publish' | null>(null)
   const [publishing, setPublishing] = useState(false)
+  const [checkingPublish, setCheckingPublish] = useState(false)
   const [discardingDraft, setDiscardingDraft] = useState(false)
   const [discardDraftError, setDiscardDraftError] = useState('')
   const [discardUnknown, setDiscardUnknown] = useState(false)
@@ -351,7 +348,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   const createdDraft = !host && !editGroupId && !done && group?.status === 'draft' ? group : null
   const { leaveTarget, confirmLeave, cancelLeave, disarm, guarded } = useUnsavedGuard({
     dirty: dirty || Boolean(createdDraft),
-    busy: saving || publishing || discardingDraft,
+    busy: saving || publishing || checkingPublish || discardingDraft,
   })
 
   function confirmLeaveAndDiscard() {
@@ -663,6 +660,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   /** 手順の見出しの左へ戻る（入力はメモリに残る）。 */
   function goToStep(key: StepKey) {
     setStep(key)
+    publishCheck.clearStop()
     setError(null)
   }
 
@@ -672,6 +670,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     hydrate(conflictLatest)
     setConflict(false)
     setConflictLatest(null)
+    publishCheck.clearStop()
     setCompareOpen(false)
     setNotice('最新の内容を読み込みました。直していた所は最新の内容に置き換わっています。')
   }
@@ -928,38 +927,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /* ---------- 手順④：公開 ---------- */
 
-  const loadChecks = useCallback(async () => {
-    if (!group) return
-    setChecksLoading(true)
-    try {
-      const res = await api.richMenuGroups.prepublishCheck(group.id)
-      if (!res.success) throw new Error(res.error)
-      const data = res.data
-      /* 形が違う応答（古い口・途中の応答）で画面ごと落とさない。読めなかったものとして扱う。 */
-      if (!data || typeof data.selfCheck !== 'object' || data.selfCheck === null || typeof data.pageCount !== 'number') {
-        throw new Error('prepublish-check response malformed')
-      }
-      setChecks((prev) => ({
-        self: { state: data.selfCheck.ok ? 'ok' : 'ng', message: data.selfCheck.ok ? null : data.selfCheck.message },
-        // LINEの検査結果は別口（validatePublish）で確かめた分だけ残す。
-        line: prev?.line ?? { state: 'yet', message: null },
-        pages: { state: data.pageCount <= data.maxPages ? 'ok' : 'ng', count: data.pageCount, max: data.maxPages },
-      }))
-      setChecksError(false)
-    } catch (saveFailure) {
-      const fieldFailure = saveErrors.capture(saveFailure)
-
-      { if (!fieldFailure)
-      setChecksError(true) }
-    } finally {
-      setChecksLoading(false)
-    }
-  }, [group, saveErrors])
-
-  useEffect(() => {
-    if (step === 'publish' && group && !host) void loadChecks()
-  }, [step, group, loadChecks, host])
-
   /* 公開中のメニューの手順④へ直接来た時も、入力した変更を先に保存する（「次へ」と同じ）。 */
   const savesBeforePublish = step === 'publish' && !host && group?.status === 'published' && canOperate && !saving
   useEffect(() => {
@@ -1000,27 +967,6 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
     if (groupId && !host) savePublishPlanDraft(groupId, next)
   }
 
-  /* musuboの確かめが通ったら、LINEの確かめも続けて行う。内容が変わった時は、確かめ直す。 */
-  const lineCheckReady = step === 'publish' && !host && canOperate && checks?.self.state === 'ok'
-  const { validating, validateWithLine } = useLineCheck({ group, ready: lineCheckReady, saveErrors, setChecks, setError })
-
-  const checksAllOk =
-    checks !== null &&
-    checks.self.state === 'ok' &&
-    checks.line.state === 'ok' &&
-    checks.pages.state === 'ok'
-
-  /*
-   * 予約公開は実行係（schedule executor）があとでLINEへ出す。
-   * すぐ公開も予約も、自前+LINEの検査だけ求める。
-   * （確定内容は保存時点の下書きスナップショットとして固定される）
-   */
-  const scheduleGateOk =
-    checks !== null &&
-    checks.self.state === 'ok' &&
-    checks.line.state === 'ok' &&
-    checks.pages.state === 'ok'
-
   const scheduleSubmit = useScheduleSubmit({
     groupId: group?.id ?? '',
     persistDraft: () => persistDraft(),
@@ -1050,7 +996,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function handlePublish() {
     if (staleCandidateReason) { setError(staleCandidateReason); return }
     if(!publishTarget||!group||group.version!==publishTarget.version||group.publishingGeneration!==publishTarget.generation||draftSignature()!==publishTarget.signature||JSON.stringify(pages.map((page,index)=>({orderIndex:index,imageR2Key:page.imageR2Key,imageContentType:page.imageContentType})))!==JSON.stringify(publishTarget.images)){setError('公開内容が変わりました。閉じてもう一度確認してください。');return}
-    if (validatePublishLabels()) return publishMenuNow({ audience, group, confirmedImages:publishTarget.images, loadChecks, persistDraft, publishAttempt, publishing, reloadGroup, saveErrors, saving, setDone, setError, setNotice, setPublishing })
+    if (validatePublishLabels()) return publishMenuNow({ audience, group, confirmedImages:publishTarget.images, persistDraft, publishAttempt, publishing, reloadGroup, saveErrors, saving, setDone, setError, setNotice, setPublishing })
   }
 
   const publishSizeKnown = Object.prototype.hasOwnProperty.call(RICH_MENU_DIMENSIONS, group?.size ?? size)
@@ -1076,19 +1022,27 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
         setError('終わる日時を選んでください。')
         return
       }
-      const input: RichMenuScheduleInput = {
+    }
+    setError(null)
+    await publishCheck.checkThenProceed()
+  }
+
+  /** 確かめが通った後。予約は受け付け、すぐの公開は最後の確認の窓を開く。 */
+  function proceedPublish() {
+    if (publishPlan.mode !== 'now') {
+      void scheduleSubmit({
         mode: publishPlan.mode === 'period' ? 'period' : 'scheduled',
-        startsAt: datetimeLocalJstToUtcIso(startsAt),
+        startsAt: datetimeLocalJstToUtcIso(publishPlan.startsAt),
         endsAt: publishPlan.mode === 'period' ? datetimeLocalJstToUtcIso(publishPlan.endsAt) : null,
         restoreGroupId: publishPlan.mode === 'period' ? publishPlan.restoreGroupId || null : null,
-      }
-      void scheduleSubmit(input)
+      })
       return
     }
     if (!group || !accountId || group.accountId !== accountId || !canOperateRef.current) return
     if(!Number.isSafeInteger(group.publishingGeneration)){setError('公開内容の版を確認できません。読み直してください。');return}
     publishDialogScope.current={};setError(null); setPublishTarget({ accountId: group.accountId, name: selectedAccount?.id === group.accountId ? selectedAccount.name : null, scope: publishScope.current,dialogScope:publishDialogScope.current,version:group.version,generation:group.publishingGeneration,signature:draftSignature(),images:pages.map((page,index)=>({orderIndex:index,imageR2Key:page.imageR2Key,imageContentType:page.imageContentType})) }); setPublishConfirmOpen(true)
   }
+  const publishCheck = usePublishCheck({ group, pages, checking: checkingPublish, setChecking: setCheckingPublish, dirty: group !== null && draftSignature() !== baselineSignature, saveDraft, proceed: proceedPublish })
 
   /* ---------- 派生値 ---------- */
 
@@ -1228,7 +1182,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
 
   /* ---------- 描画 ---------- */
 
-  const busy = saving || publishing || Boolean(host?.busy)
+  const busy = saving || publishing || publishCheck.checking || Boolean(host?.busy)
   const hqOperateAllowed = Boolean(host?.canOperate)
   const hqDefaultPageMissing = Boolean(host && group && !resolveHqDefaultPageId(group, pages))
   const selectHqDefaultPage = (pageId: string) => {
@@ -1323,13 +1277,11 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
                       busy ||
                       !canOperate ||
                       group?.status === 'published' ||
-                      !publishSizeKnown ||
-                      (checks !== null && publishPlan.mode === 'now' && !checksAllOk) ||
-                      (checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk)
+                      !publishSizeKnown
                     }
-                    title={!canOperate ? '公開する権限がありません' : group?.status === 'published' ? '公開中の内容から変えた所がありません' : busy ? '処理が終わるまでお待ちください' : !publishSizeKnown ? 'メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください' : checks !== null && publishPlan.mode === 'now' && !checksAllOk ? '公開前の確認で未完了の項目があります。確認結果を直してください' : checks !== null && publishPlan.mode !== 'now' && !scheduleGateOk ? '予約公開の確認に通っていません。確認結果を直してください' : undefined}
-                    busy={publishing || saving} icon={publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
-                    busyLabel={publishPlan.mode === 'now' ? '公開しています…' : '予約しています…'}
+                    title={!canOperate ? '公開する権限がありません' : group?.status === 'published' ? '公開中の内容から変えた所がありません' : busy ? '処理が終わるまでお待ちください' : !publishSizeKnown ? 'メニューのサイズを確認できないため公開できません。画面を読み直すか新しく作り直してください' : undefined}
+                    busy={publishing || saving || publishCheck.checking} icon={publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
+                    busyLabel={publishCheck.checking ? '確かめています…' : publishPlan.mode === 'now' ? '公開しています…' : '予約しています…'}
                     onClick={() => void handlePublishSubmit()}
                   >
                     {publishPlan.mode === 'now' ? <Send size={16} aria-hidden="true" /> : <CalendarClock size={16} aria-hidden="true" />}
@@ -1360,7 +1312,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
       {hqDraft.failed ? <Notice tone="danger" message="一時保存できません。再読み込み前に入力を控えるか、下書きを保存してください。" /> : null}
       {host?.notice}
       {editingPublished ? (
-        <EditingPublishedNotice originalId={canOperate ? group?.editsGroupId ?? null : null} disabled={busy} onDiscarded={async (id) => { await reloadGroup(id); setError(null); setNotice('公開中の内容に戻しました。') }} />
+        <EditingPublishedNotice originalId={canOperate ? group?.editsGroupId ?? null : null} disabled={busy} onDiscarded={async (id) => { await reloadGroup(id); publishCheck.clearStop(); setError(null); setNotice('公開中の内容に戻しました。') }} />
       ) : null}
       <ValidationSummary problems={fields.listProblems()} onFocusFirst={fields.focusFirst} minProblems={2} />
 
@@ -1487,7 +1439,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
   function renderHqPublish() { return renderHqPublishStep({ areaActionSummary, goToStep, group, host, hqDuplicateMode, pages, setHqDuplicateMode, size, tabCount, totalAreaCount }) }
 
   /* ======== 手順④：公開 ======== */
-  function renderPublish() { return renderPublishStep({ editingPublished, accountId, aggregateOnly, areaActionSummary, audience, canOperate, checks, checksError, checksLoading, conditionEmpty, conditionUnsaved, done, endEnabled, goToStep, group, host, loadChecks, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, validateWithLine, validating }) }
+  function renderPublish() { return renderPublishStep({ editingPublished, accountId, aggregateOnly, areaActionSummary, audience, canOperate, conditionEmpty, done, endEnabled, goToStep, group, host, nowNote, pages, previewAreas, previewImageUrl, publishEffectNote, publishPlan, renderHqPublish, restoreMenus, restoreMenusStatus: host ? undefined : menusStatus, onRetryRestoreMenus: () => void load(), setActivePageId, setEndEnabled, setSelectedAreaId, size, staffRole, targetPreview, totalAreaCount, updatePublishPlan, stop: publishCheck.stop }) }
   /* ======== 右の列 ======== */
   /* LINEでの見え方（スマホの見本）。広い板は右の列に、狭い板は右の列のボタンから窓で開く。 */
   function renderLinePreview() { return renderMenuLinePreview({ activePage, chatBarText, group, host, previewAreas, previewImageUrl, previewPage, previewPages, selectedAccount, size }) }

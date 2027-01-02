@@ -160,9 +160,11 @@ export const post__api_rich_menu_groups_groupId_validate_5 = async (c: Context<E
     }
     const account = await getLineAccountById(c.env.DB, group.account_id);
     if (!account) return fail(c, 500, 'LINE_ACCOUNT_NOT_FOUND');
-    const groupInput = await buildPublishGroupInput(c, group, account);
     const checks: Array<{ key: 'self' | 'line'; ok: boolean; message: string }> = [];
+    let groupInput: Awaited<ReturnType<typeof buildPublishGroupInput>>;
     try {
+      // ボタンの先の回答フォームが未公開の時も、ここで理由が返る。
+      groupInput = await buildPublishGroupInput(c, group, account);
       validateRichMenuGroupForPublish({
         ...groupInput,
         pages: resolveSwitcherActions(groupInput.pages, groupInput.id),

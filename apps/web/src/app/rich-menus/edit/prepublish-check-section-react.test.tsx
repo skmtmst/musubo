@@ -2,21 +2,20 @@
 // @vitest-environment-options { "url": "http://localhost/rich-menus/edit/" }
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RichMenuCreateV8 from '../../../v8/rich-menus/new/create'
+import { pickDateTime } from '@/test-utils/rich-menu-editor'
 
 /**
- * 現役の公開手順で自前・LINE・実機・ページ数を確認する。
- * 実際の取得・確認の記録・LINEへの検査と、取得失敗の扱いを守る。
+ * ［公開する］［予約する］を押した時に、musuboとLINEの両方で確かめる。
+ * 直す所があれば止めて、理由と直す場所を出す。確かめられない時も進まない。
  */
 
 const net = vi.hoisted(() => ({
-  checkResult: undefined as unknown,
   validateResult: undefined as unknown,
-  confirmResult: undefined as unknown,
-  checkError: false,
-  confirmDevice: vi.fn(),
+  group: undefined as unknown,
+  schedule: vi.fn(),
   validatePublish: vi.fn(),
 }))
 
@@ -25,8 +24,8 @@ const group = {
   id: 'g1', accountId: account.id, name: 'メニュー', chatBarText: 'メニュー',
   size: 'large', defaultPageId: 'p1', isDefaultForAll: false, status: 'draft',
   targetingCondition: null, targetingPriority: 0, targetingEnabled: false,
-  folderId: null, defaultOpen: true, version: 1,
-  pages: [{ id: 'p1', orderIndex: 0, name: '1枚目', aliasId: '', lineRichmenuId: null, imageR2Key: 'img', imageContentType: 'image/jpeg', areas: [] }],
+  folderId: null, defaultOpen: true, version: 1, publishingGeneration: 0,
+  pages: [{ id: 'p1', orderIndex: 0, name: '1枚目', aliasId: '', lineRichmenuId: null, imageR2Key: 'img', imageContentType: 'image/jpeg', areas: [{ id: 'a1', boundsX: 0, boundsY: 0, boundsWidth: 2500, boundsHeight: 1686, actionType: 'message', actionData: { text: '予約' }, intent: 'text', label: '予約', tagIds: [], scoreChange: null, templateId: null, formId: null, trackedLinkId: null }] }],
 }
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
@@ -48,12 +47,12 @@ vi.mock('@/lib/api', async (importOriginal: () => Promise<typeof import('@/lib/a
       trackedLinks: { ...actual.api.trackedLinks, list: async () => ({ success: true, data: [] }) },
       richMenuGroups: {
         ...actual.api.richMenuGroups,
-        get: async () => ({ success: true, data: group }),
+        get: async () => ({ success: true, data: net.group }),
         list: async () => ({ success: true, data: [] }),
         previewTargets: async () => ({ success: true, data: null }),
-        prepublishCheck: async () => { if (net.checkError) throw new Error('down'); return net.checkResult },
         validatePublish: net.validatePublish,
-        confirmDevice: net.confirmDevice,
+        schedule: net.schedule,
+        update: async () => ({ success: true, data: group }),
       },
     },
   }
@@ -71,21 +70,6 @@ async function flush() {
   })
 }
 
-function unchecked() {
-  return {
-    success: true,
-    data: {
-      fingerprint: 'fp-1',
-      pageCount: 1,
-      maxPages: 10,
-      selfCheck: { ok: true, message: 'musuboで確かめました。' },
-      deviceConfirmed: false,
-      deviceConfirmedAt: null,
-      versionNumber: null,
-    },
-  }
-}
-
 function click(label: string) {
   return act(async () => {
     fireEvent.click(screen.getByRole('button', { name: label }))
@@ -95,17 +79,15 @@ function click(label: string) {
 beforeEach(async () => {
   document.documentElement.dataset.theme = 'v8'
   window.history.replaceState(null, '', '/rich-menus/edit?id=g1&step=publish')
-  net.checkError = false
-  net.confirmDevice.mockReset().mockImplementation(async () => net.confirmResult)
+  net.schedule.mockReset().mockResolvedValue({ success: true, data: { id: 's1' } })
   net.validatePublish.mockReset().mockImplementation(async () => net.validateResult)
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
   net.validateResult = {
     success: true,
-    data: { checks: [{ key: 'line', ok: true, message: 'LINEに送れる形です。' }] },
+    data: { checks: [{ key: 'self', ok: true, message: '' }, { key: 'line', ok: true, message: 'LINEに送れる形です。' }] },
   }
-  net.confirmResult = { success: true, data: { confirmedAt: '2026-09-27T00:00:00', fingerprint: 'fp-1' } }
 })
 
 afterEach(async () => {
@@ -116,44 +98,114 @@ afterEach(async () => {
   delete document.documentElement.dataset.theme
 })
 
-describe('公開の前の確認', () => {
-  it('自前・LINEの確認とページ数を出し、実機で見た確認は出さない', async () => {
-    net.checkResult = unchecked()
-    await act(async () => {
-      root.render(<RichMenuCreateV8 editGroupId="g1" />)
-    })
-    await flush()
+async function openPublishStep(menu: unknown = group) {
+  net.group = menu
+  await act(async () => { root.render(<RichMenuCreateV8 editGroupId="g1" />) })
+  await flush()
+  await screen.findByRole('heading', { name: 'いつ公開するか' })
+}
+const ng = (key: 'self' | 'line', message: string) => ({ success: true, data: { checks: key === 'self' ? [{ key, ok: false, message }] : [{ key: 'self', ok: true, message: '' }, { key, ok: false, message }] } })
+const step = () => container.querySelector('nav[aria-label="リッチメニューを作る手順"] [aria-current="step"]')?.textContent ?? ''
 
-    const text = container.textContent ?? ''
-    expect(text).toContain('musuboで確かめる')
-    expect(text).toContain('LINEで確かめる')
-    expect(text).not.toContain('スマホの LINE で見た')
-    expect(screen.getByTitle('ページ数: 1 / 10')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: '見直す' })).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: 'スマホで見た' })).toBeNull()
-    expect(net.confirmDevice).not.toHaveBeenCalled()
+describe('公開する時の確かめ', () => {
+  it('開いただけでは確かめず、確認の一覧も出さず、ボタンは初めから押せる', async () => {
+    await openPublishStep()
+    expect(screen.queryByText('公開の前の確認')).toBeNull()
+    expect(screen.queryByRole('button', { name: '見直す' })).toBeNull()
+    expect(net.validatePublish).not.toHaveBeenCalled()
+    expect((screen.getByRole('button', { name: '公開する' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('musuboの確かめが通ると、押さなくても続けてLINEの検査を通し、結果が出る', async () => {
-    net.checkResult = unchecked()
-    await act(async () => {
-      root.render(<RichMenuCreateV8 editGroupId="g1" />)
-    })
-    await flush()
-
+  it('押すと一度だけ確かめ、両方通ったら最後の確認の窓を開く', async () => {
+    await openPublishStep()
+    await click('公開する'); await flush()
     expect(net.validatePublish).toHaveBeenCalledExactlyOnceWith('g1')
-    expect(container.textContent).toContain('LINEに送れる形です。')
-    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1]) })
-    await flush()
-    expect(net.validatePublish).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('dialog', { name: '公開の確認' })).toBeTruthy()
   })
 
-  it('読めないときは読み込めなかったとだけ出す', async () => {
-    net.checkError = true
-    await act(async () => {
-      root.render(<RichMenuCreateV8 editGroupId="g1" />)
-    })
-    await flush()
-    expect(container.textContent).toContain('確認の状態を読み込めませんでした。')
+  it('画像が無ければ止めて、画像を選ぶ手順へ案内する', async () => {
+    net.validateResult = ng('self', 'image required')
+    await openPublishStep({ ...group, pages: [{ ...group.pages[0], imageR2Key: null }] })
+    await click('公開する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('まだ公開できません。画像がありません。')
+    expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
+    await click('画像を選ぶ'); await flush()
+    expect(step()).toContain('形と画像')
+    expect(screen.queryByRole('button', { name: '画像を選ぶ' })).toBeNull()
+  })
+
+  it('動きの無い面があれば止めて、その面へ案内する', async () => {
+    net.validateResult = ng('self', 'area')
+    await openPublishStep({ ...group, pages: [{ ...group.pages[0], areas: [{ ...group.pages[0].areas[0], actionData: { text: '' } }] }] })
+    await click('公開する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('動きが未設定です')
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'ボタンの動きを設定する' })[0]) }); await flush()
+    expect(step()).toContain('ボタンの動き')
+  })
+
+  it('LINEに送れない所があれば、LINEの理由を出して止める', async () => {
+    net.validateResult = ng('line', 'LINEが画像を受け取れませんでした。')
+    await openPublishStep()
+    await click('公開する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('LINEが画像を受け取れませんでした。')
+    expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
+  })
+
+  it('LINE側の障害や接続の切れは、内容を直すようには案内しない', async () => {
+    net.validateResult = ng('line', 'LINE validateRichMenu failed: 401 Unauthorized')
+    await openPublishStep()
+    await click('公開する'); await flush()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('LINEに確かめられませんでした。')
+    expect(alert.textContent).not.toContain('401')
+    expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
+  })
+
+  it('ボタンの先のページが未公開なら、どのページかをそのまま出す', async () => {
+    net.validateResult = ng('self', 'ボタンの先のページ「アクセス」がまだ公開されていません。')
+    await openPublishStep({ ...group, pages: [{ ...group.pages[0], areas: [{ ...group.pages[0].areas[0], actionData: { text: '予約' }, actionValue: '予約' }] }] })
+    await click('公開する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('「アクセス」がまだ公開されていません。')
+  })
+
+  it('もう一度押すと前の理由を消し、確かめている間は二重に送らない', async () => {
+    net.validateResult = ng('line', 'LINEが画像を受け取れませんでした。')
+    await openPublishStep()
+    await click('公開する'); await flush()
+    await screen.findByRole('alert')
+    let finish: (value: unknown) => void = () => {}
+    net.validatePublish.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    await click('公開する')
+    expect(screen.queryByRole('alert')).toBeNull()
+    const button = screen.getByRole('button', { name: /確かめています/ }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    await act(async () => { fireEvent.click(button) })
+    expect(net.validatePublish).toHaveBeenCalledTimes(2)
+    await act(async () => { finish({ success: true, data: { checks: [{ key: 'self', ok: true, message: '' }, { key: 'line', ok: true, message: '' }] } }) }); await flush()
+    expect(await screen.findByRole('dialog', { name: '公開の確認' })).toBeTruthy()
+  })
+
+  it.each([
+    ['通信が切れた', async () => { throw new TypeError('down') }],
+    ['LINEの結果が返らない', async () => ({ success: true, data: { checks: [{ key: 'self', ok: true, message: '' }] } })],
+  ])('%s時は、確かめられなかったと伝えて進まない', async (_label, respond) => {
+    net.validatePublish.mockImplementation(respond)
+    await openPublishStep()
+    await click('公開する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('公開できる形か確かめられませんでした。')
+    expect(screen.queryByRole('dialog', { name: '公開の確認' })).toBeNull()
+  })
+
+  it('予約も、確かめが通るまで受け付けない', async () => {
+    net.validateResult = ng('line', 'LINEが画像を受け取れませんでした。')
+    await openPublishStep()
+    await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /日時を決めて公開する/ })) })
+    await pickDateTime('公開を始める日時', '2027-10-01T10:00')
+    await click('予約する'); await flush()
+    expect((await screen.findByRole('alert')).textContent).toContain('まだ予約できません。')
+    expect(net.schedule).not.toHaveBeenCalled()
+    net.validateResult = { success: true, data: { checks: [{ key: 'self', ok: true, message: '' }, { key: 'line', ok: true, message: '' }] } }
+    await click('予約する'); await flush()
+    await waitFor(() => expect(net.schedule).toHaveBeenCalledOnce())
   })
 })

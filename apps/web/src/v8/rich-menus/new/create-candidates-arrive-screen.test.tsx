@@ -107,7 +107,6 @@ describe('終わったらどうするの戻す先（画面全体）', () => {
       if (pathname === '/api/tags') return new Promise(() => {})
       if (pathname === '/api/staff/me') return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 'owner-1', role: 'owner' } }) }
       if (pathname === '/api/rich-menu-groups/g-1') return { ok: true, status: 200, json: async () => ({ success: true, data: groupData }) }
-      if (pathname === '/api/rich-menu-groups/g-1/prepublish-check') return { ok: true, status: 200, json: async () => ({ success: true, data: { self: { state: 'ok', message: null }, line: { state: 'ok', message: null }, device: { state: 'ok', at: '2026-11-28T00:00:00Z' }, pages: { count: 1, max: 5, state: 'ok' } } }) }
       if (pathname === '/api/rich-menu-groups/g-1/target-preview') return { ok: true, status: 200, json: async () => ({ success: true, data: { matched: { state: 'available', value: 10 }, higherMenus: [], overlap: null } }) }
       if (pathname === '/api/rich-menu-groups') return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [{ ...groupData, id: 'g-pub', name: '通常メニュー', status: 'published' }], total: 1, page: 1, limit: 200 } }) }
       return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) }

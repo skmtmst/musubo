@@ -96,6 +96,7 @@ function stubFetch() {
       return { ok: true, status: 200, json: async () => ({ success: true, data: groupBody }) }
     }
     if (parsed.pathname === '/api/rich-menu-groups/rmg-x' && init?.method === 'DELETE') { writes.push({method:'DELETE',body:{expectedVersion:parsed.searchParams.get('expectedVersion')}}); return {ok:true,status:200,json:async()=>({success:true,data:null})} }
+    if (parsed.pathname === '/api/rich-menu-groups/rmg-x/validate') return { ok: true, status: 200, json: async () => ({ success: true, data: { checks: [{ key: 'self', ok: true, message: '' }, { key: 'line', ok: true, message: '' }] } }) }
     if (parsed.pathname === '/api/rich-menu-groups/rmg-x') return { ok: true, status: 200, json: async () => ({ success: true, data: groupBody }) }
     if (parsed.pathname === '/api/rich-menu-groups') return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [], total: 0, page: 1, limit: 200 } }) }
     return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) }

@@ -218,7 +218,7 @@ test('受付開始後は公開前の案内を出し、あとでを押すと来�
   await page.screenshot({ path: testInfo.outputPath('reception-rich-menu-prompt.png'), animations: 'disabled' })
   await announcement.getByRole('button', { name: 'リッチメニューを公開する', exact: true }).click()
   await expect(page).toHaveURL(/\/rich-menus\/edit\?id=rmg-2&step=publish$/, { timeout: 15000 })
-  await expect(page.getByRole('heading', { name: '公開の前の確認', exact: true })).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('heading', { name: 'いつ公開するか', exact: true })).toBeVisible({ timeout: 15000 })
   await expect(page.locator(guideBar)).toContainText('予約枠と在庫を設定する')
   await page.goBack()
   await announcement.getByRole('button', { name: 'あとで', exact: true }).click()

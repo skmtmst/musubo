@@ -98,22 +98,12 @@ function publish(status: 'loading' | 'ready' | 'error' | undefined, restoreMenus
     areaActionSummary: () => 'メッセージ送信',
     audience: 'targeted',
     canOperate: true,
-    checks: {
-      self: { state: 'ok', message: null },
-      line: { state: 'ok', message: null },
-      device: { state: 'todo', at: null },
-      pages: { count: Number.NaN, max: 5, state: 'ok' },
-    } as unknown as Parameters<typeof renderPublishStep>[0]['checks'],
-    checksError: false,
-    checksLoading: false,
     conditionEmpty: false,
-    conditionUnsaved: false,
     done: null,
     endEnabled: true,
     goToStep: vi.fn(),
     group: makeGroup('extra_large'),
     host: undefined,
-    loadChecks: vi.fn(),
     nowNote: '保存するとLINEに登録され、条件に当てはまる人の画面に出来事のタイミングで順次出ます',
     pages,
     previewAreas: [{ x: 0, y: 0, w: 100, h: 100 }],
@@ -138,8 +128,7 @@ function publish(status: 'loading' | 'ready' | 'error' | undefined, restoreMenus
     } as unknown as Parameters<typeof renderPublishStep>[0]['targetPreview'],
     totalAreaCount: Number.NaN,
     updatePublishPlan: vi.fn(),
-    validateWithLine: vi.fn(),
-    validating: false,
+    stop: null,
   })
 }
 
