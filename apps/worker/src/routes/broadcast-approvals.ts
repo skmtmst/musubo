@@ -1,4 +1,6 @@
 import { accountOperators } from '../services/account-operators.js';
+import { tapExtrasErrorBody, tapExtrasProblem } from '../features/broadcasts/broadcast-tap-extras-guard/index.js';
+import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import { storedDeliveryLimit, limitedDeliveryPlan, optionsWithDeliveryConfirmation } from '../features/broadcasts/broadcast-delivery-limit/index.js';
 import {staffName} from './broadcast-approval-actor.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
@@ -226,6 +228,15 @@ broadcastApprovals.post('/api/broadcasts/:id/approval-request', inputJsonBoundar
     );
     if (conditionError) return conditionError;
   }
+  let parts;
+  try {
+    parts = parseBroadcastMessageParts({ messageType: broadcast.message_type, messageContent: broadcast.message_content,
+      messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text });
+  } catch (messageError) {
+    return inputError(c, { success: false, error: messageError instanceof Error ? messageError.message : '配信内容を読み取れません' }, 400, []);
+  }
+  const extrasProblem = tapExtrasProblem(parts, broadcast.track_links !== 0);
+  if (extrasProblem) return inputError(c, tapExtrasErrorBody(extrasProblem), 400, []);
   const gate = await evaluateApprovalGate(c.env.DB, broadcast);
   if (!gate.required) {
     return c.json({ success: false, error: 'この人数では承認は要りません。そのまま送れます。', code: 'APPROVAL_NOT_REQUIRED' }, 409);

@@ -62,6 +62,9 @@ crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *", "3-58/5 * 
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "production"
+# musubo の利用料の商品（LINEの料金・追加の料金）。鍵（STRIPE_SECRET_KEY）を登録するまで、請求は始まらない。
+STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vti5tWv0Sr2WOy"
+STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_Vti6nTySJ9TK27"
 # Googleの機密スコープ審査（デモ動画の撮影と本番運用）のため本番でも有効。
 # 書き込みは確認画面＋owner/adminの権限が前提。確認していない内容の自動送信はしない
 # （時間をおいて送るのは、確認して予約した投稿だけ）。

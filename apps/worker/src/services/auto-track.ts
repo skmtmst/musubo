@@ -1,6 +1,8 @@
 import { issueTrackedLinkIdentity } from './tracked-link-identity.js';
 import { convertBroadcastAsset, isBroadcastAssetKind } from '@line-crm/shared';
-import { decorateTapExtras } from './tap-extra-links.js';
+import { decorateTapExtras, parseMessageTree, protectLinkTokens } from './tap-extra-links.js';
+import { endsInsideLink, messagePropertyName } from './common-var-placement.js';
+import type { SharedLinkResolver } from './shared-link-values.js';
 import { getOrCreateAutoTrackedLink, getTrackedLinkByIdOrShortCode } from '@line-crm/db';
 import { resolveTrackedLinkBaseUrl } from '../lib/link-base-url.js';
 
@@ -68,6 +70,38 @@ function extractUrls(content: string, skipPrefixes: string[]): Set<string> {
     if (!shouldSkip(url, skipPrefixes)) urls.add(url);
   }
   return urls;
+}
+
+const TEMPLATE_LINK = /(?:https?:\/\/|\{\{\s*(?:var\.|var_ref:)[^{}]+\}\})(?:\{\{[^{}]+\}\}|[^\s"'<>\])}])*/g;
+
+/** 本文のリンクを、差し込みの札を途中で切らずに1つずつ渡す。リンクでない文字はそのまま残す。 */
+function mapTextLinks(text: string, visit: (link: string) => string): string {
+  return text.replace(TEMPLATE_LINK, (match) => {
+    let link = match;
+    if (link.includes('{{')) {
+      const end = link.search(/[。「」『』【】]/);
+      if (end > 0) link = link.slice(0, end);
+    }
+    link = link.replace(/[.,;:!?)]+$/, '');
+    const rest = match.slice(link.length);
+    return visit(link) + (rest.includes('://') || rest.includes('{{') ? mapTextLinks(rest, visit) : rest);
+  });
+}
+
+/**
+ * 計測にできる行き先。差し込みの無いリンクはそのまま、あるリンクは全員同じ値で埋まる時だけ返す。
+ * 後ろの文まで行き先に入れるおそれがある時は、計測にしない。
+ */
+function trackableLink(link: string, resolve: SharedLinkResolver | undefined, property = ''): string | null {
+  const first = link.indexOf('{{');
+  if (first < 0) return link;
+  if (!property) {
+    if (first > 0 && !endsInsideLink(link.slice(0, first))) return null;
+    if (/[^\x21-\x7e]/.test(link.slice(first).replace(/\{\{[^{}]+\}\}/g, ''))) return null;
+  }
+  const resolved = resolve?.(link, property);
+  const filled = resolved && protectLinkTokens(resolved);
+  return filled && /^https?:\/\/[^\s"<>\\]+$/.test(filled) && isTrackableHttpUrl(filled) ? filled : null;
 }
 
 
@@ -170,6 +204,8 @@ function textToFlex(
 export interface AutoTrackResult {
   messageType: string;
   content: string;
+  /** 人ごとの値が入ったリンクのため、追加処理を付けられなかった。 */
+  extrasSkipped?: boolean;
 }
 
 export interface AutoTrackOptions {
@@ -180,6 +216,12 @@ export interface AutoTrackOptions {
   /** 配信別に短縮URLとクリック数を分ける。 */
   broadcastId?: string | null;
   sourceContent?: string;
+  /** 元の本文のリンクを、全員同じ値で埋めた物。お客さまの値から来たリンクと見分ける。 */
+  sharedLinks?: ReadonlySet<string>;
+  /** 差し込みの残る本文を渡す時に、全員同じ値だけでリンクを埋める。 */
+  resolveShared?: SharedLinkResolver;
+  /** 値が店ごとに決まる前の下ごしらえ。差し込みの残るリンクと追加処理を、次に備えて残す。 */
+  deferInterpolated?: boolean;
 }
 
 /** 個別送信のリンクへ期限付きの本人資格を付ける。複数人へ同じ本文を送る配信では使わない。 */
@@ -188,6 +230,7 @@ export async function appendFriendToTrackedLinks(
   content: string,
   workerUrl: string,
   friendId: string | null | undefined,
+  issuedAt?: Date,
 ): Promise<string> {
   if (!friendId) return content;
   // 計測リンクは必ず /t/ を含むため、ない本文は設定読取を省く。短時間で送る replyToken の前処理を軽くする。
@@ -208,7 +251,7 @@ export async function appendFriendToTrackedLinks(
       identifier = decodeURIComponent(parsed.pathname.slice(3));
     } catch { return [match, match] as const; }
     const link = await getTrackedLinkByIdOrShortCode(db, identifier);
-    const token = link ? await issueTrackedLinkIdentity(db, link, friendId) : null;
+    const token = link ? await issueTrackedLinkIdentity(db, link, friendId, undefined, issuedAt) : null;
     parsed.searchParams.delete('f');
     parsed.searchParams.delete('lu');
     parsed.searchParams.delete('identity');
@@ -230,7 +273,14 @@ export async function autoTrackContent(
   if (messageType === 'image') return { messageType, content };
   const workerBase = workerUrl.replace(/\/$/, '');
   const authored = options?.sourceContent === undefined ? null : extractUrls(options.sourceContent, [workerBase]);
-  const isAuthored = (url: string) => !authored || authored.has(url) && !/[{}]/.test(url);
+  const isAuthored = (url: string) => !authored || authored.has(url) && !/[{}]/.test(url) || Boolean(options?.sharedLinks?.has(url));
+  let extrasSkipped = false;
+  const canCarryExtras = (url: string) => {
+    const allowed = isAuthored(url);
+    if (!allowed) extrasSkipped = true;
+    return allowed;
+  };
+  const skipped = () => extrasSkipped ? { extrasSkipped } : {};
   if (messageType !== 'text' && content.includes('\"tapExtras\"')) {
     let tree = JSON.parse(content);
     if (isBroadcastAssetKind(messageType)) {
@@ -239,19 +289,19 @@ export async function autoTrackContent(
       messageType = converted.message.messageType;
       tree = JSON.parse(converted.message.messageContent);
     }
-    content = JSON.stringify(await decorateTapExtras(db, tree, workerUrl, options?.lineAccountId ?? null, options?.templateId, options?.broadcastId, isAuthored));
+    content = JSON.stringify(await decorateTapExtras(db, tree, workerUrl, options?.lineAccountId ?? null, options?.templateId, options?.broadcastId, canCarryExtras, options?.resolveShared || options?.deferInterpolated ? options : undefined));
   }
 
   // 宛先ごとのループで不要な設定読取を増やさないよう、先に URL を抽出し、ない本文は省く。
 
   let urls = new Set([...extractUrls(content, [workerBase])].filter(isAuthored));
-  if (urls.size === 0) return { messageType, content };
+  if (urls.size === 0 && !content.includes('{{')) return { messageType, content, ...skipped() };
 
   // 独自短縮ドメインを優先し、既に計測済みの /t/ は再び包まない。
   const linkBase = await resolveTrackedLinkBaseUrl(db, workerUrl);
   if (linkBase !== workerBase) {
     urls = new Set([...urls].filter((u) => !u.startsWith(`${linkBase}/t/`)));
-    if (urls.size === 0) return { messageType, content };
+    if (urls.size === 0 && !content.includes('{{')) return { messageType, content, ...skipped() };
   }
 
   // Text messages: app-link domain (YouTube / X / TikTok 等) は raw URL を残して
@@ -263,23 +313,23 @@ export async function autoTrackContent(
   if (messageType === 'text') {
     // app-link domain は tracking 不要なので createTrackedLink 自体スキップする
     // (無駄な link_clicks レコード防止)。
-    const trackable = new Set([...urls].filter((u) => !isAppLinkDomain(u)));
+    const skip = linkBase !== workerBase ? [workerBase, linkBase] : [workerBase];
+    const destinations = new Map<string, string>();
+    mapTextLinks(content, (link) => {
+      const url = trackableLink(link, options?.resolveShared);
+      if (url && !shouldSkip(url, skip) && isAuthored(link)) destinations.set(link, url);
+      return link;
+    });
+    const trackable = new Set([...destinations.values()].filter((u) => !isAppLinkDomain(u)));
     const urlMap = trackable.size > 0
       ? await createTrackingMap(db, trackable, linkBase, options?.lineAccountId, options?.templateId, options?.broadcastId)
       : new Map<string, { trackingUrl: string; originalUrl: string; label: string }>();
-
-    let result = content;
-    for (const url of urls) {
-      let replacement: string;
-      if (isAppLinkDomain(url)) {
-        replacement = appendOpenExternalBrowser(url);
-      } else {
-        const tracked = urlMap.get(url);
-        replacement = tracked ? tracked.trackingUrl : url;
-      }
-      result = result.split(url).join(replacement);
-    }
-    return { messageType: 'text', content: result };
+    const result = mapTextLinks(content, (link) => {
+      const url = destinations.get(link);
+      if (!url) return link;
+      return isAppLinkDomain(url) ? appendOpenExternalBrowser(url) : urlMap.get(url)?.trackingUrl ?? link;
+    });
+    return { messageType: 'text', content: result, ...skipped() };
   }
 
   // Flex は uri アクションだけを変換する。画像・動画・アイコンの url は LINE が直接読むため、HTML を返す /t/ へ置換して表示を壊さない。
@@ -288,25 +338,28 @@ export async function autoTrackContent(
     tree = JSON.parse(content);
   } catch {
     // JSON が不正なら、変換でさらに壊さないよう元のまま返す。
-    return { messageType, content };
+    return { messageType, content, ...skipped() };
   }
   const skipPrefixes = linkBase !== workerBase ? [workerBase, linkBase] : [workerBase];
   const actionUris = new Set<string>();
   collectActionUris(tree, actionUris);
   // tel:/line: や壊れた URL で配信全体が失敗しないよう、有効な HTTP(S) の URI だけを計測対象にする。
-  const trackableUris = new Set(
-    [...actionUris].filter((u) => isTrackableHttpUrl(u) && !shouldSkip(u, skipPrefixes) && isAuthored(u)),
-  );
-  if (trackableUris.size === 0) return { messageType, content };
-  const uriMap = await createTrackingMap(db, trackableUris, linkBase, options?.lineAccountId, options?.templateId, options?.broadcastId);
+  const destinations = new Map<string, string>();
+  for (const uri of actionUris) {
+    const url = trackableLink(uri, options?.resolveShared, 'uri');
+    if (url && isTrackableHttpUrl(url) && !shouldSkip(url, skipPrefixes) && isAuthored(uri)) destinations.set(uri, url);
+  }
+  if (destinations.size === 0) return { messageType, content, ...skipped() };
+  const uriMap = await createTrackingMap(db, new Set(destinations.values()), linkBase, options?.lineAccountId, options?.templateId, options?.broadcastId);
   rewriteActionUris(tree, (u) => {
-    const tracked = uriMap.get(u);
-    if (!tracked) return u;
-    return isAppLinkDomain(u)
+    const url = destinations.get(u);
+    const tracked = url ? uriMap.get(url) : undefined;
+    if (!url || !tracked) return u;
+    return isAppLinkDomain(url)
       ? appendOpenExternalBrowser(tracked.trackingUrl)
       : tracked.trackingUrl;
   });
-  return { messageType, content: JSON.stringify(tree) };
+  return { messageType, content: JSON.stringify(tree), ...skipped() };
 }
 
 /** 後続の new URL へ安全に渡せる、解析済みの HTTP(S) だけを許す。 */
@@ -349,19 +402,38 @@ function rewriteActionUris(node: unknown, fn: (u: string) => string): void {
   });
 }
 
+/** 元の本文のリンクのうち、全員同じ値だけで埋まる物。 */
+function sharedLinksIn(messageType: string, source: string, resolve: SharedLinkResolver): Set<string> {
+  const links = new Set<string>();
+  const add = (link: string, property = '') => {
+    const filled = link.includes('{{') ? resolve(link, property) : null;
+    if (filled && /^https?:\/\//.test(filled) && (property || trackableLink(link, resolve))) links.add(filled);
+  };
+  if (messageType === 'text') { mapTextLinks(source, (link) => { add(link); return link; }); return links; }
+  const visit = (value: unknown, property: string): void => {
+    if (typeof value === 'string') add(value, property || 'uri');
+    else if (Array.isArray(value)) for (const item of value) visit(item, property);
+    else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value)) visit(item, messagePropertyName(value, key));
+  };
+  // 読めない本文は、どのリンクも全員同じとは言い切れないので計測にしない。
+  try { visit(parseMessageTree(source), ''); } catch { return links; }
+  return links;
+}
+
 /** 宛先別の通常配信と即時初回文で差が出ないよう、URL の計測化と署名付き本人情報の追加を共通化する。本人情報付きなので multicast/broadcast には使わず、Worker URL がなければ入力を保つ。 */
 export async function decorateForFriendPush(
   db: D1Database,
   messageType: string,
   content: string,
   workerUrl: string | undefined,
-  opts: { lineAccountId: string | null; friendId: string; sourceContent?: string },
+  opts: { lineAccountId: string | null; friendId: string; sourceContent?: string; resolveShared?: SharedLinkResolver; issuedAt?: Date },
 ): Promise<AutoTrackResult> {
   if (!workerUrl) return { messageType, content };
   const tracked = await autoTrackContent(db, messageType, content, workerUrl, {
     lineAccountId: opts.lineAccountId,
     sourceContent: opts.sourceContent ?? '',
+    sharedLinks: opts.resolveShared && opts.sourceContent ? sharedLinksIn(messageType, opts.sourceContent, opts.resolveShared) : undefined,
   });
-  const decorated = await appendFriendToTrackedLinks(db, tracked.content, workerUrl, opts.friendId);
-  return { messageType: tracked.messageType, content: decorated };
+  const decorated = await appendFriendToTrackedLinks(db, tracked.content, workerUrl, opts.friendId, opts.issuedAt);
+  return { ...tracked, content: decorated };
 }

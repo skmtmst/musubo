@@ -921,7 +921,7 @@ export async function requestBroadcastStop(
  */
 export async function resumeBroadcastSending(
   db: D1Database,
-  input: { id: string; expectedVersion: number; segmentConditions?: string | null },
+  input: { id: string; expectedVersion: number; segmentConditions?: string | null; targetTagId?: string | null },
 ): Promise<number> {
   const fields = [
     'stopped_at = NULL',
@@ -932,6 +932,7 @@ export async function resumeBroadcastSending(
     'lock_version = lock_version + 1',
   ];
   const values: unknown[] = [];
+  if(input.targetTagId!==undefined){fields.push('target_tag_id = ?');values.push(input.targetTagId);}
   if (input.segmentConditions) {
     fields.push('segment_conditions = ?');
     values.push(input.segmentConditions);

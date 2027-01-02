@@ -1,5 +1,5 @@
 'use client'
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { forgetStaffIdentity } from '@/lib/staff-identity-state'
 import { useRouter, usePathname } from 'next/navigation'
 import { adminSessionHeaders, captureAdminSessionHandoff } from '@/lib/admin-session'
@@ -11,6 +11,7 @@ import { SESSION_LOST_EVENT, type OpsImpersonation } from '@/lib/api'
 import { forgetSessionSnapshot, rememberSessionSnapshot, type SessionSnapshot } from '@/lib/session-snapshot'
 import { forgetAuthCheck, readAuthCheck, rememberAuthCheck } from '@/lib/auth-check-marker'
 import { clearCommonCaches } from '@/lib/common-caches'
+import { watchDeviceSnapshotExpiry } from '@/lib/device-read-snapshot'
 import { prefetchApiRead } from '@/lib/api/transport/prefetch'
 import TenantSuspended from './tenant-suspended'
 import AuthPendingShell from './auth-pending-shell'
@@ -64,6 +65,7 @@ export function invalidateAuthSessionCheck(): void {
 }
 
 export default function AuthGuard({ children, suspendedSupport }: { children: React.ReactNode; suspendedSupport?: React.ReactNode }) {
+  useEffect(watchDeviceSnapshotExpiry, [])
   const router = useRouter()
   const pathname = usePathname()
   const [checked, setChecked] = useState(false)

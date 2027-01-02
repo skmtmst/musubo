@@ -145,7 +145,7 @@ it('送り始め前の定義停止は予約を解除し、下書きと理由を�
 it('部分送信後に停止した定義は固定版と送達台帳を保ち、再送前確認は書き込まない', async () => {
   const run = await prepareHqBroadcast(fixture.db, tenant, 'owner', { ...input, accountIds: ['a'] });
   await dispatchHqBroadcast(fixture.db, run, 'owner', 1);
-  let child = fixture.raw.prepare("SELECT * FROM broadcasts WHERE line_account_id='a'").get() as { id: string; line_account_id: string; message_content: string; common_var_snapshot: string };
+  let child = fixture.raw.prepare("SELECT * FROM broadcasts WHERE line_account_id='a'").get() as { id: string; line_account_id: string; message_content: string; common_var_snapshot: string; track_links: number };
   await prepareBroadcastCommonVarSnapshot(fixture.db, child, child.message_content);
   fixture.raw.prepare("UPDATE broadcasts SET status='sending' WHERE id=?").run(child.id);
   fixture.raw.prepare("INSERT INTO broadcast_send_claims(broadcast_id,friend_id,state,dispatched_at) VALUES(?,'friend-a','sent','now')").run(child.id);

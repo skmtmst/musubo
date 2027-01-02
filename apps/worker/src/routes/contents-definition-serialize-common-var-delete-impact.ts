@@ -1,8 +1,17 @@
 import { jstNow, type CommonVar, type CommonVarUsageImpact, type CommonVarReplacementPlan } from '@line-crm/db';
 
 
+import { commonVarCustomerText, commonVarRawKey } from '@line-crm/shared';
+import { commonVarValueAt } from '../services/common-var-placement.js';
 import type { CommonVarDeleteImpact, CommonVarUsageKind } from '@line-crm/shared';
 import { COMMON_VAR_USAGE_KIND_LABELS, commonVarUsageStatus, commonVarUsageHref, commonVarUsageChangesOnSave, readableCommonVarUsage } from './contents-definition-replacement-revision.js';
+
+/** 使っている文へ、お客さまに届く時と同じ見せ方で値を入れる。 */
+function fillCommonVar(source: string, token: string, variable: CommonVar, value: string): string {
+  const key = variable.var_key;
+  const values = { [key]: commonVarCustomerText(variable.type, value), [commonVarRawKey(key)]: value };
+  return source.replaceAll(token, (_match, offset: number) => commonVarValueAt(values, key, source, offset)!);
+}
 
 export function serializeCommonVarDeleteImpact(
   variable: CommonVar,
@@ -31,8 +40,7 @@ export function serializeCommonVarDeleteImpact(
       href: commonVarUsageHref(item),
       blocksDeletion: commonVarUsageChangesOnSave(item),
       fixedAtReservation: item.is_reservation_fixed === 1,
-      currentPreview: readableCommonVarUsage(item.source_content, token)
-        .replaceAll(token, variable.value),
+      currentPreview: fillCommonVar(readableCommonVarUsage(item.source_content, token), token, variable, variable.value),
     })),
     unavailableReferences: impact.unscopedFormTotal > 0
       ? [{
@@ -67,14 +75,14 @@ function serializeCommonVarChangeImpact(
     // base.items は impact.items と同じ順で作る。同じ位置の要素を使う前提を
     // 型で守れないので、無いときは安全な文へ倒す（非null断言を使わない）。
     const currentPreview = previewAvailable
-      ? safeSource.replaceAll(token, variable.value)
+      ? fillCommonVar(safeSource, token, variable, variable.value)
       : (base.items.at(index)?.currentPreview ?? safeSource);
     // 予約したときに値を固定した配信は、消すと送られなくなるが値の変更は届かない。
     const changesOnSave = commonVarUsageChangesOnSave(item) && item.is_reservation_fixed !== 1;
     const nextPreview = !changesOnSave
       ? currentPreview
       : previewAvailable
-        ? safeSource.replaceAll(token, nextValue)
+        ? fillCommonVar(safeSource, token, variable, nextValue)
         : null;
     const characterLimit = LINE_TEXT_USAGE_KINDS.has(item.kind)
       ? LINE_TEXT_CHARACTER_LIMIT

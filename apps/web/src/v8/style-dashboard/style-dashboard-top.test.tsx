@@ -2,7 +2,8 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import type { StaffMember, StyleSchedule, StyleSnapshot } from '@line-crm/shared'
+import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { api } from '@/lib/api'
 import { restaurantTestApi } from '@/lib/restaurant-test-api'
 import { reservationBoardApi } from '@/lib/api/helpers/reservation-board'
@@ -145,6 +146,52 @@ it('飲食は最初の案内の取得中に数字を先に見せず、案内と�
   expect(await screen.findByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
   expect(await screen.findByText('未配席 1・枠閉じ 2')).toBeTruthy()
   expect(view.container.querySelector('[data-pending="true"]')).toBeNull()
+})
+
+it('前に開いた人は、案内の答えが遅くても同じ高さの場所を空けて数字を先に見せ、別の人・別の窓の幅では待つ', async () => {
+  const person = (id: string) => ({ id, role: 'admin', permissionKeys: [] }) as unknown as StaffMember
+  const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return (this.querySelector('#first-steps-list') || this.id === 'first-steps-list' ? { top: 100, bottom: 164 } : { top: 100, bottom: 100 }) as DOMRect
+  })
+  const width = window.innerWidth
+  try {
+    rememberStaffIdentity(person('staff-a'))
+    const first = render(<StyleDashboard style="restaurant" />)
+    await screen.findByRole('heading', { name: 'はじめにやること' })
+    await waitFor(() => expect(Object.keys(localStorage).some((key) => key.includes('dashboard-intro:'))).toBe(true), { timeout: 2000 })
+    first.unmount()
+
+    firstRun.status = 'loading'
+    rememberStaffIdentity(person('staff-a'))
+    const again = render(<StyleDashboard style="restaurant" />)
+    const kpi = await screen.findByText('未配席 1・枠閉じ 2')
+    expect(kpi.closest('[data-pending="true"]')).toBeNull()
+    expect((again.container.querySelector('[data-intro-slot="waiting"]') as HTMLElement).style.height).toBe('64px')
+    firstRun.status = 'ready'
+    again.rerender(<StyleDashboard style="restaurant" />)
+    expect(await screen.findByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
+    expect(again.container.querySelector('[data-intro-slot="waiting"]')).toBeNull()
+    // 一度決まった案内は、読み直しの間も外さない。
+    firstRun.status = 'loading'
+    again.rerender(<StyleDashboard style="restaurant" />)
+    expect(again.container.querySelector('[data-intro-slot="waiting"]')).toBeNull()
+    again.unmount()
+
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width - 200 })
+    rememberStaffIdentity(person('staff-a'))
+    const narrow = render(<StyleDashboard style="restaurant" />)
+    expect((await screen.findByText('未配席 1・枠閉じ 2')).closest('[data-pending="true"]')).not.toBeNull()
+    narrow.unmount()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+
+    rememberStaffIdentity(person('staff-b'))
+    render(<StyleDashboard style="restaurant" />)
+    expect((await screen.findByText('未配席 1・枠閉じ 2')).closest('[data-pending="true"]')).not.toBeNull()
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    box.mockRestore()
+    forgetStaffIdentity()
+  }
 })
 
 it('サロンの対応待ちの補足も1行に収まる短さにする', async () => {

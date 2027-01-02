@@ -19,7 +19,7 @@ const delivery = { lastName: '見本', firstName: '花子', phone: '03-1234-5678
 const deferred = (parts: unknown[]) => new Response(`\r\n${parts.map((part) => `--graphql\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(part)}\r\n\r\n`).join('')}--graphql--`, { headers: { 'Content-Type': 'multipart/mixed; boundary=graphql' } });
 let d: ReturnType<typeof gapFixture>;
 /** 見本の Shopify と LINE。何を頼まれたかを残す。 */
-let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number; locked: boolean; keys: string[]; noKey: boolean; testShop: boolean; asked: number; carrier?: number; carrierBusy?: boolean; noCart?: boolean };
+let world: { fee: boolean; testFee: boolean; percent: number; legal: boolean; financial: string; available: boolean; shipping: boolean; total: number; discount?: number; lineStatus: number; refreshes: number; carts: Array<Record<string, any>>; pushes: Array<{ to: string; text: string; key: string | null }>; charges: Array<Record<string, any>>; uninstalled: number; locked: boolean; keys: string[]; noKey: boolean; testShop: boolean; asked: number; carrier?: number; carrierBusy?: boolean; noCart?: boolean; unseen?: number };
 
 const product = () => ({ id: 'gid://shopify/Product/1', title: '見本の商品', description: '', images: { nodes: [{ url: 'https://cdn.shopify.com/a.jpg' }] },
   variants: { nodes: [{ id: VARIANT, title: 'Default Title', availableForSale: world.available, price: { amount: '800.0' }, compareAtPrice: null }] } });
@@ -42,6 +42,7 @@ function answer(query: string, variables: Record<string, any>): Record<string, u
   if (query.includes('taxesIncluded')) return { shop: { name: '見本の店', currencyCode: 'JPY', taxesIncluded: true } };
   if (query.includes('cartCreate')) { world.carts.push(variables.input); return { cartCreate: { cart: cart(), userErrors: [] } }; }
   if (query.includes('cart(id:$id)')) return { cart: cart() };
+  if (query.includes('...on Order') && world.unseen) { world.unseen--; return { nodes: [null] }; }
   if (query.includes('...on Order')) return { nodes: (variables.ids as string[]).map((id) => (id === ORDER ? order() : null)) };
   if (query.includes('inventoryQuantity')) return { nodes: [{ id: VARIANT, inventoryQuantity: 2, inventoryPolicy: 'DENY', inventoryItem: { tracked: true } }] };
   if (query.includes('...on ProductVariant{id product')) return { nodes: (variables.ids as string[]).map((id) => (id === VARIANT ? { id, product: product() } : null)) };
@@ -463,6 +464,14 @@ describe('注文の知らせ', () => {
     expect((await data(await liff('orders'))).orders).toMatchObject([{ number: '#1001', total: 2470, items: [{ name: '見本の商品', quantity: 2 }] }]);
     expect((await data(await liff('orders', { user: 'Uf2' }))).orders).toEqual([]);
     expect(await data(await liff(`result?attempt=${attempt}`, { user: 'Uf2' }))).toBeNull();
+  });
+
+  it('注文の直後に Shopify がまだ注文を返さなくても、少し待って、その場で知らせを送る', async () => {
+    const { mark } = await toCheckout();
+    world.unseen = 1;
+    expect(await webhook('orders/create', created(mark))).toBe(200);
+    expect(world.pushes).toHaveLength(1);
+    expect(world.charges).toHaveLength(1);
   });
 
   it('後払いは「お支払い待ち」を送り、支払われたら「お支払いを確認」を送る', async () => {

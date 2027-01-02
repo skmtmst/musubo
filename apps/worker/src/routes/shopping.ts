@@ -183,6 +183,6 @@ shopping.post(WEBHOOK_PATH, async (c) => {
   try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { payload = null; }
   if (!isShopDomain(shop) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return c.json({ success: false }, 400);
   await acceptShopifyEvent(c.env.DB, { topic: c.req.header('X-Shopify-Topic') ?? '', shop, payload: payload as Record<string, unknown>, now: Date.now() });
-  c.executionCtx.waitUntil(runShoppingEvents(c.env).catch(() => logger.error('shopping_events_failed')));
+  c.executionCtx.waitUntil(runShoppingEvents(c.env, { justReceived: true }).catch(() => logger.error('shopping_events_failed')));
   return c.json({ success: true });
 });

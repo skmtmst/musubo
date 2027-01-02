@@ -76,6 +76,9 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
   const pendingReload = useRef(false)
   const cached = useRef<Snapshot | null>(null)
   const needsRefresh = useRef(false)
+  /* 開いた時の読み込みの途中か。途中でタブへ戻った時は、その答えを捨てずに出してから、もう一度読む。 */
+  const firstRead = useRef(false)
+  const readAgain = useRef(false)
   const wasDisabled = useRef(!enabled)
   const fromStored = useRef(false)
   /* 控えを使うかは開いた時に決める。途中で変わった時の読み直しは下の効果が受け持つ。 */
@@ -98,6 +101,7 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
     needsRefresh.current = true
     forgetTabSnapshot(storedKey(scope))
     if (!enabled || pendingReload.current) return
+    firstRead.current = false
     const at = ++generation.current
     void loadFirstRun(accountId).then((loaded) => {
       if (generation.current === at) {
@@ -114,8 +118,23 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
       setSnapshot((prev) => (prev?.scope === scope && prev.status === 'ready' ? prev : { accountId, scope, status: 'error', error }))
     })
   }, [accountId, enabled, scope, remember])
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  /** 保存を伴わない読み直し（タブへ戻った・時間で見る）。開いた時の読み込みの途中なら、その答えの後に回す。 */
+  const refreshLater = useCallback(() => {
+    if (firstRead.current && !needsRefresh.current) { readAgain.current = true; return }
+    refresh()
+  }, [refresh])
+  const finishFirstRead = useCallback(() => {
+    firstRead.current = false
+    if (!readAgain.current) return
+    readAgain.current = false
+    refreshRef.current()
+  }, [])
   useEffect(() => {
     const at = ++generation.current
+    firstRead.current = false
+    readAgain.current = false
     if (!enabled) { wasDisabled.current = true; return }
     wasDisabled.current = false
     if (!pendingReload.current && !needsRefresh.current && cached.current?.scope === scope && cached.current.status === 'ready') {
@@ -134,18 +153,22 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
     setRevalidation(null)
     setSnapshot(null)
     cached.current = null
+    firstRead.current = true
     void loadFirstRun(accountId).then((loaded) => {
       if (generation.current === at) {
         needsRefresh.current = false
         remember(loaded)
         cached.current = { accountId, scope, ...loaded, status: 'ready', error: null }
         setSnapshot(cached.current)
+        finishFirstRead()
       }
     }).catch((error: unknown) => {
-      if (generation.current === at) setSnapshot({ accountId, scope, status: 'error', error })
+      if (generation.current !== at) return
+      setSnapshot({ accountId, scope, status: 'error', error })
+      finishFirstRead()
     })
     return () => { generation.current += 1 }
-  }, [accountId, enabled, tick, scope, cacheScope, remember])
+  }, [accountId, enabled, tick, scope, cacheScope, remember, finishFirstRead])
   useEffect(() => {
     if (enabled && storedMaxAgeMs <= 0 && fromStored.current && snapshot?.scope === scope) refresh()
   }, [enabled, storedMaxAgeMs, snapshot, scope, refresh])
@@ -159,14 +182,14 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
   }, [accountId, refresh])
   useEffect(() => {
     const styleSaved = (event: Event) => { if ((event as CustomEvent<{ accountId: string }>).detail?.accountId === accountId) refresh() }
-    const visible = () => { if (document.visibilityState === 'visible') refresh() }
+    const visible = () => { if (document.visibilityState === 'visible') refreshLater() }
     window.addEventListener(ACCOUNT_STYLE_UPDATED, styleSaved)
     document.addEventListener('visibilitychange', visible)
     return () => {
       window.removeEventListener(ACCOUNT_STYLE_UPDATED, styleSaved)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [accountId, refresh])
+  }, [accountId, refresh, refreshLater])
   useEffect(() => { if (!watch) setWatchExpired(false) }, [watch])
   useEffect(() => {
     if (!enabled || !watch || watchExpired) return
@@ -175,14 +198,14 @@ export function useFirstRun(accountId: string | null, enabled = true, watch = fa
     const stop = () => { if (timer !== null) { clearInterval(timer); timer = null } }
     const tickOnce = () => {
       if (Date.now() - startedAt >= FIRST_RUN_WATCH_LIMIT_MS) { stop(); setWatchExpired(true); return }
-      refresh()
+      refreshLater()
     }
     const start = () => { if (timer === null && document.visibilityState === 'visible') timer = setInterval(tickOnce, FIRST_RUN_WATCH_INTERVAL_MS) }
     const changed = () => { if (document.visibilityState === 'visible') start(); else stop() }
     start()
     document.addEventListener('visibilitychange', changed)
     return () => { stop(); document.removeEventListener('visibilitychange', changed) }
-  }, [enabled, watch, watchExpired, watchRound, refresh])
+  }, [enabled, watch, watchExpired, watchRound, refreshLater])
   const rewatch = useCallback(() => { setWatchExpired(false); setWatchRound((n) => n + 1); refresh() }, [refresh])
   const current = enabled && !(wasDisabled.current && (needsRefresh.current || pendingReload.current)) && snapshot?.scope === scope ? snapshot : null
   const currentRevalidation = enabled && revalidation?.scope === scope ? revalidation : null

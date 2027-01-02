@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { HqBroadcastPreflight, HqBroadcastRun } from '@line-crm/shared'
-import { canRetry, excludedReason, failedCount, failureLines, fromApiContent, preflightStatusView, previewText, resultStatusView, runStatusView, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
+import { blockedReasonLines, canRetry, failedCount, failureLines, fromApiContent, preflightStatusView, previewText, resultStatusView, runStatusView, runTitle, scheduledIso, sendTotals, splitPreflightRows, toApiContent, unknownCount } from './model'
 
 const check = (id: string, people: number, remaining: number | null, reasons: string[] = [], excluded = false): HqBroadcastPreflight => ({
   accountId: id, accountName: id, audienceCount: people, remaining, connected: true, paused: reasons.some((r) => r.includes('停止')), blockedReasons: reasons, excluded, broadcastId: null,
@@ -73,9 +73,24 @@ describe('一括配信の計算', () => {
   it('結果の札：送れた・失敗・除外理由・取消済み', () => {
     expect(resultStatusView(target(check('a', 10, 9), 'sent', 10, 8)).label).toBe('送れた')
     expect(resultStatusView(target(check('b', 10, 9), 'failed', 10, 0)).label).toBe('失敗')
-    expect(resultStatusView(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した（枠が足りない）')
+    expect(resultStatusView(target(check('c', 10, 1, ['今月の送信枠が足りません'], true), 'excluded', 0, 0)).label).toBe('外した')
     expect(resultStatusView(target(check('d', 10, 9), 'cancelled', 0, 0)).label).toBe('取り消した')
-    expect(excludedReason(check('e', 1, 1))).toBe('')
+  })
+
+  it('追加処理の理由は、ボタンの名前に「停止」「タグ」が入っていても別の理由の札にしない', () => {
+    const personal = '吹き出し1の「停止中のタグ」のリンク（名前）は、人によって変わる値が入ったまま押されたときの追加処理が付いているため、送れません。'
+    const tracking = '吹き出し1の「予約する」は、クリックの計測がオフのまま押されたときの追加処理が付いているため、送れません。計測をオンにするか、追加処理を外してください。'
+    expect(preflightStatusView({ ...check('a', 1, 10, [personal]), paused: false }).label).toBe('追加処理が使えない')
+    expect(preflightStatusView(check('b', 1, 10, [tracking])).label).toBe('リンクの計測がオフ')
+  })
+
+  it('止めた理由は全文のまま並べ、同じ理由の店は1行にまとめる', () => {
+    const list = [check('銀座店', 1, 1, ['理由その1', '理由その2']), check('新宿店', 1, 1, ['理由その1']), check('横浜店', 1, 1), check('梅田店', 1, 1, ['理由その1'])]
+    expect(blockedReasonLines(list, '店').map(({ subject, subjectFull, text }) => [subject, subjectFull, text])).toEqual([
+      ['銀座店 ほか 2店', '銀座店・新宿店・梅田店', '理由その1'],
+      ['銀座店', '銀座店', '理由その2'],
+    ])
+    expect(blockedReasonLines([check('横浜店', 1, 1)], '店')).toEqual([])
   })
 
   it('やり直せるのは一時的な失敗が残る店か失敗した店だけ。取消済み配信・除外済み店舗はやり直せない', () => {

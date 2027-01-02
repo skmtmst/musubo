@@ -10,6 +10,7 @@ import { specificForbiddenDetail } from './role-forbidden-message'
 import styles from './list-state.module.css'
 import { DelayedSkeleton, ListSkeleton, type LoadingShape } from './skeleton'
 import { ListNavigationAccount } from './list-navigation'
+import { useWaitElapsed } from './wait-continuity'
 
 /**
  * 一覧に中身を出せないときの1枚。
@@ -90,6 +91,7 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
   shape: LoadingShape
 }) {
   const accountId = useContext(ListNavigationAccount)
+  const waitedMs = useWaitElapsed()
   const scope = useMemo(() => ({ accountId }), [accountId])
   const [elapsedScope, setElapsedScope] = useState<typeof scope | null>(null)
   useEffect(() => {
@@ -100,7 +102,7 @@ function LoadingListState({ title, className, dataDesign, designNode, shape }: {
   return (
     <>
       <div data-list-state="loading" data-design={dataDesign} data-design-node={designNode} className={className} aria-busy="true" aria-label={title}>
-        <DelayedSkeleton loading skeleton={<ListSkeleton shape={shape} />} />
+        <DelayedSkeleton loading waitedMs={waitedMs} skeleton={<ListSkeleton shape={shape} />} />
       </div>
       {elapsedScope === scope ? <p role="status" className={styles.inlineEmpty}>時間がかかっています</p> : null}
     </>

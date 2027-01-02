@@ -1,5 +1,7 @@
+import { sharedLinkResolver } from '../../services/shared-link-values.js';
+import { assertTapExtrasKept, BroadcastTapExtrasError, holdTapExtrasBroadcast } from './broadcast-tap-extras-guard.js';
+import { broadcastTargetConditions,holdUnavailableBroadcastCondition } from './broadcast-condition-guard.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
-import { countScheduledRecipients } from './broadcast-recipient-count.js';
 import { sendingBroadcastSender, withBroadcastSender } from '../../services/broadcast-sender.js';
 import { prepareCorrectionRecipients } from '../../services/broadcast-corrections.js';
 import { listInterpolations } from '@line-crm/shared';
@@ -10,6 +12,7 @@ import { finishDedupBroadcast, recoverDispatchedDedupClaims } from './broadcast-
 import { countPreLedgerDedupSent } from '../../services/dedup-broadcast-progress.js';
 import { parseStoredConditions, stealthChunkSize } from './broadcast-queue-planning.js';
 export { stealthChunkSize } from './broadcast-queue-planning.js';
+export { guardScheduledBroadcastQuota } from './broadcast-scheduled-quota.js';
 import { assertLimitedAudienceNames, storedDeliveryLimit, limitedDeliveryPlan, freezeLimitedAudience, holdLimitedBroadcast, renewLimitedReservation, LimitedBroadcastError, limitedBroadcastReason } from './broadcast-delivery-limit.js';
 import { scopeStoredBroadcastSegmentQuery, restrictSegmentInput, scopedFriendIds, storedBroadcastFriendScope } from '../../services/segment-query-scope.js';
 import { BROADCAST_DEFINITION_GUARD_SQL, broadcastDefinitionGuardArgs } from './broadcast-definition-guard.js';
@@ -53,7 +56,7 @@ import { createBroadcastRetryKey } from './broadcast-retry-key.js';
 import { processBroadcastAfterActions } from './broadcast-after-actions.js';
 import { classifyDeliveryFailure, deliveryErrorCode } from './broadcast-delivery-outcome.js';
 import { CouponDeliveryBlockedError } from '../../services/coupon-delivery-error.js';
-import { evaluateQuota, fetchQuota, shortfallMessage } from './broadcast-quota-guard.js';
+import { guardScheduledBroadcastQuota } from './broadcast-scheduled-quota.js';
 import { getSendPermissionForAccount, type SendPermissionCache } from '../../services/send-entitlements.js';
 import { recordLineTokenDefaultFallback } from '../../services/line-token.js';
 import { featureJobCanRun } from '../../services/feature-enforcement.js';
@@ -110,15 +113,17 @@ export async function processBroadcastSend(
   } else await updateBroadcastStatus(db, broadcastId, 'sending');
 
   const broadcast = await getBroadcastById(db, broadcastId);
-  if (!broadcast) {
-    throw new Error(`Broadcast ${broadcastId} not found`);
-  }
+  if (!broadcast) throw new Error(`Broadcast ${broadcastId} not found`);
+  // 準備の間に回復・停止・再開で版が進んだら、新しい版の送信権を借りずに終える。
+  if(expectedLockVersion!==undefined && (broadcast.lock_version??1)!==expectedLockVersion)return broadcast;
 
+  if (await holdUnavailableBroadcastCondition(db, broadcast)) return (await getBroadcastById(db,broadcastId))!;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
     messageType: broadcast.message_type, messageContent: broadcast.message_content,
     messageBubblesJson: broadcast.message_bubbles_json, messageOptionsJson: broadcast.message_options_json, altText: broadcast.alt_text,
   });
+  await assertTapExtrasKept(db, broadcast, storedParts);
   if(broadcast.correction_of_broadcast_id){await prepareCorrectionRecipients(db,broadcast);return (await getBroadcastById(db,broadcast.id))!;}
   const unsupportedVariables = unsupportedMessageVariables(storedParts);
   if (unsupportedVariables.length > 0) {
@@ -128,10 +133,16 @@ export async function processBroadcastSend(
   const storedSegment = broadcast.target_type === 'segment' ? parseStoredConditions(broadcast.segment_conditions) : null;
   if (storedSegment) await assertAnalyticsAudiencesUsable(db, storedSegment, broadcast.line_account_id ?? null);
   if (storedDeliveryLimit(broadcast)) {
+    const fixed=await db.prepare('SELECT 1 FROM broadcast_send_claims WHERE broadcast_id=? LIMIT 1').bind(broadcast.id).first();
+    if(fixed){
+      await db.prepare("UPDATE broadcasts SET batch_offset=0,segment_conditions=COALESCE(segment_conditions,?) WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=? AND batch_offset=-1").bind(broadcastTargetConditions(broadcast)??JSON.stringify({operator:'AND',rules:[{type:'is_following',value:true}]}),broadcast.id,broadcast.lock_version??1).run();
+      return (await getBroadcastById(db,broadcastId))!;
+    }
     const plan = await limitedDeliveryPlan(db, broadcast);
     if (listInterpolations(combinedMessageContent(storedParts)).includes('name')) await assertLimitedAudienceNames(db, plan!.query);
     await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
     await freezeLimitedAudience(db, broadcast, Math.min(plan!.recipientCount, delivery?.recipientLimitCount ?? plan!.recipientCount));
+    if(await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:0}))return (await getBroadcastById(db,broadcastId))!;
     return (await getBroadcastById(db, broadcastId))!;
   }
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(db, broadcast, combinedMessageContent(storedParts));
@@ -319,19 +330,12 @@ export async function processBroadcastSend(
 
   // URL の計測リンク化は track_links で制御し、0 の場合は短縮せず元の URL を送る。
   const broadcastAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
-  let finalParts = await autoTrackMessageParts(
-    db,
-    storedParts,
-    workerUrl,
-    broadcastAccountId,
-    broadcast.track_links !== 0,
-    broadcast.id,
-  );
   /*
-   * 配信全体で決まる差し込みを、ここで置き換える。
+   * 配信全体で決まる差し込みを用意する。
    *   {{liff_id}} … この配信のアカウントの LIFF ID
    *   {{var.…}}   … 共通情報
    *   {{date…}}   … 配信日・目標日までの日数
+   * リンクの中だけは計測にする前に埋め、ほかは計測にした後で埋める。
    * ここは tag / all 系の単一 account 経路のみ (multi-account-dedup は冒頭で
    * queue に委譲済みで到達しない。dedup の置換は dedup-broadcast.ts 側で
    * per-account に行う)。
@@ -339,9 +343,18 @@ export async function processBroadcastSend(
   const wideContext = await broadcastWideContext(
     db,
     broadcastAccountId,
-    combinedMessageContent(finalParts),
+    combinedMessageContent(storedParts),
     commonVarValuesForAccount(commonVarSnapshot, broadcastAccountId),
     broadcast.id,
+  );
+  let finalParts = await autoTrackMessageParts(
+    db,
+    storedParts,
+    workerUrl,
+    broadcastAccountId,
+    broadcast.track_links !== 0,
+    broadcast.id,
+    sharedLinkResolver(wideContext),
   );
   finalParts = renderMessageParts(finalParts, wideContext);
   assertMessagePartsResolved(finalParts);
@@ -368,6 +381,7 @@ export async function processBroadcastSend(
         return (await getBroadcastById(db,broadcastId))!;
       }
       if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
+      if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
       const { requestId } = await lineClient.broadcast(messages, retryKey);
       await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
       if (broadcastAccountId) {
@@ -476,6 +490,7 @@ export async function processBroadcastSend(
 
         const batchMessages = varyTextMessages(messages, batchIndex, totalBatches);
 
+        if (await holdUnavailableBroadcastCondition(db,broadcast)) return (await getBroadcastById(db,broadcastId))!;
         const marked = await markBroadcastRecipientsDispatched(db, {
           broadcastId,
           attemptNo,
@@ -565,88 +580,6 @@ export async function processBroadcastSend(
   return (await getBroadcastById(db, broadcastId))!;
 }
 
-/**
- * 予約配信を送る直前に、残りの送信枠を確かめる（設計 `Bw0zt`、台帳）。
- *
- * **止めるのは「足りないと分かったとき」だけ。** 枠が読めないときは通す
- * ——LINE の口が落ちているだけで予約を潰すと、送れるはずの配信が届かない。
- *
- * 止めたときは通知センターへ理由を残す。**運用者が結果画面で読める**
- * ようにするため（何通足りないか、次に何をすればよいか）。
- */
-// 即時送信の直前再確認でも使うため公開する。中身と通知は予約経路と同じ。
-// REJECT対応: reserveBroadcastId を渡すと、枠内と分かった時点でその分を予約台帳に
-// 積む。別配信と残枠を同時に読んでも、台帳の合計で残枠を超えない。
-export async function guardScheduledBroadcastQuota(
-  db: D1Database,
-  broadcast: Broadcast,
-  accountId: string | null,
-  opts?: { reserveBroadcastId?: string; confirmedRecipientCount?: number },
-): Promise<{ blocked: boolean; message?: string; recipientLimitCount?: number }> {
-  if (storedDeliveryLimit(broadcast)) {
-    try {
-      const plan = await limitedDeliveryPlan(db, broadcast, { requireConfirmation: opts?.confirmedRecipientCount === undefined });
-      const count = Math.min(plan!.recipientCount, opts?.confirmedRecipientCount ?? plan!.recipientCount);
-      if (count <= 0) throw new LimitedBroadcastError('送れる人数が0人です。対象と送信枠を確かめてください。');
-      if (!plan!.quota.unlimited) {
-        const { tryReserveQuotaSlot } = await import('./broadcast-quota-guard.js');
-        if (!await tryReserveQuotaSlot(db, accountId!, opts?.reserveBroadcastId ?? broadcast.id, count, plan!.quota.used!, plan!.quota.limit!, {replaceOwn:true})) {
-          throw new LimitedBroadcastError('ほかの送信が枠を使っています。少し待って確かめ直してください。');
-        }
-      }
-      return { blocked: false, recipientLimitCount: count };
-    } catch (error) {
-      return { blocked: true, message: limitedBroadcastReason(error, '送る人数と送信枠を確かめ直してください。') };
-    }
-  }
-  if (!accountId) return { blocked: false };
-
-  const { getLineAccountById } = await import('@line-crm/db');
-  const account = await getLineAccountById(db, accountId);
-  if (!account) return { blocked: false };
-
-  /*
-    これから送る通数。**下書きに数えた `total_count` ではなく、いま数え直す。**
-    予約してから友だちが増減するので、古い数で枠を見ても意味がない。
-  */
-  const planned = await countScheduledRecipients(db, broadcast, accountId);
-  if (planned === null || planned === 0) return { blocked: false };
-
-  const check = evaluateQuota(await fetchQuota(account.channel_access_token), planned);
-  if (check.state !== 'short') {
-    if (opts?.reserveBroadcastId && check.state === 'ok') {
-      const { tryReserveQuotaSlot } = await import('./broadcast-quota-guard.js');
-      const reserved = await tryReserveQuotaSlot(
-        db, accountId, opts.reserveBroadcastId, planned, check.used, check.limit,
-      );
-      if (!reserved) {
-        return { blocked: true, message: 'ほかの送信が枠を使っています。少し待って送り直してください' };
-      }
-    }
-    return { blocked: false };
-  }
-
-  const shortfall = shortfallMessage(check, planned);
-  const { createNotification } = await import('@line-crm/db');
-  await createNotification(db, {
-    eventType: 'broadcast.quota_short',
-    title: `「${broadcast.title}」を送れませんでした`,
-    body: shortfall,
-    // 通知センターが読むのは 'dashboard'。'center' はどの画面も読まず、
-    // 「止めた理由」を書いたつもりが誰にも見えない通知になっていた。
-    channel: 'dashboard',
-    category: 'error',
-    lineAccountId: accountId,
-    metadata: JSON.stringify({
-      broadcastId: broadcast.id,
-      planned,
-      remaining: check.remaining,
-      shortfall: check.shortfall,
-    }),
-  });
-  return { blocked: true, message: shortfall };
-}
-
 /** いま同じ条件で数え直した宛先の数。数えられなければ `null`（止めない）。 */
 export async function processScheduledBroadcasts(
   db: D1Database,
@@ -680,6 +613,7 @@ export async function processScheduledBroadcasts(
   }
 
   for (const broadcast of scheduled) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     try {
       const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -736,7 +670,7 @@ export async function processScheduledBroadcasts(
       }
       // 重複実行を防ぐため、scheduled から sending への変更で実行権を取る。
       const lockResult = await db
-        .prepare(`UPDATE broadcasts SET status = 'sending' WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
+        .prepare(`UPDATE broadcasts SET status = 'sending', batch_offset = -1, batch_lock_at = CASE WHEN target_type IN ('segment', 'multi-account-dedup') THEN datetime('now', '+9 hours') ELSE NULL END WHERE id = ? AND status = 'scheduled' ${BROADCAST_DEFINITION_GUARD_SQL}`)
         .bind(broadcast.id, ...broadcastDefinitionGuardArgs(broadcast))
         .run();
       if (!lockResult.meta.changes || lockResult.meta.changes === 0) continue;
@@ -810,6 +744,10 @@ export async function processScheduledBroadcasts(
         await holdLimitedBroadcast(db, broadcast, err.message);
         continue;
       }
+      if (err instanceof BroadcastTapExtrasError) {
+        await holdTapExtrasBroadcast(db, broadcast, err.message);
+        continue;
+      }
       if (err instanceof BroadcastAudienceError) {
         logger.warn("services_broadcast_warn");
         try {
@@ -846,6 +784,7 @@ export async function processQueuedBroadcasts(
     (await listLineAccountsWithTenantStatus(db)).map((account) => [account.id, account.tenant_status]),
   );
   for (const broadcast of queued) {
+    if (await holdUnavailableBroadcastCondition(db, broadcast)) continue;
     if(await processBroadcastSimulation(db,broadcast.id))continue;
     // 機能オフ中は送信中の続きも止める。行は残るため再オンで再開する。
     const ownerAccountId = (broadcast as unknown as Record<string, unknown>).line_account_id as string | null;
@@ -880,7 +819,7 @@ export async function processQueuedBroadcasts(
      */
     const queuedRaw = broadcast as unknown as Record<string, unknown>;
     if (((queuedRaw.batch_offset as number) || 0) === 0) {
-      const storedConditions = parseStoredConditions(queuedRaw.segment_conditions);
+      const storedConditions = broadcast.target_type==='segment'?parseStoredConditions(queuedRaw.segment_conditions):null;
       if (storedConditions) {
         try {
           await assertAnalyticsAudiencesUsable(db, storedConditions, accountId);
@@ -910,7 +849,8 @@ export async function processQueuedBroadcasts(
       if (err instanceof CouponDeliveryBlockedError) {
         await db.prepare(`UPDATE broadcasts SET status='draft',scheduled_at=NULL,batch_offset=0,batch_lock_at=NULL
           WHERE id=? AND status='sending' AND stopped_at IS NULL AND lock_version=?`).bind(broadcast.id,broadcast.lock_version ?? 1).run();
-      } else logger.error("services_broadcast_failed");
+      } else if (err instanceof BroadcastTapExtrasError) await holdTapExtrasBroadcast(db, broadcast, err.message);
+      else logger.error("services_broadcast_failed");
     }
   }
 }
@@ -923,7 +863,7 @@ async function processQueuedBroadcastBatches(
 ): Promise<void> {
   const raw = broadcast as unknown as Record<string, unknown>;
   const lockVersion = Number(raw.lock_version ?? 1);
-  const segmentConditionsStr = raw.segment_conditions as string | null;
+  const segmentConditionsStr = broadcastTargetConditions(broadcast);
   const batchOffset = (raw.batch_offset as number) || 0;
   const sender = await sendingBroadcastSender(db,broadcast);
   const storedParts = parseBroadcastMessageParts({
@@ -933,6 +873,7 @@ async function processQueuedBroadcastBatches(
     messageOptionsJson: broadcast.message_options_json,
     altText: broadcast.alt_text,
   });
+  await assertTapExtrasKept(db, broadcast, storedParts);
   const commonVarSnapshot = await prepareBroadcastCommonVarSnapshot(
     db,
     broadcast,
@@ -988,19 +929,32 @@ async function processQueuedBroadcastBatches(
   // アカウントが同じなら同じ追跡リンクを再利用するため、再開してもリンクは増えない。
   const isDedupContinuation =
     broadcast.target_type === 'multi-account-dedup' && !!broadcast.dedup_progress;
+  const queuedAccountId = (raw.line_account_id as string | null) ?? null;
+  // 単一の店の配信だけ、全員同じ値をここで決める。複数の店への配信は店ごとに決める。
+  const wide = broadcast.target_type === 'multi-account-dedup' ? null : await broadcastWideContext(
+    db,
+    queuedAccountId,
+    combinedMessageContent(storedParts),
+    commonVarValuesForAccount(commonVarSnapshot, queuedAccountId),
+    broadcast.id,
+  );
   let finalParts = await autoTrackMessageParts(
     db,
     storedParts,
     workerUrl,
-    (raw.line_account_id as string | null) ?? null,
+    queuedAccountId,
     broadcast.track_links !== 0,
     broadcast.id,
+    wide ? sharedLinkResolver(wide) : undefined,
   );
   // 旧1通だけは従来どおり追跡後の中身を保存する。複数通は編集用の
   // message_bubbles_json を保ち、各tickで既存の追跡リンクを再利用する。
   if (!broadcast.message_bubbles_json && batchOffset === 0 && !isDedupContinuation) {
     const tracked = finalParts[0];
-    if (tracked.messageType !== broadcast.message_type || tracked.messageContent !== broadcast.message_content) {
+    // リンクの中の差し込みを埋めた時は保存しない。下書きへ戻した後も、元の差し込みのまま直せる。
+    const keptInterpolations = tracked.messageContent.split('{{').length === broadcast.message_content.split('{{').length
+      && !(broadcast.message_content.includes('{{') && broadcast.message_content.includes('"tapExtras"'));
+    if (keptInterpolations && (tracked.messageType !== broadcast.message_type || tracked.messageContent !== broadcast.message_content)) {
       await db.prepare('UPDATE broadcasts SET message_type = ?, message_content = ? WHERE id = ? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL')
         .bind(tracked.messageType, tracked.messageContent, broadcast.id,lockVersion).run();
     }
@@ -1010,19 +964,8 @@ async function processQueuedBroadcastBatches(
   const unsupportedVariables = unsupportedMessageVariables(finalParts);
   // 配信全体で決まる差し込み（{{liff_id}} / {{var.…}} / {{date…}}）を先に置き換える。
   // single account 経路のみ; multi は dedup 側で per-account に置換する。
-  const queuedAccountId = raw.line_account_id as string | null;
-  let recipientWide:Awaited<ReturnType<typeof broadcastWideContext>>={};
-  if (broadcast.target_type !== 'multi-account-dedup') {
-    const wide = await broadcastWideContext(
-      db,
-      queuedAccountId,
-      combinedMessageContent(finalParts),
-      commonVarValuesForAccount(commonVarSnapshot, queuedAccountId),
-      broadcast.id,
-    );
-    recipientWide=wide;
-    if(!personalized)finalParts = renderMessageParts(finalParts, wide);
-  }
+  const recipientWide = wide ?? {};
+  if (wide && !personalized) finalParts = renderMessageParts(finalParts, wide);
   const messages = !personalized&&broadcast.target_type!=='multi-account-dedup'?withBroadcastSender(buildMessages(finalParts),sender):[];
 
   // 複数アカウントの重複除外は専用処理へ委ねる。内部でアカウント別に LIFF ID と本文を組み立てるため、計測リンク化済みの message_type/message_content を渡して変換結果を失わないようにする。
@@ -1034,7 +977,12 @@ async function processQueuedBroadcastBatches(
       messageParts: finalParts,
       common_var_snapshot: commonVarSnapshot ? JSON.stringify(commonVarSnapshot) : null,
     };
-    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup);
+    const result = await processMultiAccountDedupBroadcast(db, broadcastForDedup, undefined, {
+      trackSharedLinks: (parts, context) => autoTrackMessageParts(
+        db, parts, workerUrl, null, broadcast.track_links !== 0, broadcast.id, sharedLinkResolver(context),
+      ),
+      beforeSend: async () => !await holdUnavailableBroadcastCondition(db, broadcast, { expectedOffset: -1 }),
+    });
     if (!result.complete) {
       // 時間バジェットに達して途中で yield した。status='sending' のまま batch_offset を
       // -1(ロック) → 0 に戻し、次の cron tick が getQueuedBroadcasts で拾って続きを送る。
@@ -1097,13 +1045,14 @@ async function processQueuedBroadcastBatches(
       return;
     }
     if (storedDeliveryLimit(broadcast)) throw new LimitedBroadcastError('上限付きの配信の宛先を確認できません。全員へは送りません。');
-      const { requestId } = await lineClient.broadcast(messages, retryKey);
+        const { requestId } = await lineClient.broadcast(messages, retryKey);
     await updateBroadcastLineRequestId(db, broadcast.id, requestId, null);
     await createBroadcastInsight(db, broadcast.id);
     await updateBroadcastStatus(db, broadcast.id, 'sent', { totalCount: 0, successCount: 0 });
     return;
   }
   // 前の実行が外部呼出しの途中で失われた行は、送達不明として残す。
+  if (!hasAudience && await holdUnavailableBroadcastCondition(db,broadcast,{ignoreFixed:true,expectedOffset:-1})) return;
   await db.prepare(`UPDATE broadcast_send_claims SET state='unknown',error_code='interrupted_dispatch'
     WHERE broadcast_id=? AND state='claimed' AND dispatched_at IS NOT NULL
       AND EXISTS(SELECT 1 FROM broadcasts WHERE id=? AND lock_version=? AND batch_offset=-1 AND stopped_at IS NULL)`).bind(broadcast.id,broadcast.id,lockVersion).run();

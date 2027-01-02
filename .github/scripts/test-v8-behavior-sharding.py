@@ -45,7 +45,9 @@ class BehaviorSharding(unittest.TestCase):
     def test_explicit_shards_and_runner_bound(self):
         pr = workflow('required-pr-gate.yml')['jobs']
         self.assertEqual(pr['v8-behavior-prepare']['needs'], ['changes'])
-        self.assertTrue({'worker-unit-checks', 'web-unit-checks'} <= set(pr['v8-behavior-shard-1']['needs']))
+        for number in range(1, 9):
+            self.assertEqual(pr[f'v8-behavior-shard-{number}']['needs'], ['changes', 'v8-behavior-prepare'])
+        self.assertTrue({'worker-unit-checks', 'web-unit-checks', 'v8-behavior-guard'} <= set(pr['required-pr-gate']['needs']))
         for filename in ['required-pr-gate.yml', 'v8-post-merge-guard.yml']:
             jobs = workflow(filename)['jobs']
             for number in range(1, 9):
@@ -55,14 +57,14 @@ class BehaviorSharding(unittest.TestCase):
                 self.assertEqual(job['with']['artifact'], '${{ needs.v8-behavior-prepare.outputs.artifact }}')
                 self.assertEqual(job['with']['checkout_sha'], '${{ needs.v8-behavior-prepare.outputs.checkout_sha }}')
                 self.assertIn('v8-behavior-prepare', job['needs'])
-        # phase 1: 4+4 unit workers, seven other checks, four screen workers = 19.
-        # phase 2: both unit matrices finished, eight behavior workers replace them = 19.
+        # At build readiness the measured long-running work is 8 unit + 8 behavior
+        # workers. Screen concurrency leaves four slots within the account's 20.
         self.assertEqual(len(pr['worker-unit-checks']['strategy']['matrix']['shard']), 4)
         self.assertEqual(len(pr['web-unit-checks']['strategy']['matrix']['shard']), 4)
-        self.assertEqual(len(pr['v8-screen-guard']['strategy']['matrix']['shard']), 4)
-        fixed = set(pr) - {'changes','worker-unit-checks','web-unit-checks','v8-screen-guard','v8-behavior-prepare','v8-behavior-guard','required-pr-gate'} - {f'v8-behavior-shard-{i}' for i in range(1,9)}
-        self.assertEqual(len(fixed), 7)
-        self.assertLessEqual(len(fixed)+4+8+1, 20)
+        screen = pr['v8-screen-guard']['strategy']
+        self.assertEqual(screen['max-parallel'], 4)
+        self.assertEqual(len(screen['matrix']['include']), 5)
+        self.assertLessEqual(8 + 8 + screen['max-parallel'], 20)
 
     def test_original_commands_files_and_conditions_are_preserved(self):
         original = json.loads((ROOT / '.github/scripts/v8-behavior-before-shards.json').read_text())

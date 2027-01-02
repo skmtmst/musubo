@@ -99,3 +99,20 @@ test('同じ予約に別項目だけ固定があり対象項目が固定外な�
   });
   t.raw.close();
 });
+
+test('値を変える確認の文は、お客さまに届く言葉で前後を見せ、値そのものは保存の形で返す', async () => {
+  const { t, req } = setup();
+  t.raw.prepare(`UPDATE common_vars SET type='boolean', value='true' WHERE id='cv-1'`).run();
+  t.raw.prepare(`UPDATE broadcasts SET message_content='駐車場は{{var.shop_hours}}です https://example.com/?p={{var.shop_hours}}' WHERE id='bc-legacy'`).run();
+  const res = await req('/api/common-vars/cv-1/impact-preview?accountId=acc-a', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ accountId: 'acc-a', nextValue: 'false' }),
+  });
+  const { data } = await res.json() as { data: { variable: { currentValue: string; nextValue: string }; items: Item[] } };
+  expect(data.variable).toMatchObject({ currentValue: 'true', nextValue: 'false' });
+  expect(data.items.find((item) => item.name === '固定の無い予約')).toMatchObject({
+    currentPreview: '駐車場ははいです https://example.com/?p=true',
+    nextPreview: '駐車場はいいえです https://example.com/?p=false',
+  });
+  t.raw.close();
+});

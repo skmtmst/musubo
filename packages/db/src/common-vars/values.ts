@@ -1,8 +1,9 @@
+import { commonVarCustomerText, commonVarRawKey } from '@line-crm/shared';
 import { type CommonVarType, type CommonVarResolution, type CommonVarResolutionEntry, type CommonVarResolutionFailureReason } from './resolution-types.js';
 import { type CommonVar } from './record-types.js';
 
 
-/** 値は文字列のまま差し込む。型ごとの表記だけをここで一意に整える。 */
+/** 保存する値の形だけをここで一意に整える。お客さまに見せる文字は commonVarCustomerText が作る。 */
 export function normalizeCommonVarValue(type: CommonVarType, value: string): string | null {
   if (type === 'long_text') return value.length <= 10_000 ? value : null;
   if (type === 'boolean') return value === 'true' || value === 'false' ? value : null;
@@ -94,10 +95,10 @@ export function normalizeCommonVarValidityAt(value: unknown): string | null {
 export type CommonVarRowForEvaluation = Pick<
   CommonVar,
   'id' | 'var_key' | 'value' | 'fallback_value' | 'valid_from' | 'valid_until' | 'expiry_behavior' | 'version' | 'status'
->;
+> & { type: string };
 
 export type CommonVarRowEvaluation =
-  | { ok: true; entry: CommonVarResolutionEntry }
+  | { ok: true; entry: CommonVarResolutionEntry; storedValue: string }
   | { ok: false; reason: CommonVarResolutionFailureReason };
 
 /**
@@ -137,9 +138,10 @@ export function evaluateCommonVarRowAt(
         id: row.id,
         varKey,
         version: Number(row.version),
-        value: row.value,
+        value: commonVarCustomerText(row.type, row.value),
         source: 'primary',
       },
+      storedValue: row.value,
     };
   }
   if (
@@ -153,9 +155,10 @@ export function evaluateCommonVarRowAt(
         id: row.id,
         varKey,
         version: Number(row.version),
-        value: row.fallback_value,
+        value: commonVarCustomerText(row.type, row.fallback_value),
         source: 'fallback',
       },
+      storedValue: row.fallback_value,
     };
   }
   return {
@@ -214,7 +217,7 @@ export async function resolveCommonVarValuesAt(
     };
   }
   const rows = await db.prepare(
-    `SELECT id, var_key, value, fallback_value, valid_from, valid_until,
+    `SELECT id, var_key, type, value, fallback_value, valid_from, valid_until,
             expiry_behavior, version, status
        FROM common_vars
       WHERE line_account_id = ? AND archived_at IS NULL`,
@@ -231,6 +234,7 @@ export async function resolveCommonVarValuesAt(
       continue;
     }
     values[varKey] = evaluated.entry.value;
+    if (evaluated.storedValue !== evaluated.entry.value) values[commonVarRawKey(varKey)] = evaluated.storedValue;
     entries.push(evaluated.entry);
   }
   return failures.length > 0 ? { ok: false, failures } : { ok: true, values, entries };

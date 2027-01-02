@@ -25,6 +25,12 @@ describe('正規の画面への入口', () => {
   it.each(['/conversions/new', '/conversions/edit?id=cp-1', '/affiliate-offers/new', '/m', '/hq/open', '/booking/staff/shifts', '#list', 'https://example.test/conversions', '//example.test/conversions', '/conversions\\evil'])('固定の転送でない %s は変えない', href => {
     expect(canonicalNavigationHref(href)).toBe(href)
   })
+  it('前の友だち追加URLの入口へのリンクは、最初から今の画面へ向ける', () => {
+    expect(canonicalNavigationHref('/friend-add-settings')).toBe('/inflow-links/common')
+    expect(canonicalNavigationHref('/friend-add-settings/runs?rule_id=r-1#rows')).toBe('/inflow-links/common/runs?rule_id=r-1#rows')
+    expect(canonicalNavigationHref('/inflow-links/edit?id=a%2Fb')).toBe('/inflow-links/detail?id=a%2Fb')
+    expect(canonicalNavigationHref('/inflow-links/edit')).toBe('/inflow-links')
+  })
   it('サーバーの固定転送も同じ行き先を使う', () => {
     expect(legacyRouteDestination('/restaurant-test')).toBe('/hq')
     expect(legacyRouteDestination('/restaurant-test/stores')).toBe('/hq')

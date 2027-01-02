@@ -39,4 +39,6 @@ export async function preflight(sha: string, runId: string, fetcher: typeof fetc
   };
   assertProductionApproval(await get('environments/production'));
   assertStagingRun(await get(`actions/runs/${runId}`), await get(`actions/runs/${runId}/jobs?filter=latest&per_page=100`), sha, repository);
+  // 検証配備の成功だけでは統合後の全件合格を証明できない。本番は PR 合格で代用しない。
+  command('python3', ['.github/scripts/check-post-merge-guard.py', '--require-post-merge', '--target-sha', sha]);
 }

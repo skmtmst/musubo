@@ -3,7 +3,7 @@
 /* LINEの見え方は書き出しもブラウザも現在のスマホ枠だけ。中身と操作は画面が渡す。 */
 import { usePhonePreviewScale } from './use-phone-preview-scale'
 import { PhonePreviewScale } from './phone-preview-scale'
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { BatteryFull, ChevronDown, ChevronLeft, Menu, Phone, Search, Signal, Wifi } from 'lucide-react'
 import HelpTip from './help-tip'
 import FlexPreview, { safeFlexAssetUrl, sampleFlexText } from '@/components/flex-preview'
@@ -12,6 +12,7 @@ import type { InsertTokenNames } from './insert-tokens'
 import { fillPreviewSample, previewSampleNote } from './preview-sample'
 import styles from './line-preview.module.css'
 import TruncatedText from './truncated-text'
+import { withUrlLines } from './line-preview-inserted'
 
 export interface LinePreviewProps {
   /** 同じ画面に複数の端末見本があるときの、一意の読み上げ名。 */
@@ -121,17 +122,6 @@ export default function LinePreview({
     )
 
 
-}
-
-/**
- * 本文の URL は途中で折らず1行にし、入らないときは末尾を「…」にする（全文は title・）。
- */
-function withUrlLines(text: string): ReactNode {
-  const parts = text.split(/(https?:\/\/[^\s]+)/g)
-  if (parts.length === 1) return text
-  return parts.map((part, index) => index % 2 === 1
-    ? <span key={index} className={styles.urlLine} title={part}>{part}</span>
-    : <Fragment key={index}>{part}</Fragment>)
 }
 
 /** cfVyj の受信メッセージ。日時・送り主・本文をそのまま渡す。 */

@@ -2,7 +2,7 @@
 """Require a real passing V8 behavior guard run on the target SHA before staging apply.
 
 Policy (independent of variable flipping from `post-merge`/`affected` back to `full`):
-- `post-merge` and `affected`: staging `apply` (except config replay) MUST prove via
+- `post-merge` and `affected`: staging `apply` (except config replay) first checks via
   GitHub API that `.github/workflows/v8-post-merge-guard.yml` ran on the EXACT target
   commit SHA and that the latest attempt (considering `run_started_at`/`created_at`,
   run `id`, and `run_attempt`) of the `V8 behavior guard (post-merge)` job ONLY has:
@@ -12,6 +12,10 @@ Policy (independent of variable flipping from `post-merge`/`affected` back to `f
   - `status == 'completed'`
   - `conclusion == 'success'`
   - all required full-suite behavior steps `completed` + `success`
+- While ALL post-merge runs are pending first attempts, or no run record exists, staging may instead
+  accept `pr_full_passed` for the target commit ONLY if ALL files match the PR head.
+  Failed/cancelled/timed-out/skipped jobs, mismatched attempts, partial PR suites,
+  unavailable history/diffs/API results remain blocked. Post-merge checks keep running.
 - Unset or `full` (default): does NOT blindly bypass the gate based on the current
   variable alone, and NEVER walks back to an earlier commit or substitutes another
   SHA's PR/post-merge pass. Instead, inspects ONLY `target_sha`'s own PR provenance:
@@ -652,13 +656,91 @@ def evaluate(
         )
 
     if mode in ("post-merge", "affected"):
-        state, detail = inspect_post_merge_behavior_job(
-            repo=repo,
-            sha=sha,
-            runs_fetcher=runs_fetcher,
-            jobs_fetcher=jobs_fetcher,
-        )
-        return _format_post_merge_result(sha=sha, state=state, detail=detail)
+        try:
+            observed_runs = []
+
+            def post_merge_runs(repo, workflow, target, event):
+                if runs_fetcher is fetch_workflow_runs:
+                    payload = _gh_api_json(
+                        f"/repos/{repo}/actions/workflows/{workflow}/runs?head_sha={target}&per_page=100"
+                    )
+                    if not isinstance(payload, dict) or not isinstance(payload.get("workflow_runs"), list):
+                        raise ValueError("invalid_runs_response")
+                    runs = payload["workflow_runs"]
+                    if payload.get("total_count", len(runs)) > len(runs):
+                        raise ValueError("incomplete_runs_response")
+                else:
+                    runs = runs_fetcher(repo, workflow, target, event)
+                if not isinstance(runs, list):
+                    raise ValueError("invalid_runs")
+                observed_runs.extend(run for run in runs
+                                     if isinstance(run, dict) and run.get("head_sha") == sha)
+                return runs
+
+            def post_merge_jobs(repo, run_id, attempt):
+                if jobs_fetcher is fetch_run_jobs:
+                    payload = _gh_api_json(
+                        f"/repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+                    )
+                    if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
+                        raise ValueError("invalid_jobs_response")
+                    jobs = payload["jobs"]
+                    if payload.get("total_count", len(jobs)) > len(jobs):
+                        raise ValueError("incomplete_jobs_response")
+                else:
+                    jobs = _call_jobs_fetcher(jobs_fetcher, repo, run_id, attempt)
+                if not isinstance(jobs, list):
+                    raise ValueError("invalid_jobs_response")
+                return jobs
+
+            state, detail = inspect_post_merge_behavior_job(
+                repo=repo, sha=sha, runs_fetcher=post_merge_runs, jobs_fetcher=post_merge_jobs,
+            )
+            # Only a genuinely absent record or a verifiable pending attempt may
+            # reuse the PR result. Missing jobs/attempt mismatches are not absence.
+            if (state not in ("missing", "in_progress")
+                    or (state == "missing" and detail)
+                    or "attempt_mismatch" in detail
+                    or "invalid_" in detail):
+                return _format_post_merge_result(sha=sha, state=state, detail=detail)
+            for run in observed_runs:
+                if (_parse_positive_int(run.get("id")) is None
+                        or _parse_positive_int(run.get("run_attempt")) != 1
+                        or run.get("status") not in ("queued", "in_progress", "waiting", "pending", "requested")):
+                    return False, f"統合後の検査に完了済み・再試行・不明な記録があるため停止します: {detail}"
+                jobs = post_merge_jobs(repo, run["id"], 1)
+                if not isinstance(jobs, list):
+                    raise ValueError("invalid_jobs_response")
+                for job in jobs:
+                    if not isinstance(job, dict):
+                        raise ValueError("invalid_job")
+                    name = job.get("name", "")
+                    if name == "Prepare V8 behavior builds" or name == POST_MERGE_BEHAVIOR_JOB or name.startswith("V8 behavior shard post-merge ("):
+                        if (_parse_positive_int(job.get("run_attempt")) != 1
+                                or (job.get("run_id") is not None and _parse_positive_int(job.get("run_id")) != run["id"])
+                                or job.get("status") not in ("queued", "in_progress", "waiting", "pending", "requested", "completed")
+                                or (job.get("status") == "completed" and job.get("conclusion") != "success")):
+                            return False, f"統合後の動作検査に失敗または不明な試行があるため停止します: {detail}"
+            commit_info = commit_inspector(sha)
+            if not isinstance(commit_info, dict):
+                return _format_post_merge_result(sha=sha, state=state, detail=detail, prefix="[PR の情報を確認できないため停止] ")
+
+            def identical_files(from_sha: str, to_sha: str) -> list[str] | None:
+                # full mode retains UI-only equivalence; this staging fallback
+                # requires equivalence of every file, including Worker and docs.
+                files = diff_files_fetcher(from_sha, to_sha)
+                return [] if files == [] else None
+
+            pr_state, pr_detail = inspect_pr_behavior_guard_for_commit(
+                repo=repo, commit_sha=sha, commit_info=commit_info,
+                pulls_fetcher=pulls_fetcher, runs_fetcher=runs_fetcher,
+                jobs_fetcher=jobs_fetcher, diff_files_fetcher=identical_files,
+            )
+            if pr_state == "pr_full_passed":
+                return True, f"統合後の検査は未完了ですが、全ファイルが同じ PR の全件検査が合格済みのため検証配備を進めます: {pr_detail}"
+            return False, f"統合後の検査が未完了で、同じ全ファイルの PR 全件合格も確認できないため停止します: {pr_state}: {pr_detail}"
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError) as error:
+            return False, f"検査結果を取得・確認できないため検証配備を停止します ({type(error).__name__})。"
 
     # mode == "full": inspect ONLY target_sha's own PR provenance. Never walk back
     # to an earlier commit or substitute another SHA's PR/post-merge pass, and never
@@ -719,7 +801,7 @@ def evaluate_preview(
     commit_inspector=inspect_git_commit,
     diff_files_fetcher=inspect_git_diff_files,
 ) -> tuple[bool, str, bool, str]:
-    """Evaluate both current-mode apply gate and strict post-merge gate for dry-run preview."""
+    """Evaluate both current-mode apply gate and post-merge-mode gate for dry-run preview."""
     current_ok, current_msg = evaluate(
         mode_raw=mode_raw,
         delivery_mode="apply",
@@ -767,7 +849,7 @@ def _write_preview_summary(
         f"- 対象 SHA: `{sha}`",
         f"- 現行 `V8_HEAVY_GUARD_MODE`: `{mode_label}`",
         f"- 現行モードで `apply` した場合の判定: **{'許可 (ALLOW)' if current_ok else '停止 (BLOCK)'}** — {current_msg}",
-        f"- `post-merge` 必須条件（対象 SHA の `V8 behavior guard (post-merge)` 結果）: **{'許可 (ALLOW)' if post_merge_ok else '停止 (BLOCK)'}** — {post_merge_msg}",
+        f"- `post-merge` モードの条件（統合後の検査、または全ファイル同一の PR 全件合格）: **{'許可 (ALLOW)' if post_merge_ok else '停止 (BLOCK)'}** — {post_merge_msg}",
         "",
     ]
     with open(summary_path, "a", encoding="utf-8") as handle:
@@ -786,7 +868,25 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("GITHUB_WORKSPACE", "."),
         help="Git repository root for PR-provenance commit inspection.",
     )
+    parser.add_argument("--require-post-merge", action="store_true",
+                        help="Production: require the exact SHA's latest full post-merge pass; never reuse PR proof.")
+    parser.add_argument("--target-sha", help="Exact production release SHA.")
     args = parser.parse_args(argv)
+    if args.require_post_merge:
+        if args.preview or not args.target_sha or not SHA_PATTERN.fullmatch(args.target_sha):
+            return 1
+        repo = os.environ.get("GH_REPO", os.environ.get("GITHUB_REPOSITORY", ""))
+        if not repo:
+            return 1
+        try:
+            state, _ = inspect_post_merge_behavior_job(repo=repo, sha=args.target_sha)
+        except (subprocess.CalledProcessError, OSError, ValueError, TypeError, KeyError):
+            state = "unverifiable"
+        if state != "passed":
+            print("Production post-merge behavior guard: BLOCK", file=sys.stderr)
+            return 1
+        print("Production post-merge behavior guard: PASS")
+        return 0
 
     mode_raw = os.environ.get("V8_HEAVY_GUARD_MODE", "")
     repo = os.environ.get("GH_REPO", os.environ.get("GITHUB_REPOSITORY", ""))
@@ -817,7 +917,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{'ALLOW' if current_ok else 'BLOCK'} — {current_msg}"
         )
         print(
-            f"[dry-run preview] post-merge 必須条件 (対象 SHA の V8 behavior guard (post-merge)): "
+            f"[dry-run preview] post-merge 必須条件 (統合後の検査、または全ファイル同一の PR 全件合格): "
             f"{'ALLOW' if pm_ok else 'BLOCK'} — {pm_msg}"
         )
         _write_preview_summary(

@@ -72,14 +72,18 @@ describe('今日の確認：初回の開き方', () => {
     expect(expanded('席のキャンセル待ち')).toBe(false)
   })
 
-  it('新着予約が0件なら全部閉じ、閉じた要約は灰色の「なし」。取れない項目は灰色の「—」', () => {
+  it('新着予約が0件なら全部閉じ、閉じた要約は灰色の「なし」。取れない項目は灰色の「—」、気をつけることは「確認できません」', () => {
     render(<Check cards={sideOf('restaurant', [])} />)
     expect(openTitles()).toEqual([])
     const fresh = item(NEW).closest('section')!
     expect(within(fresh).getByText('なし').closest('p')?.hasAttribute('data-empty')).toBe(true)
-    for (const title of ['お支払い（今日）', '今日気をつけること', '席のキャンセル待ち']) {
+    for (const title of ['お支払い（今日）', '席のキャンセル待ち']) {
       expect(within(item(title).closest('section')!).getByText('—').closest('p')?.hasAttribute('data-empty')).toBe(true)
     }
+    // 安全に関わる「今日気をつけること」は、読む前も「—」「なし」にせず確認できないことを出す。
+    const care = item('今日気をつけること').closest('section')!
+    expect(within(care).getByText('アレルギーを確認できません').closest('p')?.hasAttribute('data-empty')).toBe(false)
+    expect(care.textContent).not.toMatch(/—|なし/)
   })
 
   it('閉じた新着予約の要約は本当の件数と、予約が入った新しい順の最新1件', () => {

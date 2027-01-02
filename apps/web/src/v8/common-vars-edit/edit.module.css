@@ -162,39 +162,6 @@
 .historyText { min-width: 0; color: var(--color-ink); }
 .historyTextQuiet { min-width: 0; color: var(--color-ink-secondary); }
 
-/* スマホの中の届いた吹き出し（アイコン34・名前10・吹き出し 幅200・11.5/18・時刻9）。 */
-.talkRow { display: flex; gap: var(--tpl-label-tag-gap); }
-.talkIcon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--tpl-ar-cv-talk-icon);
-  height: var(--tpl-ar-cv-talk-icon);
-  border-radius: var(--radius-pill);
-  background: var(--color-success);
-  color: var(--v8-line-chrome);
-  font-size: var(--text-body);
-  font-weight: 700;
-}
-.talkCol { display: flex; flex-direction: column; gap: var(--tpl-ar-cv-talk-gap); min-width: 0; }
-.talkName { color: var(--v8-line-sender); font-size: var(--tpl-ar-cv-talk-name-size); }
-.talkBubbleRow { display: flex; align-items: flex-end; gap: var(--tpl-sub-gap); }
-.talkBubble {
-  width: var(--tpl-ar-cv-talk-bubble-w);
-  margin: 0;
-  padding: var(--tpl-ar-cv-talk-bubble-pad);
-  border-radius: var(--v8-line-bubble-in-radius);
-  background: var(--v8-line-chrome);
-  color: var(--color-ink);
-  font-size: var(--tpl-ar-cv-talk-text-size);
-  line-height: var(--tpl-ar-cv-talk-text-lh);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.talkTime { color: var(--v8-line-time); font-size: var(--tpl-ar-cv-talk-time-size); white-space: nowrap; }
-
-
 /* 競合の帯の置き場：頭の「使っています」の行の下。帯の見た目は共通部品（save-conflict）。 */
 .conflictSlot {
   margin: var(--tpl-ar-ed-band-mt) 0 var(--tpl-ar-ed-band-mb);

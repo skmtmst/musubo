@@ -79,6 +79,25 @@ describe('複数吹き出しのテスト送信', () => {
     expect(logs).toHaveLength(2);
   });
 
+  it('テスト送信でも、リンクの中は本番と同じく共通情報を差し込んで計測にし、人ごとのリンクはその人の値で送る', async () => {
+    const { db, raw } = createTestD1();
+    try {
+      raw.exec(`INSERT INTO line_accounts(id,channel_id,name,channel_access_token,channel_secret) VALUES ('account-1','channel-1','店','token','secret');
+        INSERT INTO account_settings(id,line_account_id,key,value) VALUES('setting-1','account-1','test_recipients','["friend-1"]');
+        INSERT INTO common_vars(id,line_account_id,name,var_key,type,value) VALUES ('v1','account-1','駐車場','parking','boolean','true');
+        INSERT INTO broadcasts(id,title,message_type,message_content,target_type,status,line_account_id,track_links,created_at)
+          VALUES('broadcast-1','試験','text','https://example.test/r?p={{var.parking}} https://example.test/r?n={{name}}','all','draft','account-1',1,'2026-01-01');`);
+      insertFriend(raw, 'friend-1', { line_account_id: 'account-1', display_name: 'Hanako' });
+      const app = new Hono<{ Bindings: { DB: D1Database; WORKER_URL: string } }>();
+      app.use('*', async (c, next) => { c.env = { DB: db, WORKER_URL: 'https://worker.test' }; c.set('staff' as never, { id: 'owner', name: 'Owner', role: 'owner', readOnly: false } as never); await next(); });
+      app.route('/', broadcasts);
+      const response = await app.request('/api/broadcasts/broadcast-1/test-send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recipientIds: ['friend-1'] }) });
+      expect(response.status).toBe(200);
+      expect(line.pushMessage.mock.calls[0][1][0].text).toMatch(/^【テスト配信】\nhttps:\/\/worker\.test\/t\/[A-Za-z0-9_-]+ https:\/\/example\.test\/r\?n=Hanako$/);
+      expect(raw.prepare('SELECT original_url FROM tracked_links').pluck().all()).toEqual(['https://example.test/r?p=true']);
+    } finally { raw.close(); }
+  });
+
   it('予約済みの内容も予約状態を変えずにテスト送信できる', async () => {
     const { db, raw } = createTestD1();
     raw.prepare(

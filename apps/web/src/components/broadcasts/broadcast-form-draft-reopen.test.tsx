@@ -103,12 +103,12 @@ function draftRow(over: Record<string, unknown> = {}) {
   }
 }
 
-async function renderForm() {
+async function renderForm(tags: React.ComponentProps<typeof BroadcastForm>['tags'] = []) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
   await act(async () => {
-    root.render(<BroadcastForm tags={[]} onSuccess={() => {}} onCancel={() => {}} />)
+    root.render(<BroadcastForm tags={tags} onSuccess={() => {}} onCancel={() => {}} />)
   })
   await flush()
 }
@@ -233,3 +233,25 @@ it.each([
     }
   } finally { unmount() }
 })
+
+it('計測を切った下書きは、文章の吹き出しが無くても計測をオンに戻して保存できる', async () => {
+  const messageBubbles = [{ id: 'image', type: 'image', content: { originalContentUrl: 'https://image.test/a.png', previewImageUrl: 'https://image.test/a.png' } }]
+  getApi.mockResolvedValue({ success: true, data: draftRow({ messageType: 'image', messageContent: JSON.stringify(messageBubbles[0].content), messageBubbles }) })
+  updateApi.mockResolvedValue({ success: true, data: { id: 'draft-1', version: 8 } })
+  await renderForm()
+  try {
+    const label = [...container.querySelectorAll('label')].find((item) => item.textContent?.includes('URLを短縮してクリックを数える'))
+    const toggle = label?.querySelector<HTMLElement>('input, [role="switch"]') ?? (label?.htmlFor ? document.getElementById(label.htmlFor) : null)
+    expect(toggle).toBeTruthy()
+    await act(async () => toggle!.click()); await flush()
+    await act(async () => saveButton()!.click()); await flush()
+    expect(updateApi.mock.calls[0][1].trackLinks).toBe(true)
+  } finally { unmount() }
+})
+
+it('タグ宛の下書き保存では使わない細かい条件を明示的に空にして送る',async()=>{
+ getApi.mockResolvedValue({success:true,data:draftRow({targetType:'tag',targetTagId:'tag',segmentConditions:{operator:'AND',rules:[{type:'tag_not_exists',value:'gone'}]}})});
+ updateApi.mockResolvedValue({success:true,data:{id:'draft-1',version:8}});
+ await renderForm([{id:'tag',name:'購入済み',color:'#000000',createdAt:'2027-01-01T00:00:00Z'}]);
+ try{await act(async()=>saveButton()!.click());await flush();const payload=JSON.parse(JSON.stringify(updateApi.mock.calls[0][1]));expect(payload.targetType).toBe('tag');expect(payload.targetTagId).toBe('tag');expect(payload.segmentConditions).toBeNull();}finally{unmount();}
+});

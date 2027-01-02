@@ -6,6 +6,7 @@ export type { RestaurantClosure, RestaurantClosureInput, RestaurantClosurePrevie
 import type { RestaurantInventoryRules, RestaurantInventoryRulesInput, RestaurantChannelCloseTask } from '@line-crm/shared'
 import type { RestaurantHoldInput, RestaurantHoldResult, RestaurantCustomer, RestaurantCustomerHistory, RestaurantOpeningHours, RestaurantAllocation, RestaurantLoginMember, RestaurantMenuChangeResult, RestaurantTableLayoutInput, RestaurantTablePosition, RestaurantApprovalDecision } from '@line-crm/shared'
 import { fetchApi } from './api'
+import { readSelectedRestaurantStore } from './restaurant-selected-store'
 
 export type RestaurantStore = {
   id: string; organization_id: string; name: string; code: string; area: string | null;
@@ -301,7 +302,7 @@ export const restaurantTestApi = {
   customerHistory: (accountId: string, storeId: string, contact: { reservationId?: string; phone?: string; lineUid?: string; excludeReservationId?: string }) => fetchApi<{ success: true; data: RestaurantCustomerHistory }>(withAccount(`/api/restaurant-test/customers/history?${new URLSearchParams({ storeId, ...(contact.excludeReservationId ? { excludeReservationId: contact.excludeReservationId } : {}), ...(contact.reservationId ? { reservationId: contact.reservationId } : contact.lineUid ? { lineUid: contact.lineUid } : { phone: contact.phone || '' }) })}`, accountId)),
   upcomingCustomers: (accountId: string, query: { storeId: string; period: RestaurantUpcomingPeriod; search: string; limit: number; offset: number }) => fetchApi<{ success: true; data: RestaurantUpcomingCustomers }>(withAccount(`/api/restaurant-test/customers/upcoming?${new URLSearchParams({ storeId: query.storeId, period: query.period, limit: String(query.limit), offset: String(query.offset), ...(query.search ? { q: query.search } : {}) })}`, accountId)),
   listStores: (accountId: string) => fetchApi<{ success: true; data: { organization: RestaurantSnapshot['organization']; stores: RestaurantStore[]; pastRestaurantReadable?: boolean } }>(withAccount('/api/restaurant-test/stores', accountId)),
-  storeContext: (accountId: string) => fetchApi<{ success: true; data: { selectedStore: { id: string; name: string } | null } }>(withAccount('/api/restaurant-test/store-context', accountId)),
+  storeContext: readSelectedRestaurantStore,
   selectStore: (accountId: string, storeId: string) => fetchApi<{ success: true; data: { selectedStore: { id: string; name: string } } }>(withAccount(`/api/restaurant-test/stores/${storeId}/select`, accountId), { method: 'POST', body: '{}' }),
   clearStoreSelection: (accountId: string) => fetchApi<{ success: true; data: { selectedStore: null } }>(withAccount('/api/restaurant-test/stores/selection/clear', accountId), { method: 'POST', body: '{}' }),
   connectStore: (accountId: string | null, body: { name: string; alias: string; channelId: string; channelSecret: string }) => fetchApi<{ success: true; data: { store: { id: string; name: string }; lineAccountName: string } }>(withOptionalAccount('/api/restaurant-test/stores/connect', accountId), { method: 'POST', body: JSON.stringify(body) }),

@@ -171,7 +171,7 @@ function StoreDeviceShellSlot({ children }: { children: ReactNode }) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   // 新しいバージョンの見張りは、店・統括と運営の両方の外枠より上に1つだけ置く（外枠をまたいでも状態を保つ）。
-  return <NewVersionProvider><PagePendingLayout {...routePendingForPath(pathname)}><AppShellContent pathname={pathname}>{children}</AppShellContent></PagePendingLayout></NewVersionProvider>
+  return <NewVersionProvider><PagePendingLayout path={pathname} {...routePendingForPath(pathname)} settingsNavigation={isSettingsAreaPath(pathname) || pathname.startsWith('/line-notifications') ? <SettingsInnerNav inline /> : undefined}><AppShellContent pathname={pathname}>{children}</AppShellContent></PagePendingLayout></NewVersionProvider>
 }
 
 function AppShellContent({ children, pathname }: { children: React.ReactNode; pathname: string }) {

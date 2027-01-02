@@ -14,7 +14,7 @@ class GuardShardsTest(unittest.TestCase):
         cls.original = json.loads(Path('.github/scripts/v8-guard-original-steps.json').read_text())
 
     def test_original_checks_run_once_with_unchanged_commands_and_conditions(self):
-        names = self.job['strategy']['matrix']['shard']
+        names = [x['shard'] for x in self.job['strategy']['matrix']['include']]
         self.assertEqual(set(names), {'inventory', 'defects', 'comparison', 'general'})
         self.assertFalse(self.job['strategy']['fail-fast'])
         steps = self.job['steps']
@@ -29,13 +29,18 @@ class GuardShardsTest(unittest.TestCase):
             restored = condition[:match.start()] + condition[match.end():]
             expected = dict(original)
             self.assertEqual(restored, expected.pop('if'), original['name'])
-            self.assertEqual(actual, expected, original['name'])
+            if original['name'] == 'No new V8 layout or owner-rule defects':
+                self.assertEqual(actual['name'], expected['name'])
+                self.assertIn('screen-shards.py run --kind comparison', actual['run'])
+                self.assertIn('--shard "$PART"', actual['run'])
+            else:
+                self.assertEqual(actual, expected, original['name'])
         expected_names = {s['name'] for s in self.original}
         targeted_names = {
             'Targeted V8 layout defects on affected routes',
             'Targeted V8 screen inventory on affected routes',
         }
-        assigned = [s for s in steps if 'matrix.shard ==' in s.get('if', '')]
+        assigned = [s for s in steps if 'matrix.shard ==' in s.get('if', '') and s.get('name') not in {'Record comparison part', 'Share comparison part evidence'}]
         targeted = [s for s in assigned if s.get('name') in targeted_names]
         self.assertEqual({s['name'] for s in targeted}, targeted_names)
         for step in targeted:

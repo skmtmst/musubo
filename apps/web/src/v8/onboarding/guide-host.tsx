@@ -21,6 +21,7 @@ import { deferredGuideWindow } from './guide-window-slot'
 import { BOOKING_SITES_SAVED_SIGNAL, guideProcedure, MANUAL_HOURS_PROCEDURE } from './guide-script'
 import { GuideSharedProvider, type SharedGuide } from './guide-shared'
 import { useGuideSignal } from './guide-signal'
+import { usePreviousSetupCount } from './setup-chip-previous'
 import { useSetupMutationRefresh } from './use-setup-mutation-refresh'
 
 /*
@@ -418,11 +419,21 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const setupActions = useRef(first)
   setupActions.current = first
   const refresh = useMemo(() => refreshState ? { state: refreshState, retry: () => { setupActions.current.markStale(); setupActions.current.refresh() } } : null, [refreshState])
+  const currentStyle = style.data?.style ?? retained.current.style
+  /* 数は進み具合と業種の両方がそろって決まる。進み具合だけが先に届いた間も、まだ待っている。閉じている人には出さない。 */
+  const waitingForCount = first.status === 'loading' || first.status === 'idle'
+    || (first.status === 'ready' && style.status === 'loading' && first.dismissed === false)
+  const { previous: previousCount, forget: forgetPreviousCount } = usePreviousSetupCount(targetAccountId, {
+    /* 案内中は今の数だけを出す。前回の数で次の手順が進んだように見せない。 */
+    waiting: !active && !summary && waitingForCount && style.status !== 'error' && refreshState === null,
+    confirmed: canLoadSetup && first.summary && refreshState === null && !first.progress?.readFailed ? first.summary : null,
+    dismissed: canLoadSetup ? first.dismissed ?? null : null,
+    style: currentStyle, error: first.error ?? style.error,
+  })
   const resumeGuide = useCallback(() => {
     if (setupScopeKey) setResumedScope(setupScopeKey)
     setupActions.current.guide.resume()
   }, [setupScopeKey])
-  const currentStyle = style.data?.style ?? retained.current.style
   const scripted = currentStyle === 'restaurant'
   const allStepsDone = Boolean(summary?.total && summary.done === summary.total)
   const reviewSteps = useMemo(() => {
@@ -475,9 +486,9 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
   const sharedGuide = useMemo(() => ({ ...guide, resume: resumeGuide, reviewing, canReview, startReview }), [canReview, guide, resumeGuide, reviewing, startReview])
   /* 読まない人には進み具合を貸さない（画面側が自分で持つ形に戻る）。 */
   const shared = useMemo<SharedGuide>(() => ({
-    guide: sharedGuide, summary, style: currentStyle, dismissed, refresh,
+    guide: sharedGuide, summary, previousCount, style: currentStyle, dismissed, refresh,
     ...(setupEligible ? { setup: { accountId, run: first.runState, progress: first.styleProgress, setWatch } } : {}),
-  }), [sharedGuide, summary, currentStyle, dismissed, refresh, setupEligible, first.runState, first.styleProgress, accountId, setWatch])
+  }), [sharedGuide, summary, previousCount, currentStyle, dismissed, refresh, setupEligible, first.runState, first.styleProgress, accountId, setWatch])
 
   const index = summary?.steps.findIndex(step => step.key === guide.stepKey) ?? -1
   const step = index >= 0 ? summary?.steps[index] ?? null : null
@@ -565,7 +576,7 @@ function GuideSession({ accountId, staffId, role, armed, active, watchFirstMessa
     },
     procedureSignal === 'followup.start' ? accountId ?? undefined : undefined,
   )
-  const refreshNow = useSetupMutationRefresh(accountId, first.refresh, pathname, first.markStale)
+  const refreshNow = useSetupMutationRefresh(accountId, first.refresh, pathname, () => { forgetPreviousCount(); first.markStale() })
   useGuideSignal('followup.confirm', Boolean(canOpenGuide && accountId && followupCanConfirm && guide.phase === 'active'),
     () => advance(false, 4), accountId ?? undefined)
   useGuideSignal('accounts.connection', accountsGuideReady && Boolean(accountId), refreshNow, accountId ?? undefined)
