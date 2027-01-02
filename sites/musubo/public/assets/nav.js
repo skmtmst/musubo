@@ -205,6 +205,17 @@
       { passive: false },
     ),
   );
+  const SCROLL_KEYS = [" ", "PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End"];
+  addEventListener(
+    "keydown",
+    (e) => {
+      if (!T() || !curtain || curtain.hidden || curtain.classList.contains("done")) return;
+      if (!SCROLL_KEYS.includes(e.key) || e.target.closest?.("dialog,input,textarea,select,button,summary")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
   const inTrack = (e) =>
     T() && !calm && y() <= max(T()) + 1 && !e.target.closest?.(".hsp,.hm-p,dialog,input,textarea,select");
   let lt = 0,
