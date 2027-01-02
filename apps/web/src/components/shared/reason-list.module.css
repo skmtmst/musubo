@@ -1,0 +1,47 @@
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  .reasons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .title {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: var(--text-label);
+    font-weight: 600;
+    line-height: var(--tpl-e49-lh-20);
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    display: flex;
+    gap: var(--space-12);
+    min-width: 0;
+    color: var(--color-ink-secondary);
+    font-size: var(--text-label);
+    line-height: var(--tpl-e49-lh-20);
+  }
+
+  .subject {
+    flex: 0 0 var(--tpl-e49-col-name);
+    min-width: 0;
+    color: var(--color-ink);
+    font-weight: 500;
+  }
+
+  .text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
