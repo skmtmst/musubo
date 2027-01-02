@@ -20,8 +20,10 @@ vi.mock('@/v8/style-dashboard/style-dashboard', () => ({ default: ({ style }: { 
 import LineAccountEntryGate from './line-account-entry-gate'
 import HomeDashboard from '@/v8/style-dashboard/home'
 import { ApiError } from '@/lib/api/transport/errors'
+import { clearApiReadCache } from '@/lib/api/transport/read-cache'
 import { clearCommonCaches } from '@/lib/common-caches'
-import { isLineAccountEntryReady } from '@/lib/line-account-entry'
+import { isLineAccountEntryConfirmed, isLineAccountEntryReady, resolveLineAccountEntry } from '@/lib/line-account-entry'
+import { isPreviousViewDenied } from '@/lib/previous-view-denied'
 import { forgetStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { accountStyleUpdated } from '@/hooks/use-account-style'
 
@@ -31,11 +33,23 @@ const never = () => new Promise(() => {})
 const open = (id = 'acc-1') => { account.selectedAccountId = id; return render(<LineAccountEntryGate accountId={id} previousHome><HomeDashboard /></LineAccountEntryGate>) }
 const shown = () => screen.queryByText('業種の画面 restaurant')
 
-/** 1回ふつうに開き、確かめ終わった印を残してから閉じる。次は通信が返らない。 */
-async function openedBefore() {
+/* 登録の状態を確かめた控えは30秒だけ使い回す。使えない控えの3つの形では、次に開いた時に必ず確かめ直す。 */
+const expireEntry = {
+  '控えが無い': async () => { await resolveLineAccountEntry('acc-2') },
+  '控えの期限が切れた': async () => { const later = Date.now() + 30_000; vi.spyOn(Date, 'now').mockImplementation(() => later) },
+  'ログインや保存で世代が変わった': async () => { clearApiReadCache() },
+}
+type EntryState = keyof typeof expireEntry
+const unusableEntries = Object.keys(expireEntry) as EntryState[]
+
+/** 1回ふつうに開き、確かめ終わった印を残してから閉じる。次は通信が返らない。entry が 'fresh' の時だけ、確かめた控えを使える形で残す。 */
+async function openedBefore(entry: EntryState | 'fresh' = '控えの期限が切れた') {
   const view = open()
   await screen.findByText('業種の画面 restaurant')
   view.unmount()
+  if (entry !== 'fresh') await expireEntry[entry]()
+  expect(isLineAccountEntryConfirmed('acc-1')).toBe(entry === 'fresh')
+  net.entry.mockClear()
   net.entry.mockImplementation(never)
   net.style.mockImplementation(never)
 }
@@ -47,13 +61,52 @@ beforeEach(() => {
   net.style.mockReset().mockImplementation(async () => styleOf('restaurant'))
   rememberStaffIdentity(staff())
 })
-afterEach(() => { cleanup(); forgetStaffIdentity() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); clearApiReadCache(); forgetStaffIdentity() })
 
-it('同じ本人が前に開けたアカウントは、通信を待たずに前の業種の画面を組む。確かめた印はまだ付けない', async () => {
-  await openedBefore()
+it.each(unusableEntries)('%s時も、同じ本人が前に開けたアカウントは通信を待たずに前の業種の画面を組む。確かめ直し、確かめた印はまだ付けない', async (entry) => {
+  await openedBefore(entry)
   open()
   expect(await screen.findByText('業種の画面 restaurant')).toBeTruthy()
+  expect(net.entry).toHaveBeenCalledTimes(1)
   expect(isLineAccountEntryReady('acc-1')).toBe(false)
+})
+
+it('確かめたばかりの控えがある時は、確かめ直さずに開き、確かめた印も付ける。控えの期限は延びず、切れたら確かめ直す', async () => {
+  await openedBefore('fresh')
+  const view = open()
+  expect(await screen.findByText('業種の画面 restaurant')).toBeTruthy()
+  expect(net.entry).not.toHaveBeenCalled()
+  expect(isLineAccountEntryReady('acc-1')).toBe(true)
+  view.unmount()
+  await expireEntry['控えの期限が切れた']()
+  net.entry.mockRejectedValue(new ApiError(403, '権限がありません'))
+  open()
+  expect(await screen.findByText('登録を再開できませんでした')).toBeTruthy()
+  expect(net.entry).toHaveBeenCalledTimes(1)
+  expect(shown()).toBeNull()
+})
+
+it('確かめたばかりでも、ほかの口が権限なしを返した後は控えを使わず、確かめ直す', async () => {
+  rememberStaffIdentity(staff({ id: 'denied-fresh' }))
+  await openedBefore('fresh')
+  net.style.mockRejectedValue(new ApiError(403, '権限がありません'))
+  const view = open()
+  await waitFor(() => expect(isPreviousViewDenied('acc-1')).toBe(true))
+  view.unmount()
+  net.entry.mockRejectedValue(new ApiError(403, '権限がありません'))
+  open()
+  expect(await screen.findByText('登録を再開できませんでした')).toBeTruthy()
+  expect(net.entry).toHaveBeenCalledTimes(1)
+})
+
+it('先に始めた確認の「開いてよい」が、後の「権限なし」より遅れて届いても、控えに残さない', async () => {
+  let late: (value: unknown) => void = () => {}
+  net.entry.mockImplementationOnce(() => new Promise(resolve => { late = resolve })).mockRejectedValueOnce(new ApiError(403, '権限がありません'))
+  const first = resolveLineAccountEntry('acc-1')
+  expect(await resolveLineAccountEntry('acc-1')).toEqual({ destination: 'unavailable' })
+  late({ success: true, data: { destination: 'dashboard', canResume: false } })
+  await first
+  expect(isLineAccountEntryConfirmed('acc-1')).toBe(false)
 })
 
 it('初めての端末では、確かめ終わるまで出さない', async () => {
@@ -98,8 +151,8 @@ it('本人を確かめ終わるまで・別のアカウント・ログアウト�
   expect(shown()).toBeNull()
 })
 
-it('登録が途中に戻っていた時は登録へ送り、次からは前の画面を出さない', async () => {
-  await openedBefore()
+it.each(unusableEntries)('%s時に登録が途中へ戻っていたら登録へ送り、次からは前の画面を出さない', async (entry) => {
+  await openedBefore(entry)
   net.entry.mockResolvedValue({ success: true, data: { destination: 'registration', canResume: true } })
   const view = open()
   await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/accounts/new?resume=acc-1'))
@@ -121,9 +174,9 @@ it('開いたまま業種を変えた後の読み直しでは、前の業種の�
   expect(shown()).toBeNull()
 })
 
-it.each(['entry', 'style'] as const)('%s が権限なしを返したら、このアカウントの控えを全部捨て、次に開いても前の画面を出さない', async (name) => {
-  rememberStaffIdentity(staff({ id: `denied-${name}` }))
-  await openedBefore()
+it.each(unusableEntries.flatMap(entry => (['entry', 'style'] as const).map(name => [name, entry] as const)))('%s が権限なしを返したら（%s時）、このアカウントの控えを全部捨て、次に開いても前の画面を出さない', async (name, entry) => {
+  rememberStaffIdentity(staff({ id: `denied-${name}-${entry}` }))
+  await openedBefore(entry)
   localStorage.setItem('lh:device-snapshot:dashboard:acc-1|x', '{}')
   localStorage.setItem('lh:device-snapshot:dashboard:acc-2|x', '{}')
   if (name === 'style') net.entry.mockResolvedValue({ success: true, data: { destination: 'dashboard', canResume: false } })

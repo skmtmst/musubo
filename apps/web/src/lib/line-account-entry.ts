@@ -1,6 +1,7 @@
 import { api } from './api'
 import { ApiError } from './api/transport/errors'
 import { apiReadCacheGeneration } from './api/transport/read-cache'
+import { isPreviousViewDenied } from './previous-view-denied'
 import { readStaffIdentity } from './staff-identity-state'
 import { canManageRole } from './staff-role'
 import { PENDING_REGISTRATION_RECEIPT, REGISTRATION_STYLE_KEY, registrationStorageKey } from '@/v8/account-new/public/registration-storage'
@@ -35,16 +36,19 @@ type LineAccountEntry =
 /** 本人確認の使い回しと同じ長さ。 */
 const ENTRY_REUSE_MS = 30_000
 let confirmedEntry: { accountId: string; at: number; generation: number } | null = null
+/** 確認の順番。先に始めた確認の答えが後から届いても、控えに残さない。 */
+let entryTurn = 0
 
 /**
  * 直前に「店の画面を開いてよい」と確かめたアカウントか。店と関係ない画面から戻った時に待ち直さないために使う。
- * ログイン・アカウントの切り替え・何かの保存で世代が進むと使わない。途中の登録が残る時も確かめ直す。
+ * ログイン・アカウントの切り替え・何かの保存で世代が進むと使わない。途中の登録が残る時・ほかの口が「見る権限がない」と返した後も確かめ直す。
  */
 export function isLineAccountEntryConfirmed(accountId: string): boolean {
   return confirmedEntry?.accountId === accountId
     && confirmedEntry.generation === apiReadCacheGeneration()
     && Date.now() - confirmedEntry.at < ENTRY_REUSE_MS
     && savedLineRegistrationAccount() !== accountId
+    && !isPreviousViewDenied(accountId)
 }
 
 export function savedLineRegistrationAccount(): string | null {
@@ -60,6 +64,7 @@ export function savedLineRegistrationAccount(): string | null {
 
 export async function resolveLineAccountEntry(accountId: string): Promise<LineAccountEntry> {
   confirmedEntry = null
+  const turn = ++entryTurn
   const generation = apiReadCacheGeneration()
   try {
     const response = await api.lineAccounts.accountEntry(accountId)
@@ -71,7 +76,7 @@ export async function resolveLineAccountEntry(accountId: string): Promise<LineAc
       return { destination: 'registration', href: `/accounts/new?resume=${id}` }
     }
     if (destination === 'handover') return { destination, href: `/accounts/new/handover?accountId=${id}` }
-    if (destination === 'dashboard') confirmedEntry = { accountId, at: Date.now(), generation }
+    if (destination === 'dashboard' && turn === entryTurn) confirmedEntry = { accountId, at: Date.now(), generation }
     if (destination === 'dashboard' || destination === 'unavailable') return { destination }
     throw new Error('登録の状態を確認できませんでした')
   } catch (error) {
