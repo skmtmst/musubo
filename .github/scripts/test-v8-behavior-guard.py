@@ -66,7 +66,13 @@ class BehaviorGuardPolicy(unittest.TestCase):
             target = behavior if name in behavior_steps else visual
             other = visual if target is behavior else behavior
             found = [x for x in target if x.get('name') == name]
-            self.assertEqual(found, [old], name)
+            if name == 'No new V8 layout or owner-rule defects':
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0]['if'], old['if'])
+                self.assertIn('screen-shards.py run --kind comparison', found[0]['run'])
+                self.assertIn('--shard "$PART"', found[0]['run'])
+            else:
+                self.assertEqual(found, [old], name)
             self.assertFalse(any(x.get('name') == name for x in other), name)
 
     def test_github_only_changes_still_run_v8_policy_tests(self):

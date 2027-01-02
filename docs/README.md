@@ -1,3 +1,5 @@
+- [CIの待ち時間と画面比較の短縮報告](../CI-FAST-REPORT.md) — 説明、確認 2027-01-02。
+- [CIの待ち時間を減らす変更履歴](release-log/unreleased/pending-kenta-ci-fast-0102.md) — PR採番待ち、確認 2027-01-02。
 - [座席・卓の詳細と全体表示の修正履歴](release-log/unreleased/758-codex-kenta-seats-detail-0137.md)
 - [スマホの予約で人数を先に選ぶ修正履歴](release-log/unreleased/758-kenta-booking-party-first-0139.md)
 - [お客さまのメニューの詳細とスマホの見本の追加履歴](release-log/unreleased/758-kenta-menu-detail-0140.md)
