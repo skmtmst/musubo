@@ -372,16 +372,16 @@ it('通知設定は店舗別・初期オフ・owner/adminの版付き保存だ�
  expect((await (await call(url+'?accountId=other')).json() as any).data.enabled).toBe(false);
 });
 it('お客さまの画面のQR読み取りは、LINE側の設定を1回だけオンにし、済んだ店では何もしない。閲覧のみと他店は頼めない',async()=>{
- const sent:Array<{url:string;method:string;body:string}>=[];let ok=false;
- vi.stubGlobal('fetch',vi.fn(async(url:unknown,init:RequestInit={})=>{sent.push({url:String(url),method:init.method??'GET',body:String(init.body??'')});return String(url).includes('/liff/v1/apps/')?new Response('{}',{status:ok?200:500}):Response.json({access_token:'t',expires_in:60,token_type:'Bearer'});}));
+ const sent:Array<{url:string;method:string;body:string}>=[];let ok=false,size='tall';
+ vi.stubGlobal('fetch',vi.fn(async(url:unknown,init:RequestInit={})=>{sent.push({url:String(url),method:init.method??'GET',body:String(init.body??'')});if(String(url).endsWith('/liff/v1/apps'))return Response.json({apps:['2000-abc','2000-new'].map(liffId=>({liffId,view:{type:size,url:'https://shop.example.com?liffId='+liffId}}))});return String(url).includes('/liff/v1/apps/')?new Response('{}',{status:ok?200:500}):Response.json({access_token:'t',expires_in:60,token_type:'Bearer'});}));
  const ask=async(accountId='shop')=>{const r=await call('/api/visit-stamps/qr-reader','POST',{accountId});return {status:r.status,body:await r.json() as any};};
  f.raw.exec("UPDATE line_accounts SET liff_id=NULL WHERE id='shop'");
  expect((await ask()).body.data).toEqual({enabled:false});expect(sent).toEqual([]);
  f.raw.exec("UPDATE line_accounts SET liff_id='2000-abc',login_channel_id='login-shop',login_channel_secret='s' WHERE id='shop'");
  expect((await ask()).body.data).toEqual({enabled:false});
  ok=true;expect((await ask()).body.data).toEqual({enabled:true});
- expect(sent.at(-1)).toEqual({url:'https://api.line.me/liff/v1/apps/2000-abc',method:'PUT',body:'{"features":{"qrCode":true}}'});
- const count=sent.length;expect((await ask()).body.data).toEqual({enabled:true});expect(sent).toHaveLength(count);
- f.raw.exec("UPDATE line_accounts SET liff_id='2000-new' WHERE id='shop'");expect((await ask()).body.data).toEqual({enabled:true});expect(sent.at(-1)!.url).toContain('2000-new');
+ expect(sent.at(-1)).toEqual({url:'https://api.line.me/liff/v1/apps/2000-abc',method:'PUT',body:'{"view":{"type":"full","url":"https://shop.example.com?liffId=2000-abc"},"features":{"qrCode":true}}'});
+ size='full';const count=sent.length;expect((await ask()).body.data).toEqual({enabled:true});expect(sent).toHaveLength(count);
+ f.raw.exec("UPDATE line_accounts SET liff_id='2000-new' WHERE id='shop'");expect((await ask()).body.data).toEqual({enabled:true});expect(sent.at(-1)).toMatchObject({url:'https://api.line.me/liff/v1/apps/2000-new',body:'{"features":{"qrCode":true}}'});
  const before=sent.length;expect((await ask('missing')).status).toBe(403);readonly=true;expect((await ask()).status).toBe(403);expect(sent).toHaveLength(before);
 });

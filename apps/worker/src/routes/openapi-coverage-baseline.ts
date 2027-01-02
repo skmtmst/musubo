@@ -1144,6 +1144,7 @@ export const BASELINE_DOCUMENTED = new Set<string>([
   'POST /api/broadcast-message-assets/{id}/publish',
   'GET /api/broadcast-message-assets/folders',
   'POST /api/broadcast-message-assets/folders',
+  'GET /api/liff/postal-code/search',
   'GET /api/postal-code/search',
   'POST /api/rich-menu-groups/{groupId}/clear-draft-default',
   'POST /api/rich-menu-groups/{groupId}/edit',

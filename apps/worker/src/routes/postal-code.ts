@@ -63,4 +63,19 @@ postalCode.get('/api/postal-code/search', async (c) => {
   });
 });
 
+/**
+ * お客さまの画面（フォーム・ショッピング）から。公開データだけを返すので、本人の確認はいらない。
+ * 誰でも呼べるので、表の全件を数える取り込みの状態は読まず、正しい番号の時だけ1回引く。
+ */
+postalCode.get('/api/liff/postal-code/search', async (c) => {
+  const query = (c.req.query('code') ?? '').trim();
+  const normalized = normalizePostalQuery(query);
+  const { candidates, total } = normalized ? await searchPostalCodes(c.env.DB, normalized, SAMPLE) : { candidates: [], total: 0 };
+  c.header('Cache-Control', 'public, max-age=86400');
+  return c.json({ success: true, data: {
+    query, normalized, candidates, total,
+    status: !normalized ? 'invalid' : candidates.length === 0 ? 'none' : candidates.length === 1 ? 'matched' : 'multiple',
+  } });
+});
+
 export { postalCode };

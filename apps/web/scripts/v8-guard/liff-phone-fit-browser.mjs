@@ -134,6 +134,14 @@ export async function verifyCustomerLookPhoneFit(browser, baseUrl) {
       }
       const phone = dialog.locator('[data-line-preview-part="device-frame"]')
       const frame = dialog.frameLocator('iframe'), days = frame.getByRole('radiogroup', { name: '日にち', exact: true })
+      // 人数は未選択で開く。お客さまと同じ順に、人数を選んでから日にちを出す。
+      await frame.getByText('人数を選ぶと、空いている日が出ます', { exact: true }).waitFor()
+      assert.equal(await days.count(), 0, '人数を選ぶ前に日にちを出さない')
+      const addGuest = frame.getByRole('button', { name: '人数を増やす', exact: true })
+      await addGuest.press('Enter')
+      await frame.getByText('1名', { exact: true }).waitFor()
+      await addGuest.press('Enter')
+      await frame.getByText('2名', { exact: true }).waitFor()
       await days.waitFor(); await waitForPhoneFit(phone)
       const good = await phoneFitGeometry(phone)
       assertPhoneFits(good)

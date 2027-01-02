@@ -3,6 +3,30 @@ import { SHOPIFY_API_VERSION, ShoppingError } from './config.js';
 
 const LIMITS = { timeoutMs: 10_000, maxResponseBytes: 4 * 1024 * 1024 };
 
+type ReplyError = { message?: string; extensions?: { code?: string } };
+type Reply = { data?: unknown; errors?: string | ReplyError[]; incremental?: Array<{ path?: Array<string | number>; data?: Record<string, unknown> | null; errors?: ReplyError[] }> };
+/** 後から届く分（@defer）は、いくつかの塊に分かれて来る。1つの返事にまとめる。 */
+async function readReply(response: Response): Promise<Reply | null> {
+  const boundary = /^multipart\/mixed;.*boundary="?([^";]+)"?/i.exec(response.headers.get('Content-Type') ?? '')?.[1];
+  if (!boundary) return await response.json().catch(() => null) as Reply | null;
+  let whole: Reply | null = null;
+  const errors: ReplyError[] = [];
+  for (const part of (await response.text()).split(`--${boundary}`)) {
+    const start = part.indexOf('{');
+    if (start < 0) continue;
+    let piece: Reply;
+    try { piece = JSON.parse(part.slice(start)) as Reply; } catch { return null; }
+    if (!whole) whole = piece;
+    if (Array.isArray(piece.errors)) errors.push(...piece.errors);
+    for (const { path, data, errors: failed } of piece.incremental ?? []) {
+      errors.push(...failed ?? []);
+      const target = (path ?? []).reduce<unknown>((node, key) => (node as Record<string | number, unknown> | null | undefined)?.[key], whole.data);
+      if (target && typeof target === 'object' && data) Object.assign(target, data);
+    }
+  }
+  return whole && (errors.length ? { ...whole, errors } : whole);
+}
+
 async function graphql<T>(url: string, headers: Record<string, string>, query: string, variables: Record<string, unknown>): Promise<T> {
   let response: Response;
   try {
@@ -11,14 +35,14 @@ async function graphql<T>(url: string, headers: Record<string, string>, query: s
     }, LIMITS);
   } catch { throw new ShoppingError('shopify_unreachable'); }
   if (response.status === 429) throw new ShoppingError('shopify_busy');
-  const body = await response.json().catch(() => null) as { data?: T; errors?: string | Array<{ message?: string; extensions?: { code?: string } }> } | null;
+  const body = await readReply(response);
   const errors = Array.isArray(body?.errors) ? body.errors : [{ message: String(body?.errors ?? '') }] as Array<{ message?: string; extensions?: { code?: string } }>;
   if (errors.some((error) => /channel is locked/i.test(error.message ?? ''))) throw new ShoppingError('store_locked');
   if (response.status === 401 || response.status === 403) throw new ShoppingError('shopify_denied');
   // お店の側の文は、お客さまの情報が混ざるかもしれないので外へ出さない。
   if (errors.some((error) => error.extensions?.code === 'THROTTLED')) throw new ShoppingError('shopify_busy');
   if (!response.ok || !body?.data) throw new ShoppingError('shopify_failed');
-  return body.data;
+  return body.data as T;
 }
 
 /** お店が渡した鍵で読む口（注文・お店の表示・利用料）。 */

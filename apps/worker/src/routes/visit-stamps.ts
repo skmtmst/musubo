@@ -65,7 +65,7 @@ visitStamps.use('/api/visit-stamps/*',async(c,next)=>{tenant(c);if(!['GET','HEAD
 visitStamps.get('/api/visit-stamps/notification-settings',async c=>c.json({success:true,data:await stampNotifySettings(dbFor(c.env),await account(c,c.req.query('accountId')))}));
 visitStamps.put('/api/visit-stamps/notification-settings',requireRole('owner','admin'),inputJsonBoundary(),async c=>{const b=await body(c);return c.json({success:true,data:await saveStampNotifySettings(dbFor(c.env),await account(c,b.accountId),b)});});
 /** 読み取りをオンにした LIFF の番号。LIFF を替えた時は、もう一度オンにする。 */
-const QR_READER_KEY='visit_stamp_qr_reader_liff';
+const QR_READER_KEY='visit_stamp_qr_reader_full';
 visitStamps.post('/api/visit-stamps/qr-reader',requireRole('owner','admin'),inputJsonBoundary(),async c=>{
   const db=dbFor(c.env),id=await account(c,(await body(c)).accountId),shop=await getLineAccountById(db,id);
   if(!shop?.liff_id||!shop.login_channel_id||!shop.login_channel_secret)return c.json({success:true,data:{enabled:false}});

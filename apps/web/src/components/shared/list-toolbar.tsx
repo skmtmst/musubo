@@ -95,7 +95,14 @@ function useToolbarFit() {
 }
 
 /** 一覧型が狭い板の「作る・フォルダ」を検索と同じ段へ渡す。 */
-const LeadingContext = createContext<{ leading: ReactNode; persistent?: boolean; trailingAccessory?: ReactNode }>({ leading: null })
+const LeadingContext = createContext<{ leading: ReactNode; persistent?: boolean; trailingAccessory?: ReactNode; listSlot?: boolean }>({ leading: null })
+/** 一覧の道具の段が1行指定（singleRow）だと一覧型へ知らせる口。型は狭い板の「作る」の置き場所をこれで決める。 */
+export const ListToolbarSingleRowContext = createContext<(() => () => void) | null>(null)
+function useReportSingleRow(singleRow: boolean) {
+  const { listSlot } = useContext(LeadingContext)
+  const report = useContext(ListToolbarSingleRowContext)
+  useLayoutEffect(() => singleRow && listSlot && report ? report() : undefined, [singleRow, listSlot, report])
+}
 const FrameContext = createContext(false)
 /** 画面幅で切り替える包みの中にも道具があれば、枠と操作を重ねて作らない。 */
 function containsToolbarLayout(nodes: ReactNode): boolean {
@@ -122,7 +129,7 @@ export function ListToolbarLeading({ children, leading, persistent, accessory, t
     if (isValidElement(node) && node.type === ListToolbarRow || !containsTool(node) && node !== accessory) return node
     return <ListToolbarRow key={isValidElement(node) ? node.key ?? index : index}>{node}</ListToolbarRow>
   })}</ListToolbarFrame></> : <>{children}{accessory}</>
-  return <LeadingContext.Provider value={{ leading: contentSizedSelects(leading), persistent, trailingAccessory }}>{tools}</LeadingContext.Provider>
+  return <LeadingContext.Provider value={{ leading: contentSizedSelects(leading), persistent, trailingAccessory, listSlot: true }}>{tools}</LeadingContext.Provider>
 }
 
 export type ListToolbarSearch = {
@@ -197,6 +204,7 @@ export default function ListToolbar({
   singleRow?: boolean
 }) {
   const ref = useToolbarFit()
+  useReportSingleRow(singleRow)
   const { leading, persistent, trailingAccessory } = useContext(LeadingContext)
   return (
     <div ref={ref} className={styles.toolbar} data-shared-part="list-toolbar" data-list-toolbar data-toolbar-layout={layout} data-toolbar-single-row={singleRow || undefined} style={search?.width ? ({ '--list-search-width': `${search.width}px` } as React.CSSProperties) : undefined}>
@@ -227,6 +235,7 @@ export default function ListToolbar({
 /** 検索の送信・保存条件などを持つ一覧でも、段の見た目を画面に持たせない。 */
 export function ListToolbarFrame({ children, layout = 'band', singleRow = false, conversation = false, ...props }: HTMLAttributes<HTMLDivElement> & { conversation?: boolean; layout?: 'band' | 'stacked'; /** 狭い板でも道具を 1 行に並べる（検索は縮み、折り返さない）。既定は狭い板で 2 段。 */ singleRow?: boolean }) {
   const ref = useToolbarFit()
+  useReportSingleRow(singleRow)
   const { leading, persistent } = useContext(LeadingContext)
   const ownsLeading = !containsToolbarLayout(children)
   if (conversation) return <div {...props} ref={ref} className={styles.conversation} data-shared-part="list-toolbar" data-list-toolbar>{children}</div>
