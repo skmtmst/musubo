@@ -9,7 +9,7 @@ for (const width of [1152, 1440]) test(`リッチメッセージの6面と画像
     await choose.waitFor()
     await choose.click()
     // 画像を入れる欄（面の線と記号を重ねた、枠線を含む正方形）。下の「画像を選ぶ」などの操作は高さに含めない。
-    const canvas = page.locator('[data-tap-area-canvas="media"]').filter({ has: page.locator('[data-part="tap-area"]') }).locator('div:has(> [data-part="tap-area"])').locator('..')
+    const canvas = page.locator('[data-tap-area-canvas="media"] [data-state][data-size]').filter({ has: page.locator('[data-part="tap-area"]') })
     const list = page.getByRole('list', { name: '面の一覧' })
     await canvas.scrollIntoViewIfNeeded()
     const imageBox = await canvas.boundingBox(), listBox = await list.boundingBox()
