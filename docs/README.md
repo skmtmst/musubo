@@ -2590,6 +2590,7 @@
 - [狭い画面の読みやすさと行き先の修正履歴](release-log/unreleased/749-kenta-small-0106.md) — 反映履歴、確認 2027-01-01。
 - [画面の小さな残りの修正履歴](release-log/unreleased/749-kenta-small-0111.md) — 反映履歴、確認 2027-01-01。
 - [公式サイトの新しいトップの反映履歴](release-log/unreleased/754-kenta-hp-1231.md) — 反映履歴、確認 2026-12-31。
+- [公式サイトの料金説明と読み込み中の操作の修正履歴](release-log/unreleased/764-kenta-hp-price-note.md) — 反映履歴、確認 2027-01-02。
 - [公式サイトの見出しの書体の利用条件（M PLUS 1）](../sites/musubo/public/assets/fonts/OFL-mplus1.txt) — 書体の利用許諾、確認 2027-01-01。
 - [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
 - [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。

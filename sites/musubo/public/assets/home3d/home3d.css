@@ -174,7 +174,7 @@ body.nogl #below{border-top:0;margin-top:72px}
 #hint{position:fixed;left:50%;bottom:18px;z-index:3;font-size:18px;line-height:1;color:var(--ink);transition:opacity .5s;pointer-events:none;animation:nudge 1.6s ease-in-out infinite}
 @keyframes nudge{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,6px)}}
 #fps{position:fixed;right:14px;bottom:8px;opacity:.6;z-index:3;font:600 10px/1 Inter,system-ui,sans-serif;letter-spacing:.1em;color:#9AA39D}
-#loading{position:fixed;inset:0;display:grid;place-items:center;z-index:8;background:var(--bg);transition:opacity .6s}
+#loading{position:fixed;inset:0;touch-action:pinch-zoom;display:grid;place-items:center;z-index:8;background:var(--bg);transition:opacity .6s}
 #loading.done{opacity:0;pointer-events:none}
 #loading div{display:grid;justify-items:center;gap:18px}
 #loading img{height:26px;width:auto}
@@ -246,6 +246,7 @@ html.pin{overscroll-behavior-y:none}html.pin #track{height:100lvh}
 .price .blk-lead{font-size:15px}
 .pr-ok{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:12px;font-size:15px;line-height:1.6}
 .pr-ok li{position:relative;padding-left:30px}
+.pr-ok li span{display:inline-block}
 .pr-ok li::before{content:"";position:absolute;left:4px;top:.32em;width:14px;height:7px;border:solid var(--green);border-width:0 0 3px 3px;transform:rotate(-45deg)}
 .pr-card{border:4px solid var(--ink);border-radius:34px 28px 36px 26px/28px 36px 26px 34px;background:#fff;overflow:hidden}
 .pr-card b{font-weight:700}
