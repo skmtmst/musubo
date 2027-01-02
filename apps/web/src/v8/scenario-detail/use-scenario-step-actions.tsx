@@ -11,6 +11,7 @@ import { describeDuplicateFailure, isDuplicateUnconfirmed, requestDuplicate } fr
 import { useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { notifyToast } from '@/components/shared/toast'
 import { api, ApiError } from '@/lib/api'
+import { readSaveFieldErrors } from '@/lib/api/helpers/field-errors'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { useScenarioDraft } from '@/v8/autosave/public/use-scenario-draft/index'
 import type { DeliveryMode, MessageType, ScenarioStep } from '@line-crm/shared'
@@ -351,10 +352,16 @@ export function useScenarioStepActions({
        * 時刻の空などの入力エラーまで「通信を確かめて」と出すと、
        * 直せるものを直せず再試行を繰り返すことになる。
        */
-      { if (!fieldFailure)
+      if (fieldFailure) return
+      // 本文の理由は、文字の欄が無い形（カルーセル・カード・テンプレート）では、いま開いている欄の下に出す。
+      const reasons = Object.entries(readSaveFieldErrors(error))
+      if (reasons.length === 1 && reasons[0][0] === 'messageContent') {
+        failStep(stepForm.question ? 'question' : stepForm.inputMode === 'template' ? 'template' : 'content', reasons[0][1])
+        return
+      }
       setStepError(error instanceof ApiError && error.status >= 400 && error.status < 500
         ? '入力内容に不備があります。時刻・本文を確かめて、もう一度お試しください。'
-        : 'ステップの保存に失敗しました。通信を確かめて、もう一度お試しください。') }
+        : 'ステップの保存に失敗しました。通信を確かめて、もう一度お試しください。')
     } finally {
       if (currentScope()) setStepSaving(false)
     }
