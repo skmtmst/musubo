@@ -231,6 +231,107 @@ class AffectedShardRegistrationTest(unittest.TestCase):
 
 
 class StagingBehaviorGuardGateTest(unittest.TestCase):
+    def test_staging_reuses_full_pr_only_for_pending_or_missing_identical_merge(self):
+        sha, head = "3" * 40, "2" * 40
+        def check(mode="post-merge", state="missing", diff=(), pr_attempt=1,
+                  pm_attempt=1, pr_steps=None, error_at=None, history=(), failed_job=None, run_attempt=1):
+            def runs(repo, workflow, target, event):
+                if error_at == "runs":
+                    raise ValueError("unavailable")
+                if workflow == post_merge_gate.PR_GATE_WORKFLOW:
+                    return [make_run(500, head, event="pull_request", run_attempt=2)]
+                if state == "missing":
+                    return []
+                return list(history) + [make_run(600, sha, run_attempt=run_attempt,
+                                 status="in_progress" if state == "in_progress" else "completed")]
+            def jobs(repo, run, attempt):
+                if error_at == "jobs":
+                    raise ValueError("unavailable")
+                if run == 500:
+                    return [make_pr_gate_job(run_attempt=2), make_behavior_job(
+                        502, name=post_merge_gate.PR_BEHAVIOR_JOB,
+                        run_attempt=pr_attempt, steps=pr_steps)]
+                return ([] if failed_job is None else [failed_job]) + [make_behavior_job(602, run_attempt=pm_attempt,
+                    status="in_progress" if state == "in_progress" else "completed",
+                    conclusion=None if state == "in_progress" else state)]
+            def files(a, b):
+                if error_at == "diff":
+                    raise ValueError("unavailable")
+                return None if diff is None else list(diff)
+            return post_merge_gate.evaluate(
+                mode_raw=mode, delivery_mode="apply", repo="example/project", sha=sha,
+                runs_fetcher=runs, jobs_fetcher=jobs,
+                pulls_fetcher=lambda r, s: [make_merged_pr(1, merge_commit_sha=sha, head_sha=head)],
+                commit_inspector=lambda s: {"parents": ["1" * 40, head]},
+                diff_files_fetcher=files)[0]
+        for mode in ("post-merge", "affected"):
+            for state in ("missing", "in_progress"):
+                with self.subTest(mode=mode, state=state):
+                    self.assertTrue(check(mode, state, pr_attempt=2, pm_attempt=1))
+            for state in ("failure", "cancelled", "timed_out", "skipped", "neutral"):
+                self.assertFalse(check(mode, state, pr_attempt=2, pm_attempt=1))
+            self.assertTrue(check(mode, "success", pr_attempt=1, pm_attempt=1))
+            for diff in (("apps/worker/src/index.ts",), ("README.md",), None):
+                self.assertFalse(check(mode, diff=diff, pr_attempt=2))
+            self.assertFalse(check(mode, pr_attempt=1))
+            self.assertFalse(check(mode, "in_progress", pr_attempt=2, pm_attempt=2))
+            self.assertFalse(check(mode, "success", pr_attempt=2, pm_attempt=2))
+            self.assertFalse(check(mode, pr_attempt=2, pr_steps=[]))
+            self.assertFalse(check(mode, "in_progress", pr_attempt=2, run_attempt=2, pm_attempt=2))
+            self.assertFalse(check(mode, "in_progress", pr_attempt=2,
+                history=[make_run(100, sha, conclusion="failure")]))
+            for name in ("Prepare V8 behavior builds", "V8 behavior shard post-merge (3/8) / Run behavior checks"):
+                self.assertFalse(check(mode, "in_progress", pr_attempt=2,
+                    failed_job=make_behavior_job(700, name=name, conclusion="failure")))
+            for error in ("runs", "jobs", "diff"):
+                self.assertFalse(check(mode, pr_attempt=2, error_at=error))
+        # full keeps its existing UI-only equivalence policy.
+        self.assertTrue(check("full", diff=("README.md",), pr_attempt=2))
+
+    def test_staging_rejects_unavailable_run_listing_before_using_pr_proof(self):
+        for payload in (None, {}, {"workflow_runs": None}, {"workflow_runs": [], "total_count": 1}):
+            with patch.object(post_merge_gate, "_gh_api_json", return_value=payload), patch.object(
+                    post_merge_gate, "inspect_pr_behavior_guard_for_commit", return_value=("pr_full_passed", "synthetic")) as pr:
+                ok, _ = post_merge_gate.evaluate(mode_raw="post-merge", delivery_mode="apply",
+                    repo="example/project", sha="3" * 40)
+                self.assertFalse(ok)
+                pr.assert_not_called()
+        with patch.object(post_merge_gate, "_gh_api_json", side_effect=subprocess.CalledProcessError(1, "gh")):
+            self.assertFalse(post_merge_gate.evaluate(mode_raw="affected", delivery_mode="apply",
+                repo="example/project", sha="3" * 40)[0])
+
+    def test_production_cli_requires_exact_sha_post_merge_pass_without_pr_substitution(self):
+        target = "3" * 40
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/project", "WORKER_CONFIG_REPLAY": "true"}, clear=True):
+            for state in ("passed", "failed", "skipped", "missing", "in_progress"):
+                with patch.object(post_merge_gate, "inspect_post_merge_behavior_job", return_value=(state, "")) as inspect, patch.object(
+                        post_merge_gate, "inspect_pr_behavior_guard_for_commit") as pr, redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(post_merge_gate.main(["--require-post-merge", "--target-sha", target]), 0 if state == "passed" else 1)
+                    inspect.assert_called_once_with(repo="example/project", sha=target)
+                    pr.assert_not_called()
+            with patch.object(post_merge_gate, "inspect_post_merge_behavior_job", side_effect=ValueError("unavailable")), redirect_stderr(io.StringIO()):
+                self.assertEqual(post_merge_gate.main(["--require-post-merge", "--target-sha", target]), 1)
+
+    def test_production_cli_inspects_latest_attempt_and_rejects_all_non_passes(self):
+        target = "3" * 40
+        for label in ("success", "failure", "cancelled", "timed_out", "skipped", "queued", "in_progress", "missing", "unavailable", "attempt_mismatch", "partial"):
+            run = make_run(600, target, run_attempt=2,
+                status=label if label in ("queued", "in_progress") else "completed")
+            job = make_behavior_job(602, run_attempt=1 if label == "attempt_mismatch" else 2,
+                status=label if label in ("queued", "in_progress") else "completed",
+                conclusion="success" if label in ("attempt_mismatch", "partial") else label,
+                steps=[] if label == "partial" else None)
+            def api(path, **kwargs):
+                if label == "unavailable":
+                    raise subprocess.CalledProcessError(1, "gh")
+                if "/workflows/" in path:
+                    return {"workflow_runs": [] if label == "missing" else [make_run(100, target), run]}
+                self.assertIn("/600/attempts/2/jobs", path)
+                return {"jobs": [job]}
+            with self.subTest(label=label), patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/project"}, clear=True), patch.object(
+                    post_merge_gate, "_gh_api_json", side_effect=api), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(post_merge_gate.main(["--require-post-merge", "--target-sha", target]), 0 if label == "success" else 1)
+
     def test_full_mode_allows_commit_whose_pr_passed_full_behavior_guard(self):
         base_sha = "1" * 40
         pr_head_sha = "2" * 40
@@ -892,7 +993,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
             diff_files_fetcher=lambda _a, _b: [],
         )
         self.assertTrue(cur_ok, cur_msg)
-        self.assertFalse(pm_ok, pm_msg)
+        self.assertTrue(pm_ok, pm_msg)
 
         # CLI `--preview` writes summary and exits 0 even when post-merge guard is missing.
         with tempfile.TemporaryDirectory() as tmp:
@@ -1075,6 +1176,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
     def test_invalid_mode_blocks_deploy(self):
         ok, msg = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post_merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1116,6 +1218,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
             ]
 
         ok, msg = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1139,6 +1242,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
         for mode in ("post-merge", "affected"):
             for label, status, conclusion, steps in cases:
                 ok, msg = post_merge_gate.evaluate(
+                    commit_inspector=lambda _s: None,
                     mode_raw=mode,
                     delivery_mode="apply",
                     repo="skmtmst/musubo",
@@ -1160,6 +1264,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Case 1: no runs at all for target SHA (never falls back to PR head or older UI SHA).
         ok_missing, msg_missing = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1172,6 +1277,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Case 2: API returns a passing run for a DIFFERENT SHA (e.g. previous UI commit / PR head).
         ok_other, msg_other = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1183,6 +1289,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Case 3: Completed run exists for target SHA, but without the behavior guard job.
         ok_no_job, msg_no_job = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1240,6 +1347,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
                     200: newer_jobs,
                 }
                 ok, msg = post_merge_gate.evaluate(
+                    commit_inspector=lambda _s: None,
                     mode_raw="post-merge",
                     delivery_mode="apply",
                     repo="skmtmst/musubo",
@@ -1272,6 +1380,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
                 200: [make_behavior_job(201, status="completed", conclusion="success")],
             }
             ok, msg = post_merge_gate.evaluate(
+                commit_inspector=lambda _s: None,
                 mode_raw="post-merge",
                 delivery_mode="apply",
                 repo="skmtmst/musubo",
@@ -1287,6 +1396,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Same run_id: attempt #1 passed, attempt #2 failed -> BLOCK.
         ok_fail, msg_fail = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1310,6 +1420,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Same run_id: attempt #1 passed, attempt #2 in_progress -> BLOCK.
         ok_running, msg_running = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1327,6 +1438,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Same run_id: attempt #1 failed, attempt #2 passed -> ALLOW.
         ok_retry_pass, msg_retry_pass = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1369,6 +1481,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
             run_started_at="2026-12-05T06:00:00Z",
         )
         ok_rerun_blocks, msg_rerun_blocks = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1411,6 +1524,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
                     ]
 
                 ok, msg = post_merge_gate.evaluate(
+                    commit_inspector=lambda _s: None,
                     mode_raw=mode,
                     delivery_mode="apply",
                     repo="skmtmst/musubo",
@@ -1431,6 +1545,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
         # Latest attempt (#2) has no jobs yet (empty jobs list) -> must block.
         for run_status, run_conclusion in (("in_progress", None), ("completed", "success")):
             ok_empty, msg_empty = post_merge_gate.evaluate(
+                commit_inspector=lambda _s: None,
                 mode_raw="post-merge",
                 delivery_mode="apply",
                 repo="skmtmst/musubo",
@@ -1445,6 +1560,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         # Reverse mismatch: run is attempt #1, returned job claims attempt #2 -> must block.
         ok_reverse, msg_reverse = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1465,6 +1581,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
             bad_job = make_behavior_job(101, status="completed", conclusion="success", run_attempt=1)
             bad_job["run_attempt"] = bad_job_attempt
             ok_bad_job, msg_bad_job = post_merge_gate.evaluate(
+                commit_inspector=lambda _s: None,
                 mode_raw="post-merge",
                 delivery_mode="apply",
                 repo="skmtmst/musubo",
@@ -1482,6 +1599,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
             bad_run = make_run(100, sha, status="completed", conclusion="success", run_attempt=1)
             bad_run["run_attempt"] = bad_run_attempt
             ok_bad_run, msg_bad_run = post_merge_gate.evaluate(
+                commit_inspector=lambda _s: None,
                 mode_raw="post-merge",
                 delivery_mode="apply",
                 repo="skmtmst/musubo",
@@ -1498,6 +1616,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
         foreign_job = make_behavior_job(101, status="completed", conclusion="success", run_attempt=2)
         foreign_job["run_id"] = 99
         ok_foreign, msg_foreign = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",
@@ -1539,6 +1658,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
         with patch.object(post_merge_gate.subprocess, "run", side_effect=fake_subprocess_run):
             ok, msg = post_merge_gate.evaluate(
+                commit_inspector=lambda _s: None,
                 mode_raw="post-merge",
                 delivery_mode="apply",
                 repo="skmtmst/musubo",
@@ -1554,6 +1674,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
 
     def test_dry_run_and_config_replay_remain_allowed(self):
         ok_dry, _ = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="dry-run",
             repo="skmtmst/musubo",
@@ -1563,6 +1684,7 @@ class StagingBehaviorGuardGateTest(unittest.TestCase):
         )
         self.assertTrue(ok_dry)
         ok_replay, _ = post_merge_gate.evaluate(
+            commit_inspector=lambda _s: None,
             mode_raw="post-merge",
             delivery_mode="apply",
             repo="skmtmst/musubo",

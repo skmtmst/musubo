@@ -104,11 +104,29 @@ it('Stripe から断って戻った時は、理由を出し、閉じると付い
   expect(h.replace).toHaveBeenCalledWith('/settings/connections', { scroll: false })
 })
 
-it('予約の店は、使えるカレンダーだけを出す。準備中の予約サイトは出さない', async () => {
+it('サロンだけ、ホットペッパービューティーを準備中で出す。押せない', async () => {
   h.style = 'salon'
+  render(<ConnectionsScreen />)
+  const beauty = await row('ホットペッパービューティー')
+  expect(within(beauty).getByText('準備中')).toBeTruthy()
+  expect(within(beauty).queryByRole('button')).toBeNull()
+  expect(within(beauty).queryByRole('link')).toBeNull()
+})
+
+it('予約機能を使わないサロンには、ホットペッパービューティーを出さない', async () => {
+  h.style = 'salon'
+  h.visible.mockImplementation(() => ok({ features: { booking: false } }))
+  render(<ConnectionsScreen />)
+  await button('Instagram：連携').catch(() => screen.findByRole('link', { name: 'Instagram：連携' }))
+  expect(names()).not.toContain('ホットペッパービューティー')
+})
+
+it('サロン以外の予約の店は、使えるカレンダーだけを出す。予約サイトは出さない', async () => {
+  h.style = 'lesson'
   render(<ConnectionsScreen />)
   expect(within(await row('Google カレンダー')).getByText('連携中')).toBeTruthy()
   expect(names()).not.toContain('EPARK')
+  expect(names()).not.toContain('ホットペッパービューティー')
   expect(names()).not.toContain('食べログ')
   expect(screen.queryByRole('link', { name: '予約経路の連携を開く' })).toBeNull()
 })

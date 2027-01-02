@@ -57,7 +57,23 @@ async function mount(page,kind,width){
  await page.setViewportSize({width,height:900});
  await page.setContent(`<html data-theme="v8"><style>${css}body{margin:0}#root{margin-left:200px;padding:24px}table{width:100%}</style><div id="root"></div></html>`);
  await page.evaluate(kind=>{globalThis.kind=kind},kind);await page.addScriptTag({content:compiled.outputFiles[0].text});await page.locator('[data-body]').waitFor();
- if(width<1440)await page.getByRole('button',{name:'設定内の移動',exact:true}).waitFor({state:'visible'});
+ if(width<1440){
+  const button=page.getByRole('button',{name:'設定内の移動',exact:true});
+  await button.waitFor({state:'visible'});
+  // 畳んだ目次と本文の配置が、続く描画でも同じ状態になってから測る。
+  await page.evaluate(()=>{globalThis.settingsLayoutSample=null});
+  await page.waitForFunction(()=>{
+   const nav=document.querySelector('[data-settings-collapsed="true"]');
+   const trigger=nav?.querySelector('[aria-expanded="false"]');
+   const body=document.querySelector('[data-body]');
+   const parent=body?.parentElement;
+   const value=body&&parent?JSON.stringify([body.getBoundingClientRect().y,body.getBoundingClientRect().y-parent.getBoundingClientRect().y]):null;
+   const previous=globalThis.settingsLayoutSample;
+   const stable=nav&&trigger&&value!==null&&value===previous?.value?previous.stable+1:0;
+   globalThis.settingsLayoutSample={value,stable};
+   return stable>=2;
+  },undefined,{polling:'raf'});
+ }
 }
 for(const kind of ['staff','ec','hours'])test(`${kind}: 設定目次の開閉で本文を動かさず、広幅へ戻しても高さを切らない`,async()=>{
  const browser=await connectGuardBrowser();

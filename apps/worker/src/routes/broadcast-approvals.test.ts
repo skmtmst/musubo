@@ -167,6 +167,22 @@ describe('二者承認の依頼・承認・差し戻し', () => {
     };
   }
 
+  it.each(['pending','approved'])('予約を取り消すと承認（%s）も消え、承認者の操作だけでは送られず、もう一度依頼できる', async (status) => {
+    await setLowThreshold();
+    testDb.raw.exec(`UPDATE broadcasts SET status='scheduled',scheduled_at='2099-01-01T00:00:00.000Z',approval_status='${status}',
+      approval_requested_by_staff_id='staff-send',approval_requested_at='2026-10-20',approval_approver_staff_id='staff-approve',approval_confirmed_count=5 WHERE id='b1'`);
+    const cancelled = await app(testDb.db, owner).request('/api/broadcasts/b1/cancel', json('POST', { expectedVersion: 1 }));
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ data: { status: 'draft', scheduledAt: null, approvalStatus: 'none' } });
+    expect(testDb.raw.prepare("SELECT reason FROM broadcast_approval_events WHERE broadcast_id='b1' AND action='cancelled'").all()).toEqual([{ reason: '予約の取り消し' }]);
+    const headers = await steppedUpSession(testDb, 'staff-approve', 'tok-cancel');
+    const request = json('POST', { expectedVersion: 2, confirmedRecipientCount: 5 });
+    const approve = await app(testDb.db, approver).request('/api/broadcasts/b1/approval-approve', { ...request, headers: { ...request.headers, ...headers } });
+    expect(approve.status).toBe(409);
+    expect(approvalOf(testDb, 'b1')).toBe('none');
+    const again = await app(testDb.db, sender).request('/api/broadcasts/b1/approval-request', json('POST', { approverStaffId: 'staff-approve' }));
+    expect(again.status).toBe(201);
+  });
   it('読取より新しい版を指定した編集で、新しい承認を古い本文へ転用しない', async () => {
     testDb.raw.exec("UPDATE broadcasts SET approval_status='approved' WHERE id='b1'");
     interleaveOnce(sql => /^UPDATE broadcasts SET /.test(sql) && sql.includes('message_content ='), () => {

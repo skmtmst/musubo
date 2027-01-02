@@ -321,6 +321,7 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-guard.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-behavior-sharding.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-screen-shards.py
+          PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-pr-comparison.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-guard-execution-counts.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-v8-guard-shards.py
           PYTHONDONTWRITEBYTECODE=1 python3 .github/scripts/test-ci-split.py
@@ -844,8 +845,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -863,8 +862,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -882,8 +879,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -901,8 +896,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -920,8 +913,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -939,8 +930,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -958,8 +947,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -977,8 +964,6 @@ jobs:
     needs:
     - changes
     - v8-behavior-prepare
-    - worker-unit-checks
-    - web-unit-checks
     if: '!cancelled() && needs.v8-behavior-prepare.result == ''success'' && (needs.v8-behavior-prepare.outputs.run == ''true'' || needs.v8-behavior-prepare.outputs.targeted
       == ''true'')'
     uses: ./.github/workflows/v8-behavior-shard.yml
@@ -1020,14 +1005,25 @@ jobs:
       run: echo "All eight full behavior shards passed."
 
   v8-screen-guard:
-    name: V8 screen guard (${{ matrix.shard }})
+    name: V8 screen guard (${{ matrix.shard }} part ${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.screen_guard_run != 'false'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
-        shard: [inventory, defects, comparison, general]
+        include:
+          - shard: comparison
+            part: 0
+          - shard: comparison
+            part: 1
+          - shard: inventory
+            part: 0
+          - shard: defects
+            part: 0
+          - shard: general
+            part: 0
     # Check the current V8 screens at 1152, 1440 and 1920.
     env:
       NEXT_PUBLIC_API_URL: http://127.0.0.1:8788
@@ -1154,36 +1150,49 @@ jobs:
           node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/heading-band.test.mjs
       - name: No new V8 layout or owner-rule defects
         if: steps.scope.outputs.run == 'true' && matrix.shard == 'comparison'
-        run: node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 /tmp/v8-guard/defects.json --compare-url '${{ steps.scope.outputs.compare == 'true' && 'http://127.0.0.1:4311' || '' }}'
+        env:
+          PART: ${{ matrix.part }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/screen-shards.py run --kind comparison --shard "$PART" --base "$BASE_SHA" --head "$(git rev-parse HEAD)" --directory /tmp/pr-comparison
       - name: Store comparison delta labels stay inside their values
         if: steps.scope.outputs.run == 'true' && matrix.shard == 'general'
         run: node apps/web/scripts/v8-guard/browser-host.mjs --test --test-concurrency=1 apps/web/scripts/v8-guard/store-compare-layout.test.mjs
       - name: Inventory edge insets, folder dots and page actions on all admin screens
         if: steps.scope.outputs.run == 'true' && matrix.shard == 'inventory'
         run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url '${{ steps.scope.outputs.compare == 'true' && 'http://127.0.0.1:4311' || '' }}'
+      # Targeted comparison uses full coverage conservatively, with the same two-part plan.
       - name: Targeted V8 layout defects on affected routes
         if: steps.scope.outputs.targeted == 'true' && matrix.shard == 'comparison'
         env:
-          AFFECTED_DEFECT_ROUTES: ${{ needs.changes.outputs.affected_defect_routes }}
-        run: |
-          IFS=',' read -r -a routes <<< "$AFFECTED_DEFECT_ROUTES"
-          idx=0
-          for route in "${routes[@]}"; do
-            [ -n "$route" ] || continue
-            idx=$((idx + 1))
-            echo "Checking affected route (${idx}/${#routes[@]}): $route"
-            node apps/web/scripts/v8-guard/layout-defects.mjs http://127.0.0.1:4310 "/tmp/v8-guard/defects-${idx}.json" --route "$route" --compare-url 'http://127.0.0.1:4311'
-          done
+          PART: ${{ matrix.part }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/screen-shards.py run --kind comparison --shard "$PART" --base "$BASE_SHA" --head "$(git rev-parse HEAD)" --directory /tmp/pr-comparison
       - name: Targeted V8 screen inventory on affected routes
         if: steps.scope.outputs.targeted == 'true' && matrix.shard == 'inventory'
         env:
           PRESENTATION_ROUTES: ${{ needs.changes.outputs.affected_routes }}
         run: node apps/web/scripts/v8-guard/presentation-audit.mjs http://127.0.0.1:4310 /tmp/v8-guard/presentation --compare-url 'http://127.0.0.1:4311'
+      - name: Record comparison part
+        if: always() && matrix.shard == 'comparison'
+        env:
+          PART: ${{ matrix.part }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          JOB_STATUS: ${{ job.status }}
+          ACTIVE: ${{ steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true' }}
+        run: python3 .github/scripts/pr-comparison.py --record
+      - name: Share comparison part evidence
+        if: always() && matrix.shard == 'comparison'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: pr-comparison-${{ matrix.part }}-${{ github.run_attempt }}
+          path: /tmp/pr-comparison/
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload V8 screen guard results
         if: always() && (steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: v8-screen-guard-${{ matrix.shard }}
+          name: v8-screen-guard-${{ matrix.shard }}-${{ matrix.part }}
           path: |
             /tmp/v8-guard/
             /tmp/mock-api.log
@@ -1195,11 +1204,31 @@ jobs:
         if: always() && (steps.scope.outputs.run == 'true' || steps.scope.outputs.targeted == 'true')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: v8-speed-diagnosis-${{ matrix.shard }}
+          name: v8-speed-diagnosis-${{ matrix.shard }}-${{ matrix.part }}
           path: /tmp/v8-guard/speed.json.diagnosis/
           if-no-files-found: ignore
           retention-days: 7
 
+
+  v8-comparison-guard:
+    name: V8 comparison complete coverage
+    needs: [changes, v8-screen-guard]
+    if: always() && needs.changes.outputs.full_suite == 'true' && needs.changes.outputs.screen_guard_run != 'false'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.4'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: pr-comparison-*-${{ github.run_attempt }}
+          path: /tmp/pr-comparison
+      - name: Require complete comparison evidence
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 .github/scripts/pr-comparison.py
 
   required-pr-gate:
     name: required-pr-gate

@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_MUSUBO_PRICE_SCHEDULE } from '@line-crm/shared';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { createTestD1 } from '../test-utils/d1-sqlite.js';
@@ -13,8 +13,11 @@ vi.mock('./musubo-subscription-reconciliation.js', () => ({
 
 import { ensureMusuboCoreContract, ensureMusuboOptionsContract } from './musubo-core-subscription.js';
 
+afterEach(() => { vi.useRealTimers(); });
+
 it('claims both trial contracts once and charges verified friend overage only on monthly options', async () => {
   ensureSubscription.mockClear();
+  vi.useFakeTimers({ now: new Date('2026-11-09T03:00:00Z'), toFake: ['Date'] });
   const fixture = createTestD1();
   const tenantId = DEFAULT_TENANT_ID;
   fixture.raw.prepare('UPDATE tenants SET stripe_customer_id=? WHERE id=?').run('cus_test', tenantId);

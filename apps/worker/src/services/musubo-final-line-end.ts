@@ -295,8 +295,13 @@ export async function sweepMusuboFinalLineEnds(env: WorkerBindings, now = new Da
     catch {
       failed++;
       // 失敗した会社が先頭を塞がないように、列の後ろへ回す。
-      await env.DB.prepare('UPDATE musubo_tenant_billing SET updated_at=? WHERE tenant_id=?').bind(now, row.tenant_id).run();
+      await moveMusuboBillingToQueueEnd(env, row.tenant_id, now);
     }
   }
   return { processed, failed };
+}
+
+/** 定期処理で続けて失敗する会社を列の後ろへ回す。更新時刻だけを書き、契約の状態と削除の印には触れない。 */
+export async function moveMusuboBillingToQueueEnd(env: WorkerBindings, tenantId: string, now: string): Promise<void> {
+  await env.DB.prepare('UPDATE musubo_tenant_billing SET updated_at=? WHERE tenant_id=?').bind(now, tenantId).run();
 }

@@ -17,13 +17,14 @@ class BacklogTest(unittest.TestCase):
         required = yaml.safe_load(Path('.github/workflows/required-pr-gate.yml').read_text())['jobs']['v8-screen-guard']
         nightly = yaml.safe_load(Path('.github/workflows/v8-nightly-guard.yml').read_text())['jobs']['v8-screen-guard']
         required = copy.deepcopy(required)
+        required['steps'] = [s for s in required['steps'] if s.get('name') not in {'Record comparison part', 'Share comparison part evidence'}]
         required.pop('needs')
         required.pop('if')
         required.pop('strategy')
         required['name'] = 'V8 screen guard'
         for step in required['steps']:
             if step.get('uses', '').startswith('actions/upload-artifact@'):
-                step['with']['name'] = step['with']['name'].replace('-${{ matrix.shard }}', '')
+                step['with']['name'] = step['with']['name'].replace('-${{ matrix.shard }}', '').replace('-${{ matrix.part }}', '')
             if 'if' in step:
                 # PR-side targeted mode (Plan B) shares setup/upload steps without weakening full runs.
                 step['if'] = (
@@ -78,7 +79,7 @@ class BacklogTest(unittest.TestCase):
             if 'if' in step:
                 step['if'] = re.sub(r" && matrix\.shard == '[^']+'(?=\s*(?:}})?$)", '', step['if'])
             if step.get('uses', '').startswith('actions/upload-artifact@'):
-                step['with']['name'] = step['with']['name'].replace('-${{ matrix.shard }}', '')
+                step['with']['name'] = step['with']['name'].replace('-${{ matrix.shard }}', '').replace('-${{ matrix.part }}', '')
         scope = next(step for step in nightly['steps'] if step.get('id') == 'scope')
         self.assertIn('git rev-list -n 1 --first-parent --before="24 hours ago" HEAD', scope['run'])
         self.assertIn('compare=true', scope['run'])

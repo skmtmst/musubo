@@ -479,10 +479,10 @@ export default function BroadcastDetail({
               value={
                 isSent
                   ? formatBroadcastDateTime(broadcast.sentAt)
-                  : scheduledLabel ? `${scheduledLabel} に送る予定` : '未設定（すぐに送る）'
+                  : scheduledLabel ? `${scheduledLabel} に送る予定` : displayStatus === 'pending_approval' ? '承認されたらすぐに送る' : '未設定'
               }
             />
-            <Row label="送り方" value={isAudienceUnselected(broadcast) ? '送る相手を選んでから決まります' : broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : '今すぐ全員へ一斉送信'} />
+            <Row label="送り方" value={isAudienceUnselected(broadcast) ? '送る相手を選んでから決まります' : broadcast.scheduledAt ? '予約時刻に全員へ一斉送信' : isSent ? '全員へ一斉送信（分けて送らない）' : displayStatus === 'pending_approval' ? '承認後に全員へ一斉送信' : isDraft ? '全員へ一斉送信' : '今すぐ全員へ一斉送信'} />
             <Row label="送り手" value={broadcast.sender?.name??'アカウントの名前'} />
             <Row label="メッセージ" value={messageText} />
             <Row label="承認" value={approvalRowText(approvalStatus, approval)} />

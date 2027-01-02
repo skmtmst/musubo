@@ -6,7 +6,12 @@ const sha = 'a'.repeat(40), main = 'b'.repeat(40), repository = 'owner/repositor
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 function fixture(failure = '') {
   for (const [name, value] of Object.entries({ SECURITY_WORKER_NAME: unstable_readConfig({config: 'apps/worker/wrangler.toml'}).name, PAGES_PROJECT_NAME: unstable_readConfig({config: 'apps/worker/wrangler.toml'}).vars.ADMIN_PAGES_PROJECT, NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'synthetic-site-key', OPERATIONS_PAUSED: 'true', GITHUB_REPOSITORY: repository, GITHUB_SHA: main, GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_WORKFLOW_REF: `${repository}/.github/workflows/deploy-cloudflare-production.yml@refs/heads/main`, GH_TOKEN: 'synthetic-token' })) vi.stubEnv(name, value);
-  vi.spyOn(common, 'command').mockImplementation((_binary, args) => {
+  vi.spyOn(common, 'command').mockImplementation((binary, args) => {
+    if (binary === 'python3') {
+      expect(args).toEqual(['.github/scripts/check-post-merge-guard.py', '--require-post-merge', '--target-sha', sha]);
+      if (failure === 'post-merge') throw new Error('command_failed');
+      return 'Production post-merge behavior guard: PASS';
+    }
     if (args.includes('FETCH_HEAD')) return main;
     if (args.includes('HEAD')) return sha;
     if (args.some(arg => arg.endsWith('^{tree}'))) return 'identical-tree';
@@ -35,6 +40,12 @@ describe('release preflight uses real orchestration with synthetic metadata', ()
     await preflight(sha, '123', fetcher);
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(vi.mocked(common.command).mock.calls.some(([, args]) => args.includes('--is-ancestor'))).toBe(true);
+  });
+  it('blocks despite a successful staging deployment when the strict post-merge check rejects the release', async () => {
+    const fetcher = fixture('post-merge');
+    await expect(preflight(sha, '123', fetcher)).rejects.toThrow('command_failed');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(common.command).mock.calls.at(-1)?.[0]).toBe('python3');
   });
   it('fails before DB work when Admin public configuration is missing or points to another project', async () => {
     const fetcher = fixture(); vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '');
