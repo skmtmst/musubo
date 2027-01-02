@@ -597,7 +597,7 @@ describe('画面を直接開いた時の前回の数', () => {
   /** 一度読み終えてから、タブを開き直す（タブの控えは消え、端末の控えだけが残る）。次の答えは返らない。 */
   async function openedBefore() {
     render(<Shell />)
-    await screen.findByRole('link', { name: 'はじめの設定 1/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 0/4。はじめの設定を開く' })
     cleanup(); window.sessionStorage.clear()
     net.gettingStarted.mockImplementation(() => new Promise(() => {}))
   }
@@ -607,12 +607,33 @@ describe('画面を直接開いた時の前回の数', () => {
     let answer!: (value: unknown) => void
     net.gettingStarted.mockImplementation(() => new Promise(resolve => { answer = resolve }))
     render(<Shell />)
-    expect(previous()?.textContent).toBe('はじめの設定 1/5')
+    expect(previous()?.textContent).toBe('はじめの設定 0/4')
     expect(previous()?.getAttribute('aria-label')).toContain('前回の数です')
     await waitFor(() => expect(answer).toBeTruthy())
     await act(async () => { answer(stepsPayload(3)) })
-    await screen.findByRole('link', { name: 'はじめの設定 2/5。はじめの設定を開く' })
+    await screen.findByRole('link', { name: 'はじめの設定 1/4。はじめの設定を開く' })
     expect(previous()).toBeNull()
+  })
+
+  it('前回の数は今の並びと同じ数え方で残し、LINEがつながっていない間だけその段も数える', async () => {
+    const stored = () => Object.keys(window.localStorage).filter(key => key.includes('setup-chip:acc-1'))
+      .map(key => JSON.stringify(JSON.parse(window.localStorage.getItem(key)!)))
+    const unconnected = stepsPayload(2)
+    unconnected.data.steps[0].state = 'todo'
+    for (const [payload, count] of [[unconnected, '0/5'], [stepsPayload(3), '1/4']] as const) {
+      window.localStorage.clear(); window.sessionStorage.clear(); clearCommonCaches()
+      net.gettingStarted.mockImplementation(async () => payload)
+      render(<Shell />)
+      await screen.findByRole('link', { name: `はじめの設定 ${count}。はじめの設定を開く` })
+      const [finished, total] = count.split('/')
+      expect(stored()).toHaveLength(1)
+      expect(stored()[0]).toContain(`"done":${finished},"total":${total},`)
+      cleanup(); window.sessionStorage.clear()
+      net.gettingStarted.mockImplementation(() => new Promise(() => {}))
+      render(<Shell />)
+      expect(previous()?.textContent).toBe(`はじめの設定 ${count}`)
+      cleanup()
+    }
   })
 
   it('別の店・権限が変わった人・閲覧のみ・共通の控えを捨てた後は出さない', async () => {
