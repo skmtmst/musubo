@@ -1,6 +1,6 @@
 import type { RestaurantChannelCloseTask, RestaurantOpeningDay } from '@line-crm/shared'
 import type { RestaurantMenuItem, RestaurantReservation, RestaurantRotation, RestaurantSnapshot, RestaurantStore } from '@/lib/restaurant-test-api'
-import type { StoreMedium } from './use-store-today'
+import type { StoreMedium } from './store-medium'
 
 /*
  * 「今日のお店」の前回の表示として、この端末に残す分だけを選ぶ。

@@ -31,21 +31,16 @@ import { readDeviceSnapshot, writeDeviceSnapshot } from '@/lib/device-read-snaps
 import { denyPreviousView, isPreviousViewDenied, isViewDenied, usePreviousViewDenied } from '@/lib/previous-view-denied'
 import { readPreviousViewOwner, usePreviousViewOwner } from '@/lib/previous-view-owner'
 import { staffIdentityGeneration } from '@/lib/staff-identity-state'
+import type { StoreMedium } from './store-medium'
 import { slimStoreTodaySnapshot, type StoreTodaySnapshot } from './store-today-snapshot'
+
+export type { StoreMedium } from './store-medium'
 
 /** 前回の表示をこの端末に残す時間（ダッシュボードと同じ12時間）。 */
 const STORE_TODAY_SNAPSHOT_MAX_AGE = 12 * 60 * 60 * 1000
 /** 前回の表示の鍵。予約のお名前を含むので、本人と権限が同じ時だけ読めるように分ける。 */
 export function storeTodaySnapshotKey(accountId: string, owner: string, day: string): string {
   return `store-today:${accountId}|${owner}|${day}`
-}
-
-/** 予約サイト・グルメ媒体の1行。リンク（店舗ページ・管理画面）は「予約サイト・グルメ媒体」の設定（media-links）で保存したもの。 */
-export type StoreMedium = {
-  code: string
-  name: string
-  storePageUrl?: string | null
-  adminUrl?: string | null
 }
 
 type ChannelRow = { code: string; name: string; receiveMethod?: string; storePageUrl?: string | null; adminUrl?: string | null }
