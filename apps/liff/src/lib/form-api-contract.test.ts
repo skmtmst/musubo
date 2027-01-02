@@ -91,6 +91,7 @@ describe('回答フォームの応答契約（Worker の形）', () => {
     const postal = { success: true, data: { query: '100-0001', normalized: '1000001', status: 'not_found', candidates: [] } };
     stubFetch(postal);
     expect(await api.postalCodeSearch('100-0001')).toEqual(postal);
+    expect(String(vi.mocked(fetch).mock.calls.at(-1)![0])).toContain('/api/liff/postal-code/search?code=100-0001');
     const offer = { success: true, data: { eventId: 'e1' } };
     stubFetch(offer);
     expect(await api.eventWaitlistOffer('offer')).toEqual(offer);

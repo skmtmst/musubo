@@ -106,6 +106,10 @@ describe('返信テンプレート', () => {
     expect((await put('別の人の署名', null)).status).toBe(409);
     expect((await put('別の人の署名', '2000-01-01T00:00:00+09:00')).status).toBe(409);
     expect((await read()).text).toBe('musubo\n担当：{担当者名}');
+    for (const [name, shown] of [['坂本 真人 (管理者)', '坂本 真人'], ['見本 花子（店長）', '見本 花子'], ['(管理者)', '(管理者)'], ['山田 (Ken)', '山田 (Ken)']]) {
+      const mine = await (await app({ ...master, name }).request('/api/ops/support/signature')).json() as { data: { senderName: string } };
+      expect(mine.data.senderName).toBe(shown);
+    }
   });
 
   it('閲覧のみは作成できず、重複フォルダと不明な保存先を拒否する', async () => {

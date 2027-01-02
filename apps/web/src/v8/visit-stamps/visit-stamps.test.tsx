@@ -47,6 +47,8 @@ vi.mock('@/lib/api', () => ({
   api: { friends: { list: fx.friendsList, get: fx.friendsGet }, staff: { list: fx.staffList }, uploads: { image: fx.uploadImage } },
   describeSaveFailure: (e: unknown) => (e instanceof Error ? e.message : '保存できませんでした。'),
 }))
+const enableQr = vi.hoisted(() => vi.fn(async () => {}))
+vi.mock('@/lib/visit-stamp-qr-reader', () => ({ enableStampQrReader: enableQr }))
 import { flushListUrlState } from '@/components/shared/list-url-state'
 import VisitStampsV8 from './visit-stamps'
 import { forgetHeldStampOperationsInMemory, holdStampOperation, readHeldStampOperations } from './held-operation-memory'
@@ -97,6 +99,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); window.history.replaceState(null, '', '/') })
 
 describe('来店スタンプ（管理画面）', () => {
+  it('画面を開いただけで、お客さまの画面のQRの読み取りをオンにする。担当者が開いた時は頼まない', async () => {
+    enableQr.mockClear()
+    const first = render(<VisitStampsV8 />)
+    await waitFor(() => expect(enableQr).toHaveBeenCalledWith('acc-1'))
+    first.unmount(); enableQr.mockClear()
+    fx.role = verifiedStaffRole('staff')
+    render(<VisitStampsV8 />)
+    await waitFor(() => expect(fx.cards).toHaveBeenCalledTimes(2))
+    expect(enableQr).not.toHaveBeenCalled()
+  })
+
   it('カード一覧の読込中は未保存の変更として扱わない', () => {
     fx.cards.mockReturnValue(new Promise(() => {}))
     window.history.replaceState(null, '', '/visit-stamps?tab=settings')

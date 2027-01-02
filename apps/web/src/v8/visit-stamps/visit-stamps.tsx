@@ -44,6 +44,7 @@ import { usePageTitle } from '@/components/shell/page-chrome';
 import { useAccount } from '@/contexts/account-context';
 import { api, describeSaveFailure } from '@/lib/api';
 import { canManageRole, useStaffRole } from '@/lib/staff-role';
+import { enableStampQrReader } from '@/lib/visit-stamp-qr-reader';
 import { canViewFeature } from '@/lib/staff-capability'
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog';
@@ -293,6 +294,8 @@ function VisitStampsScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- alive は ref だけを読む。role が変わったらもう1回読む
   }, [saveErrors, role, selectedAccountId])
   useEffect(() => { void loadCards() }, [loadCards])
+  // この画面を開いた店では、お客さまの画面に「QRコードをスキャン」を出せるようにする。
+  useEffect(() => { if (canManage && selectedAccountId) void enableStampQrReader(selectedAccountId) }, [canManage, selectedAccountId])
   useEffect(() => { if (cards) resetDraft(editCard) }, [cards, editCard, resetDraft])
 
   const hasUnsavedChanges = !!cards && draftReady && initialDraft !== null && initialDraft !== JSON.stringify({ name, settings, accountIds })

@@ -229,4 +229,18 @@ export const templatesPhotoPolicyPaths = {
       },
     },
   },
+  '/api/liff/postal-code/search': {
+    get: {
+      tags: ['Forms'],
+      security: [],
+      summary: 'お客さまの画面で、郵便番号から住所の候補を返す',
+      description: '日本郵便の公開データを取り込んだ表を読む。候補が複数ある番号は1つに潰さず全部返し、total に全件数を載せる（件数での打ち切りはしない）。手入力の住所は残る。取り込みの状態は返さない。',
+      parameters: [
+        { name: 'code', in: 'query', schema: { type: 'string' }, description: '郵便番号（123-4567 または 1234567）。先頭0を保つ。' },
+      ],
+      responses: {
+        '200': { description: '候補 { normalized・status・candidates・total }。status は matched・multiple・none・invalid。total は候補の全件数。' },
+      },
+    },
+  },
 };
