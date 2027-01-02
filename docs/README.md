@@ -101,6 +101,7 @@
 - [列車（1/1）の反映履歴](release-log/unreleased/748-claude-train-0101.md)
 - [年明けで落ちる試験の直しの反映履歴](release-log/unreleased/750-claude-new-year-db-test.md)
 - [予約の印の取り消しとホテルの時刻の反映履歴](release-log/unreleased/752-claude-visit-undo-and-stay-times.md)
+- [サロンの連携のホットペッパービューティーの反映履歴](release-log/unreleased/759-masato-salon-hotpepper-beauty.md) — 反映履歴、確認 2027-01-02。
 - [差出人を確かめられないお問い合わせの反映履歴](release-log/unreleased/738-claude-inquiry-unverified-sender.md)
 - [予約の表の固定・友だち追加URLの行き先の反映履歴](release-log/unreleased/743-claude-board-fixed-friend-url.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
