@@ -76,6 +76,7 @@
 {"label":"閉じる","screens":["/booking/menus","/booking/menus/staff"]},
 {"label":"お問い合わせ","screens":["/booking/menus","/booking/menus/staff"]},
 {"label":"読み直す","screens":["/broadcasts/detail","/broadcasts/reserved"]},
+{"label":"日時を選び直す","screens":["/broadcasts/reserved"]},
 {"label":"もう一度読み込む","screens":["/coupons"]},
 {"label":"確かめる","screens":["/coupons"]},
 {"label":"画面を読み直す","screens":["/coupons"]},

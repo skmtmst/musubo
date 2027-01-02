@@ -68,7 +68,6 @@ function ReservedBroadcastContent() {
    * 互換経路ではパンくずが描かれないので、渡しても見た目は変わらない。
    */
   usePageCrumbs([{ label: '一斉配信', href: '/broadcasts' }])
-  usePageTitle('予約しました')
   const router = useRouter()
   const id = useSearchParams().get('id')
   const { selectedAccountId, selectedAccount, loading: accountLoading } = useAccount()
@@ -105,7 +104,9 @@ function ReservedBroadcastContent() {
   if (cancelScope.current.key !== cancelScopeKey) cancelScope.current = { key: cancelScopeKey, generation: cancelScope.current.generation + 1 }
   const cancelSnapshot = useRef<{ id: string; version: number | null; generation: number } | null>(null)
   const renderedCancelSnapshot = cancelSnapshot.current
-  const [cancelled, setCancelled] = useState(false)
+  const [cancelledId, setCancelledId] = useState<string | null>(null)
+  const cancelled = cancelledId !== null && cancelledId === id
+  usePageTitle(cancelled ? '取り消しました' : '予約しました')
   const [actionBusy, setActionBusy] = useState<'test' | 'duplicate' | null>(null)
   const [actionError, setActionError] = useState('')
   const [testOpen, setTestOpen] = useState(false)
@@ -358,7 +359,7 @@ function ReservedBroadcastContent() {
       if (!res.success) throw new Error(res.error)
       cancelSnapshot.current = null
       setBroadcast(res.data)
-      setCancelled(true)
+      setCancelledId(snapshot.id)
       setCancelOpen(false)
     } catch (cause) {
       if (snapshot !== cancelSnapshot.current || snapshot.generation !== cancelScope.current.generation) return

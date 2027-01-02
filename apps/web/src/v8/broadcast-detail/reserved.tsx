@@ -10,7 +10,7 @@ import { PreviewFirst } from '@/components/templates/preview-first'
  * 右の欄（次にできること → メッセージのスマホ）。
  * 予約の読み込み・取消・複製・テスト送信の中身は入口（app/broadcasts/reserved/page.tsx）が持つ。
  */
-import { CalendarCheck, Copy, Eye, Send } from 'lucide-react'
+import { CalendarCheck, CalendarX2, Copy, Eye, Pencil, Send } from 'lucide-react'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
 import { DetailPage } from '@/components/templates/detail-page'
@@ -134,24 +134,28 @@ export default function Reserved({
   const rows = [
     { label: '管理名', value: broadcast.title },
     { label: '配信対象', value: `${audienceLabel}${audienceCount === null ? '' : ` ${formatNumber(audienceCount)} 人`}${estimate && estimate.hiddenExcluded > 0 ? `（除く見込み ${formatNumber(estimate.hiddenExcluded)} 人）` : ''}` },
-    { label: '送る日時', value: scheduledLabel },
+    { label: '送る日時', value: cancelled ? '未設定' : scheduledLabel },
     { label: 'メッセージ', value: `${messageTypeLabel(broadcast.messageType)} ${formatNumber(bubbleCount)} 通` },
-    { label: '状態', value: `予約中${approverLabel}` },
+    { label: '状態', value: cancelled ? '下書き' : `予約中${approverLabel}` },
   ].map(row => ({ ...row, value: <TruncatedText value={row.value} /> }))
 
   return (
     <DetailPage layout="record-detail" heightMode="content" boardId="cdZBf CRtK8" readOnly={!canEdit}
       title={broadcast.title}
-      subtitle={`${scheduledLabel} に、${audienceCount === null ? '対象の友だち' : `${formatNumber(audienceCount)}人`}へ送ります。開始の前までは確かめる・取り消すができます。`}
-      titleAccessory={<StatusBadge tone="info">予約中</StatusBadge>}
+      subtitle={cancelled ? '予約を取り消しました。この配信は送られません。' : `${scheduledLabel} に、${audienceCount === null ? '対象の友だち' : `${formatNumber(audienceCount)}人`}へ送ります。開始の前までは確かめる・取り消すができます。`}
+      titleAccessory={cancelled ? <StatusBadge tone="neutral">下書き</StatusBadge> : <StatusBadge tone="info">予約中</StatusBadge>}
       summary={summary} summaryLabel="次にできることとメッセージ"
       summaryPreview={{ label: '次の操作とメッセージを見る', title: '次にできることとメッセージ' }}>
-      <CreateSummaryCard variant="completion" completionIcon={<CalendarCheck />} title="一斉配信を予約しました" description="送る前にもう一度、対象の人数を数え直します" rows={rows}>
-        <Notice tone="info" message={'配信の進み具合は「予約の内容を見る」から確認できます。'} />
-        <div className={styles.doneButtons}><Button variant="primary" href={`/broadcasts/detail?id=${encodeURIComponent(broadcast.id)}`}><Eye aria-hidden="true" />予約の内容を見る</Button></div>
-      </CreateSummaryCard>
-      <Notice tone="warn" heading="送る前に確かめること">{warnings.map((message,index) => <span key={index}>{`・${message}`}{index < warnings.length - 1 ? <br /> : null}</span>)}</Notice>
-      {cancelled ? <Notice tone="success" message="予約を取り消しました。内容は下書きとして残っています。" /> : null}
+      {cancelled ? <CreateSummaryCard variant="completion" completionIcon={<CalendarX2 />} title="予約を取り消しました" description="内容は下書きとして残っています" rows={rows}>
+        <Notice tone="info" message="もう一度送る時は、送る日時を選び直します。" />
+        <div className={styles.doneButtons}>{canEdit ? <Button variant="primary" href={`/broadcasts/new?draft=${encodeURIComponent(broadcast.id)}&step=schedule`}><Pencil aria-hidden="true" />日時を選び直す</Button> : null}</div>
+      </CreateSummaryCard> : <>
+        <CreateSummaryCard variant="completion" completionIcon={<CalendarCheck />} title="一斉配信を予約しました" description="送る前にもう一度、対象の人数を数え直します" rows={rows}>
+          <Notice tone="info" message={'配信の進み具合は「予約の内容を見る」から確認できます。'} />
+          <div className={styles.doneButtons}><Button variant="primary" href={`/broadcasts/detail?id=${encodeURIComponent(broadcast.id)}`}><Eye aria-hidden="true" />予約の内容を見る</Button></div>
+        </CreateSummaryCard>
+        <Notice tone="warn" heading="送る前に確かめること">{warnings.map((message,index) => <span key={index}>{`・${message}`}{index < warnings.length - 1 ? <br /> : null}</span>)}</Notice>
+      </>}
 
       <CancelReservationDialog
         open={cancelOpen}
