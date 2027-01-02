@@ -45,7 +45,9 @@ class BehaviorSharding(unittest.TestCase):
     def test_explicit_shards_and_runner_bound(self):
         pr = workflow('required-pr-gate.yml')['jobs']
         self.assertEqual(pr['v8-behavior-prepare']['needs'], ['changes'])
-        self.assertTrue({'worker-unit-checks', 'web-unit-checks'} <= set(pr['v8-behavior-shard-1']['needs']))
+        for number in range(1, 9):
+            self.assertEqual(pr[f'v8-behavior-shard-{number}']['needs'], ['changes', 'v8-behavior-prepare'])
+        self.assertTrue({'worker-unit-checks', 'web-unit-checks', 'v8-behavior-guard'} <= set(pr['required-pr-gate']['needs']))
         for filename in ['required-pr-gate.yml', 'v8-post-merge-guard.yml']:
             jobs = workflow(filename)['jobs']
             for number in range(1, 9):
