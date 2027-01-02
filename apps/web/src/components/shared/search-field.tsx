@@ -40,14 +40,21 @@ const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function Sear
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const composing = useRef(false)
   const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null }
+  const notify = (next: string) => {
+    // 親が同期的に描画しても、自分から渡した値と分かるよう先に控える。
+    lastExternalValue.current = next
+    callback.current(next)
+  }
   const schedule = (next: string) => {
     cancel()
-    if (updateMode === 'immediate') callback.current(next)
-    else timer.current = setTimeout(() => { timer.current = null; callback.current(next) }, 300)
+    if (updateMode === 'immediate') notify(next)
+    else timer.current = setTimeout(() => { timer.current = null; notify(next) }, 300)
   }
+  // この描画が自分の通知への返答かを控える。同期処理までの次の入力で判定を変えない。
+  const ownValueAtRender = String(value ?? '') === lastExternalValue.current
   useEffect(() => {
     const next = String(value ?? '')
-    if (next === lastExternalValue.current) return
+    if (ownValueAtRender) return
     lastExternalValue.current = next
     cancel()
     setDraft(next)
@@ -109,7 +116,7 @@ const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function Sear
       {loading ? (
         <LoaderCircle className={styles.loadingIcon} aria-label="検索中" />
       ) : hasValue && onClear ? (
-        <button type="button" className={styles.clear} onClick={() => { cancel(); setDraft(''); onClear?.() }} aria-label="検索語を消す">
+        <button type="button" className={styles.clear} onClick={() => { cancel(); lastExternalValue.current = ''; setDraft(''); onClear?.() }} aria-label="検索語を消す">
           <X aria-hidden="true" />
         </button>
       ) : null}
