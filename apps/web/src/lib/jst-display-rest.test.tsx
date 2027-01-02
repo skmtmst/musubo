@@ -11,6 +11,7 @@ import OpsApplications from '@/v8/ops/applications'
 const instant = '2026-12-11T15:30:00Z'
 const originalZone = process.env.TZ
 const state = vi.hoisted(() => ({ createdAt: '2026-12-11T15:30:00Z' }))
+vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/api')>(),
   api: { ops: { applications: { list: async () => ({ success: true, data: [{

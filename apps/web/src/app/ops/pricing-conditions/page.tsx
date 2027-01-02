@@ -1,5 +1,6 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-import PricingConditionManagement from '@/v8/ops/pricing-condition-management'
-
-export default function OpsPricingConditionsPage() { return <PricingConditionManagement /> }
+/** 前の「利用条件」の場所。いまは「申込アカウント」の中のタブ。 */
+export default function OpsPricingConditionsPage() {
+  redirect('/ops/applications?tab=conditions')
+}

@@ -2556,3 +2556,4 @@
 - [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
 - [ショッピングのお支払い・郵便番号の反映履歴](release-log/unreleased/757-claude-shopping-checkout.md) — 反映履歴、確認 2027-01-02。
 - [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。
+- [利用条件のタブの反映履歴](release-log/unreleased/763-claude-pricing-conditions-tab.md) — 反映履歴、確認 2027-01-02。
