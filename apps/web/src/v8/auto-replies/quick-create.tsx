@@ -247,12 +247,12 @@ export default function QuickCreateV8({
       // 重なりは知らせるだけ。読めなくても有効にするのは止めない。
       const found = await api.autoReplies.conflicts(id).catch(() => null)
       if (interrupted()) return
-      const list = found?.success ? found.data.conflicts : []
-      if (!await publish(id, list.map(conflict => conflict.autoReplyId), isCurrent) || interrupted()) return
+      const overlaps = found?.success ? found.data.conflicts : null
+      if (!await publish(id, overlaps?.map(conflict => conflict.autoReplyId) ?? [], isCurrent) || interrupted()) return
       completed = true
       publishKeyRef.current = crypto.randomUUID()
       guard.disarm()
-      notifySaved(list.length > 0 ? `自動応答を有効にしました。「${overlapNames(list)}」と重なる時は、上にあるルールだけが返します。` : '自動応答を有効にしました。')
+      notifySaved(overlaps === null ? '自動応答を有効にしました。ほかのルールとの重なりは確かめられませんでした。' : overlaps.length > 0 ? `自動応答を有効にしました。「${overlapNames(overlaps)}」と重なる時は、上にあるルールだけが返します。` : '自動応答を有効にしました。')
       onCreated()
       onClose()
     } catch (cause) {

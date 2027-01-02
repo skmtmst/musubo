@@ -14,6 +14,7 @@ vi.mock('@/lib/api', async original => {
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }))
 import QuickCreate from './quick-create'
+import * as toast from '@/components/shared/toast'
 
 const proxy = (mode: 'read' | 'write') => ({ impersonation: { id: 'proxy', tenantId: 'tenant', mode, piiRevealed: false, startedAt: '' }, unfamiliarAt: null, stepUpMethod: 'none' as const })
 const overlap = { autoReplyId: 'rule', name: '既存ルール' }
@@ -161,4 +162,15 @@ it('重なりがあっても1回で有効にし、途中で権限が切り替わ
   await act(async () => { release({ success: true, data: { conflicts: [overlap] } }) })
   expect(net.publishDraft).not.toHaveBeenCalled()
   await clickSave(); expect(net.publishDraft).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ['断られた', () => net.conflicts.mockResolvedValueOnce({ success: false, error: '読めません' })],
+  ['つながらない', () => net.conflicts.mockRejectedValueOnce(new Error('offline'))],
+])('重なりの確認が%s時も有効にし、確かめられなかったと知らせる', async (_name, fail) => {
+  const saved = vi.spyOn(toast, 'notifySaved'); fail()
+  render(<QuickCreate accountId="account-a" {...callbacks} />); fill(); await clickSave()
+  expect(net.publishDraft).toHaveBeenCalledExactlyOnceWith('draft', { acknowledgedConflictIds: [] }, expect.any(String))
+  expect(saved).toHaveBeenCalledExactlyOnceWith('自動応答を有効にしました。ほかのルールとの重なりは確かめられませんでした。')
+  saved.mockRestore()
 })
