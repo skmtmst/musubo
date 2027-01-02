@@ -109,7 +109,7 @@ export default function BillingConditionEditor({ conditions, initialId, lockedRe
     setBusy(true)
     setSwitchError('')
     try { await onSave({ ...clone(selected), status }) }
-    catch (caught) { setSwitchError(messageOf(caught, '切り替えられませんでした。時間をおいて、もう一度押してください。')) }
+    catch (caught) { if (!saveErrors.capture(caught)) setSwitchError(messageOf(caught, '切り替えられませんでした。時間をおいて、もう一度押してください。')) }
     finally { setBusy(false) }
   }
   const save = async () => {

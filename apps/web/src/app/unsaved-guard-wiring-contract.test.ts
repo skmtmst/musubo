@@ -51,6 +51,8 @@ const GUARDED = [
   'v8/hq-starter-sets/catalog-editor.tsx',
   // 会社・連絡先とプール名の下書きは、共通の FormLeaveGuard が画面離脱を守る。
   'v8/hq/company-contact.tsx',
+  // 利用条件の書きかけは、画面を離れる時と別の条件へ移る時に確かめる。
+  'v8/ops/billing-condition-editor.tsx',
   'v8/ai-reply/qa-list.tsx',
   'v8/settings/pools/pools.tsx',
   // 友だち詳細の情報欄。保存前の入力があればタブ・ほかの画面へ移る前に確認する。
@@ -348,6 +350,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'v8/ops/pricing-condition-management.tsx':
+    '条件の読み込みと保存だけを持つ。書きかけは billing-condition-editor.tsx（GUARDED）が持つ',
   'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
   'components/shared/interpolation-picker.tsx': '検索・種類・日数は候補を選ぶための一時条件。閉じると破棄し、差し込みを確定するまで親の本文を変えない。本文の未保存確認は呼び出し元が持つ。',
 
