@@ -33,7 +33,6 @@ vi.mock('@/lib/api', async importOriginal => {
       list: async () => ({ success: true, data: [{ ...group, id: 'restore-1', status: 'published', name: '通常メニュー' }] }),
       previewTargets: async () => ({ success: true, data: null }),
       audienceSummary: async () => ({ success: true, data: null }),
-      prepublishCheck: async () => ({ success: true, data: { selfCheck: { ok: true }, deviceConfirmed: false, deviceConfirmedAt: null, pageCount: 1, maxPages: 10 } }),
       listSchedules: net.list, cancelSchedule: net.cancel,
     },
   } }

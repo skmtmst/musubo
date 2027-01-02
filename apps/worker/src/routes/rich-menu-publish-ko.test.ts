@@ -572,6 +572,10 @@ describe('ボタンの先のページが未公開なら、どのページかを�
     sqlite.prepare(`UPDATE line_accounts SET liff_id = 'liff-1' WHERE id = 'acc-1'`).run();
     stubLine();
 
+    const check = await setupApp(db, r2).request('/api/rich-menu-groups/g1/validate', { method: 'POST' });
+    expect(check.status).toBe(200);
+    expect(await check.json()).toMatchObject({ data: { checks: [{ key: 'self', ok: false, formId: 'f-access', message: expect.stringContaining('「アクセス」がまだ公開されていません') }] } });
+
     const res = await publish('ko-form-not-ready-1');
     expect(res.status).toBe(409);
     const body = await res.json() as { error: string; code: string; data: unknown };

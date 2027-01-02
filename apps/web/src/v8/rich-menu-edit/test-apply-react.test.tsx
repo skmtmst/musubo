@@ -40,7 +40,6 @@ vi.mock('@/lib/api', async importOriginal => {
       list: async () => ({ success: true, data: [] }),
       previewTargets: async () => ({ success: true, data: null }),
       audienceSummary: async () => ({ success: true, data: null }),
-      prepublishCheck: async () => ({ success: true, data: { selfCheck: { ok: true }, deviceConfirmed: false, deviceConfirmedAt: null, pageCount: 1, maxPages: 10 } }),
       testApplyState: net.readState, testApply: net.apply, testApplyRevert: net.revert,
     },
   } }
@@ -53,7 +52,7 @@ function item(status: string, previousCaptured = true): RichMenuTestApplyItem {
 }
 async function renderEditor() {
   await act(async () => { root.render(<RichMenuCreateV8 editGroupId="g1" />) })
-  await screen.findByRole('heading', { name: '公開の前の確認' })
+  await screen.findByRole('heading', { name: 'いつ公開するか' })
 }
 async function openTest() {
   await renderEditor()

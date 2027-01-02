@@ -104,7 +104,6 @@ vi.mock('@/lib/api', async importOriginal => {
       previewTargets: richMenuPreviewTargets,
       duplicate: richMenuDuplicate,
       audienceSummary: () => Promise.resolve({ success: true, data: { total: { value: 0, state: 'available', reason: null }, targeted: { value: 0, state: 'available', reason: null }, excluded: { value: 0, state: 'available', reason: null }, effective: { value: 0, state: 'available', reason: null } } }),
-      prepublishCheck: () => Promise.resolve({ success: true, data: { selfCheck: { ok: true }, deviceConfirmed: true, deviceConfirmedAt: null, pageCount: 1, maxPages: 20 } }),
       validatePublish: () => Promise.resolve({ success: true, data: { checks: [{ key: 'self', ok: true }, { key: 'line', ok: true }] } }),
       publishProgress: () => Promise.resolve({ success: true, data: { steps: [], message: null, run: { status: 'done' } } }),
       publishRuns: () => Promise.resolve({ success: true, data: { runs: [] } }),
@@ -150,8 +149,6 @@ async function fillPublishSchedule() {
   fireEvent.click(screen.getByRole('radio', { name: /日時を決めて公開する/ }))
   await flush()
   await pickDateTime('公開を始める日時', '2026-10-01T10:00')
-  fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1])
-  await flush()
 }
 
 /** 試験ごとに空で始めるための localStorage 代替。 */
@@ -568,7 +565,7 @@ describe('条件が空のときの対象説明 (RICHMENU-03)', () => {
  * 人数API(previewTargets)には常に編集中の条件を渡す。条件が空なら
  * STEP2 と同じく 0人＋誰にも出しません にそろえる。
  */
-describe('公開前チェックの人数（未保存条件）', () => {
+describe('公開の手順の人数（未保存条件）', () => {
   beforeEach(() => { document.documentElement.dataset.theme = 'v8' })
   afterEach(() => { delete document.documentElement.dataset.theme })
   const GROUP_WITH_CONDITION = {
@@ -617,7 +614,7 @@ describe('公開前チェックの人数（未保存条件）', () => {
     expect(screen.getByText('人数はまだ保存していない条件で数えています')).toBeTruthy()
   })
 
-  test('未保存の条件では、STEP3の公開前チェックと右の欄にも注記が出る', async () => {
+  test('未保存の条件では、公開の手順の右の欄にも注記が出る', async () => {
     richMenuGet.mockImplementation(() => Promise.resolve({ success: true, data: GROUP_WITH_CONDITION }))
     searchParams.value = new URLSearchParams('id=grp-1&step=targeting')
     const view = render(<CurrentRichMenuEdit />)
@@ -628,8 +625,6 @@ describe('公開前チェックの人数（未保存条件）', () => {
     await gotoStep(view, 'publish')
     await screen.findByRole('heading', { name: 'いつ公開するか' })
 
-    // 公開前チェックの人数に「未保存の条件で計算」、右の欄に「（未保存の条件）」
-    expect(screen.getByText(/未保存の条件で計算/)).toBeTruthy()
     expect(screen.getByText('（未保存の条件）')).toBeTruthy()
   })
 
@@ -842,8 +837,6 @@ describe('R204 公開すると何が変わるか（設定に合わせた説明�
 
   test('公開が終わると、設定に合った完了文が出る', async () => {
     await renderPublish(GROUP)
-    fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1])
-    await flush()
     fireEvent.click(screen.getByRole('button', { name: '公開する' }))
     await flush()
     const dialog = await screen.findByRole('dialog', { name: '公開の確認' })
@@ -871,8 +864,6 @@ describe('R204 公開の確認窓（設定に合わせた説明）', () => {
     render(<CurrentRichMenuEdit />)
     await flush()
     await screen.findByRole('heading', { name: 'いつ公開するか' })
-    fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1])
-    await flush()
     fireEvent.click(screen.getByRole('button', { name: '公開する' }))
     await flush()
     expect(richMenuPublish).not.toHaveBeenCalled()

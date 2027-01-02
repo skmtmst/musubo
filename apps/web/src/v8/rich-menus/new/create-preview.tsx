@@ -4,8 +4,6 @@ import { type Area } from '../../../components/rich-menus/area-types'
 import type { RichMenuTargetPreview } from '@/lib/api'
 import { formatNumber } from '@/lib/format'
 import { RICH_MENU_DIMENSIONS } from '@line-crm/shared'
-import { Circle,CircleAlert,CircleCheck } from 'lucide-react'
-import type { CheckState } from './create-types'
 import styles from '../../../app/rich-menus/new/create-v8.module.css'
 /* ---------- 小部品 ---------- */
 
@@ -15,12 +13,6 @@ export function MetricValue({ metric }: { metric: RichMenuTargetPreview['matched
     return <>数えられません</>
   }
   return <>{formatNumber(metric.value)}人</>
-}
-
-export function CheckIcon({ state }: { state: CheckState }) {
-  if (state === 'ok') return <CircleCheck className={`${styles.checkIcon} ${styles.checkIconOk}`} aria-hidden />
-  if (state === 'ng') return <CircleAlert className={`${styles.checkIcon} ${styles.checkIconNg}`} aria-hidden />
-  return <Circle className={`${styles.checkIcon} ${styles.checkIconYet}`} aria-hidden />
 }
 
 /**
