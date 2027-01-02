@@ -392,7 +392,7 @@ describe('来店スタンプ（管理画面）', () => {
     const look = await openStampPart('カードの見た目')
     fireEvent.change(within(look).getByDisplayValue(card.name), { target: { value: '変えかけの名前' } })
     fireEvent.click(within(look).getByRole('button', { name: 'キャンセル' }))
-    fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存せずに閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'カードの見た目' })).toBeNull())
     expect(within(screen.getByRole('region', { name: '来店スタンプの設定' })).getByText(/^然 来店スタンプカード・/)).toBeTruthy()
     expect(fx.save).not.toHaveBeenCalled()

@@ -147,7 +147,7 @@ describe('R195 フォルダ件数の読み直し', () => {
     expect(screen.queryByRole('button', { name: '移動先のフォルダ' })).toBeNull()
   })
 
-  test('選択バーからの移動も、詳細で選択中の移動先を破棄する前に確認する', async () => {
+  test('選択バーからの移動も、詳細で選択中の移動先を保存せずに閉じる前に確認する', async () => {
     await chooseFolder()
     fireEvent.click(screen.getByRole('checkbox', { name: '「来店お礼」を選択' }))
     fireEvent.click(screen.getByRole('button', { name: 'フォルダへ移す', exact: true }))

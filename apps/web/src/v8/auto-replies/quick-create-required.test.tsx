@@ -6,7 +6,7 @@ import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 
-const net = vi.hoisted(() => ({ createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn() }))
+const net = vi.hoisted(() => ({ list: vi.fn(async () => ({ success: true as boolean, data: [{ id: 'rule-1', priority: 6, lineAccountId: 'account-a' }] })), createDraft: vi.fn(), saveDraft: vi.fn(), conflicts: vi.fn(), publishDraft: vi.fn() }))
 const auth = vi.hoisted(() => ({ me: vi.fn(() => new Promise(() => {})) }))
 vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()

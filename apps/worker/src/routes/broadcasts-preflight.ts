@@ -1,3 +1,4 @@
+import { forbidsBroadcastReservation, impersonationDeniedMessage } from '../middleware/impersonation.js';
 import { broadcastAudienceCounts } from '../services/gap-send-preview.js';
 import { selectedBroadcastSender } from '../services/broadcast-sender.js';
 import { GapError } from '../services/gap-common.js';
@@ -195,6 +196,7 @@ export const post__api_broadcasts_preflight_1 = async (c: Context<Env, "/api/bro
 export const post__api_broadcasts_2 = async (c: Context<Env, "/api/broadcasts">) => {
   const body = await c.req.json<CreateBroadcastBody>();
   const idempotencyKey = c.req.header('Idempotency-Key')?.trim();
+  if (c.get('impersonation') && forbidsBroadcastReservation(body)) return c.json({ success: false, error: impersonationDeniedMessage(c.req.method, c.req.path) }, 403);
   const saveAsDraft = body.saveAsDraft === true;
   const title = body.title?.trim() || (saveAsDraft ? '名称未設定' : '');
   const messageType = body.messageType ?? (saveAsDraft ? 'text' : undefined);

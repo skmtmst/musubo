@@ -401,7 +401,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         )}
         footerActions={(
           <>
-            <Button type="button" onClick={() => (host ? guarded(host.onCancel) : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
+            <Button type="button" onClick={() => (host ? guarded(host.onCancel, 'close') : requestUnsavedAction(() => router.push('/templates')))} disabled={busy}>キャンセル</Button>
             <Button type="button" onClick={() => void onSaveDraft()} disabled={busy || loading || loadFailed} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={draftBusy} busyLabel="保存中…">下書きを保存</Button>
             <Button type="button" variant="primary" onClick={() => void onPublish()} disabled={busy || loading || loadFailed || Boolean(publishReason)} disabledReason={publishReason} missingInput={{ reason: missingReason, onPress: () => { setError(''); fields.submit() } }} busy={primaryBusy} busyLabel={host ? '保存中…' : '公開中…'}>{host ? null : <Send size={16} aria-hidden="true" />}{host ? host.primaryLabel ?? '保存する' : '保存して公開'}</Button>
           </>
@@ -564,7 +564,7 @@ function QuestionNew({ host }: { host?: TemplateEditHost }) {
         }}
         onCancel={() => { publishTicket.current = null; setPublishTarget(null) }}
       >{publishTarget ? <OperationTargetSummary allAccounts={publishTarget.allAccounts} accounts={publishTarget.allAccounts ? [] : [{ id: publishTarget.accountId }]} /> : null}</ConfirmDialog>
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="質問への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
+      <UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="質問への変更" onConfirm={confirmLeave} onCancel={cancelLeave} />
     </></SaveErrorScope>
   )
 }

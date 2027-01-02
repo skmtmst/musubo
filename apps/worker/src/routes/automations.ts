@@ -260,8 +260,8 @@ function safeFailureReason(code: string | null, failedAction: string | null): st
  * まだ終わっていない実行が「運用停止」「機能無効」で claim できないとき、
  * その理由をアカウントごとに人の言葉で返す。
  *
- * 実行エンジンは停止中の実行を消さず queued のまま残し、再開後に動かす
- * 設計のため、理由は書き込みではなく読み取り時に付け足す。
+ * 運用停止中の実行は queued のまま残り、再開後に動く。機能オフの実行は次の見回りで
+ * 見送りに閉じる。どちらも閉じるまでの間の理由は、読み取り時に付け足す。
  * 理由が取れなくても一覧自体は落とさない。
  */
 async function holdReasonByAccount(
@@ -316,6 +316,7 @@ function mapExecutionRun(row: {
   successful_actions: string | null;
   skipped_actions: string | null;
   blocked_actions?: string | null;
+  feature_off?: number | null;
   failed_action: string | null;
   failure_code: string | null;
 }, holdReason: string | null = null): AutomationExecutionRun {
@@ -339,7 +340,9 @@ function mapExecutionRun(row: {
         : null)
     : null;
   const detail = row.status === 'skipped_condition'
-    ? '条件に合わなかったため、何もしていません'
+    ? Number(row.feature_off ?? 0) > 0
+      ? [successfulActions.join('／') || null, 'オートメーションがオフの間だったため、送っていません'].filter(Boolean).join('。')
+      : '条件に合わなかったため、何もしていません'
     : row.status === 'failed'
       ? failureReason
       : row.status === 'partial'

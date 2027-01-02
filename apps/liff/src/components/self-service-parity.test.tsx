@@ -105,7 +105,7 @@ describe('お客さまの交換と振込先', () => {
     await screen.findByText(/最新の振込先を取得しました/);
     expect((screen.getByLabelText('口座番号') as HTMLInputElement).value).toBe('12345678');
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
-    expect(screen.getByRole('alertdialog', { name: '入力を破棄しますか？' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy();
   });
   it('停止した紹介者は振込先編集を隠し、期限切れ明細はダウンロードさせない', async () => {
     vi.mocked(affiliateSelfApi.statements).mockResolvedValue([{ id: 's1', createdAt: '2026-01-01T00:00:00Z', expiresAt: '2026-02-01T00:00:00Z', totalAmount: 1000 }, { id: 's2', createdAt: '2026-01-02T00:00:00Z', expiresAt: null, totalAmount: 2000 }]);

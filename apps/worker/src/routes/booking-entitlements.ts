@@ -48,7 +48,7 @@ bookingEntitlements.get('/api/booking/admin/entitlements/:id/history',async c=>{
   if(!await c.env.DB.prepare('SELECT id FROM booking_entitlements WHERE id=? AND line_account_id=?').bind(id,account).first())return c.json({error:'not_found'},404);
   const { limit, offset } = parseOffsetPaging({ limit: c.req.query('limit'), offset: c.req.query('offset') }, { defaultLimit: 50, limitPolicy: { fallback: 'falsy', minimum: 1, maximum: 100 }, offsetPolicy: { fallback: 'falsy', minimum: 0 } });
   if(!Number.isInteger(limit)||!Number.isInteger(offset))return inputError(c,{error:'invalid_pagination'},400,['limit','offset']);
-  const result=await c.env.DB.prepare(`SELECT id,entitlement_id,action,reason,actor_type,actor_id,before_json,after_json,request_json,created_at FROM booking_entitlement_events WHERE line_account_id=? AND entitlement_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`)
+  const result=await c.env.DB.prepare(`SELECT id,entitlement_id,action,reason,actor_type,actor_id,CASE WHEN actor_type='staff' THEN (SELECT name FROM staff_members WHERE id=actor_id) END AS actor_name,before_json,after_json,request_json,created_at FROM booking_entitlement_events WHERE line_account_id=? AND entitlement_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`)
     .bind(account,id,limit,offset).all();
   const responseItems = result.results;
   return c.json(buildOffsetListResponse({ success:true,data:responseItems,limit,offset, items: responseItems, total: null, paging: { limit, offset }, sort: [{ field: 'created_at', direction: 'desc' }, { field: 'id', direction: 'desc' }] }));

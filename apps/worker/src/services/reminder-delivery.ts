@@ -1,7 +1,8 @@
 import { RecipientInterpolationError } from '../lib/recipient-interpolation-error.js';
 import { recipientReservationVariables, ReservationInterpolationError } from './recipient-reservation-variables.js';
 import type { RecipientInterpolationSource } from './recipient-interpolation-context.js';
-import { restaurantConfirmationVariables } from './restaurant-followup-delivery-variables.js';
+import { restaurantConfirmationVariables,restaurantStoreVariables } from './restaurant-followup-delivery-variables.js';
+import { prepareRestaurantFollowupMessage,type RestaurantFollowupMessageScope } from './restaurant-followup-card-values.js';
 import { restoreReminderMessage,type BuiltReminderMessage,type ReminderMessagePart } from './reminder-message-set.js';
 import { parseBroadcastMessageParts } from '../features/broadcasts/broadcast-message-set/index.js';
 import { hashOutboundPayload } from './outbound-idempotency.js';
@@ -172,7 +173,7 @@ export async function buildReminderStepMessage(
   sourceKind: 'reminder' | 'test_send' = 'reminder',
   // 登録時のテンプレート版の写し {"テンプレートID": 公開版番号}。
   // 無いときは今までどおり最新の版を読む（下書き試験・古い登録）。
-  options?: { pinnedTemplateVersions?: Record<string, number> | null; previewOnly?: boolean; restaurantContext?: RestaurantBookingContext|null; approvedTemplates?: FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string; altText?:string },
+  options?: { pinnedTemplateVersions?: Record<string, number> | null; previewOnly?: boolean; restaurantFollowup?: RestaurantFollowupMessageScope; restaurantContext?: RestaurantBookingContext|null; approvedTemplates?: FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string; altText?:string },
 ): Promise<BuiltReminderMessage & {templateVersion:number|null}> {
   let messageType = step.message_type;
   let messageContent = step.message_content;
@@ -215,6 +216,8 @@ export async function buildReminderStepMessage(
     const frozen=built.map(part=>({messageType:part.messageType,messageContent:part.messageContent,...(part.altText?{altText:part.altText}:{})}));
     return {...built[0],templateId:step.template_id,templateVersion,messages:built.map(part=>part.message),messageParts:frozen,frozenType:'message_set',frozenContent:JSON.stringify(frozen)};
   }
+  const followup=options?.restaurantFollowup?await prepareRestaurantFollowupMessage(db,options.restaurantFollowup,messageType,messageContent,options.altText):null;
+  if(followup)messageContent=followup.content;
   const resolvedMeta = await resolveMetadata(db, friend);
   const restaurantValues=options?.restaurantContext?restaurantBookingVariables(options.restaurantContext):null;
   const reservationValues:Record<string,string>|undefined=restaurantValues
@@ -234,7 +237,7 @@ export async function buildReminderStepMessage(
   // 予約の旧い札も値を先に埋めず、一度だけ展開する。
   const bookingContent=options?.targetDate?messageContent.replace(/\{\{\s*date\s*\}\}/g,'{{reminder.date}}'):messageContent;
   const bookingAltText=options?.targetDate?options.altText?.replace(/\{\{\s*date\s*\}\}/g,'{{reminder.date}}'):options?.altText;
-  const vars=restaurantValues?{...restaurantValues,...options?.restaurantVariables}:options?.restaurantVariables??null;
+  const vars=restaurantValues||options?.restaurantVariables||followup?{...restaurantValues,...options?.restaurantVariables,...followup?.vars}:null;
   const scannedContent=`${bookingContent}\n${bookingAltText??''}`;
   let scanned=vars?scannedContent.replace(/\{\{\s*var\.([a-z][a-z0-9_]*)\s*\}\}/g,(match,key:string)=>key in vars?'':match):scannedContent;
   scanned=scanned.replace(/\{\{\s*(reservation_datetime|meet_url|reminder\.date)\s*\}\}/g,'');
@@ -271,7 +274,7 @@ async function resolveReminderRunMessage(
   pinnedTemplateVersions: Record<string, number> | null,
   ownedLeases: string[],
   nowIso: string,
-  restaurantOptions?: { restaurantContext?:RestaurantBookingContext|null; approvedTemplates?:FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string },
+  restaurantOptions?: { restaurantFollowup?:RestaurantFollowupMessageScope; restaurantContext?:RestaurantBookingContext|null; approvedTemplates?:FollowupEngineSnapshot['templates'];restaurantVariables?:Record<string,string>; reservation?:RecipientInterpolationSource['reservation']; targetDate?:string },
 ): Promise<BuiltReminderMessage> {
   const saved = await getReminderDeliveryRunSentPayload(db, run.id);
   if (saved) return restoreReminderMessage(saved);
@@ -587,10 +590,14 @@ export async function processReminderDeliveries(
           enrollment.template_version_snapshot,
         );
         const restaurantVariables=restaurantGate.approval.managed&&restaurantGate.approval.trigger==='reservation_24h'&&restaurantGate.context
-          ?await restaurantConfirmationVariables(db,run.id,restaurantGate.context,nowIso):undefined;
+          ?await restaurantConfirmationVariables(db,run.id,restaurantGate.context,nowIso)
+          :restaurantGate.approval.managed&&!restaurantGate.context?await restaurantStoreVariables(db,restaurantGate.approval.storeId,accountId):undefined;
+        // 送る日は予定の時刻ではなく今の時刻で数える。遅れて日をまたいでも「本日」「明日」がずれない。
+        const restaurantFollowup:RestaurantFollowupMessageScope|undefined=restaurantGate.approval.managed&&accountId
+          ?{trigger:restaurantGate.approval.trigger,storeId:restaurantGate.approval.storeId,accountId,sentAt:now,visit:restaurantGate.context}:undefined;
         const built = await resolveReminderRunMessage(
           db, run, step, friend, sendAt, pinnedTemplateVersions, ownedLeases, nowIso,
-          {targetDate:gate.targetDate,...(restaurantGate.approval.managed?{restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:{}),...(enrollment.source_id&&enrollment.source_kind==='restaurant_reservation'?{reservation:{kind:'restaurant' as const,id:enrollment.source_id}}:{}),...(enrollment.source_id&&['meet','booking','event','calendar'].includes(enrollment.source_kind)?{reservation:{kind:enrollment.source_kind as 'meet'|'booking'|'event'|'calendar',id:enrollment.source_id}}:{})},
+          {targetDate:gate.targetDate,...(restaurantGate.approval.managed?{restaurantFollowup,restaurantContext:restaurantGate.context,approvedTemplates:restaurantGate.approval.snapshot.templates,restaurantVariables}:{}),...(enrollment.source_id&&enrollment.source_kind==='restaurant_reservation'?{reservation:{kind:'restaurant' as const,id:enrollment.source_id}}:{}),...(enrollment.source_id&&['meet','booking','event','calendar'].includes(enrollment.source_kind)?{reservation:{kind:enrollment.source_kind as 'meet'|'booking'|'event'|'calendar',id:enrollment.source_id}}:{})},
         );
         // 取消と送信の競合対策: push の直前に送る権利を1文で確かめる。
         // この後も beforePush・再検証・関係確認・停止確認のawaitがあり、

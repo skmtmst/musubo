@@ -124,6 +124,36 @@ it('日送りは1日、今日は当日に戻し、週間の送りは7日を保�
   await waitFor(() => expect(state.schedule).toHaveBeenLastCalledWith('calendar-account', expect.objectContaining({ date: '2026-10-28', calendar_view: 'week' })))
 })
 
+it.each<IndustryStyle>(['restaurant', 'salon', 'consult', 'lesson', 'hotel'])('%sのカレンダーは頭の［日・週・月］で切り替わり、上の期間・URL・見ている日とそろう', async style => {
+  const view = render(<StyleDashboard style={style} />)
+  const show = (range: 'today' | 'week' | 'month') => { state.search = `view=calendar&range=${range}`; view.rerender(<StyleDashboard style={style} />) }
+  const nextUrl = () => new URL(state.replace.mock.lastCall![0], 'https://example.test').searchParams
+  const picked = (name: string, root: HTMLElement) => within(within(root).getByRole('group', { name })).getAllByRole('button').filter(item => item.getAttribute('aria-pressed') === 'true').map(item => item.textContent)
+  const press = (calendar: HTMLElement, name: string) => fireEvent.click(within(within(calendar).getByRole('group', { name: 'カレンダーの表示' })).getByRole('button', { name, exact: true }))
+
+  const day = await screen.findByRole('region', { name: '1日のカレンダー' })
+  expect([picked('カレンダーの表示', day), picked('期間', document.body)]).toEqual([['日'], ['今日']])
+  press(day, '月')
+  expect([nextUrl().get('range'), nextUrl().get('view')]).toEqual(['month', 'calendar'])
+
+  show('month')
+  const month = await screen.findByRole('region', { name: '1か月のカレンダー' })
+  expect([picked('カレンダーの表示', month), picked('期間', document.body)]).toEqual([['月'], ['1か月']])
+  const cell = month.querySelector<HTMLButtonElement>('[role="gridcell"]:not([data-out]):not([data-selected])')!
+  const pressed = cell.getAttribute('aria-label')!.slice(0, 10)
+  fireEvent.click(cell)
+  await waitFor(() => expect(state.schedule).toHaveBeenLastCalledWith('calendar-account', expect.objectContaining({ date: pressed, range: 'month' })))
+  press(await screen.findByRole('region', { name: '1か月のカレンダー' }), '週')
+  expect(nextUrl().get('range')).toBe('week')
+
+  show('week')
+  const week = await screen.findByRole('region', { name: '1週間のカレンダー' })
+  expect([picked('カレンダーの表示', week), picked('期間', document.body)]).toEqual([['週'], ['1週間']])
+  expect(state.schedule).toHaveBeenLastCalledWith('calendar-account', expect.objectContaining({ date: pressed, range: 'week' }))
+  press(week, '日')
+  expect([nextUrl().has('range'), nextUrl().get('view')]).toEqual([false, 'calendar'])
+})
+
 it.each<IndustryStyle>(['restaurant', 'salon', 'consult', 'lesson'])('%sの閲覧のみは日予約を読め、空き枠作成を出さない', async style => {
   state.role = 'viewer'
   render(<StyleDashboard style={style} />)

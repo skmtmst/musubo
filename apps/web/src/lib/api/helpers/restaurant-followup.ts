@@ -1,6 +1,7 @@
 import { fetchApi } from '../transport/request'
 import { ApiError } from '../transport/errors'
 import { scenariosMethods } from '../features/scenarios'
+import { initialFollowupBubbles } from '@/lib/restaurant-followup-initial'
 import type {
   ApiResponse,
   BroadcastBubble,
@@ -100,7 +101,7 @@ export async function fetchRestaurantFollowup(accountId: string, storeId: string
     const row = page.rows?.find(item => item.trigger === trigger)
     const binding = page.bindings.find(item => item.trigger === trigger && (!row?.step_id || item.step_id === row.step_id)) ?? null
     const step = binding ? byId.get(binding.step_id) ?? null : null
-    const bubbles: BroadcastBubble[] = step ? stepBubbles(step) : row ? [{ id: `initial-${trigger}`, type: 'text', content: { text: row.initial_message } }] : []
+    const bubbles: BroadcastBubble[] = step ? stepBubbles(step) : row ? initialFollowupBubbles(trigger) : []
     const enabled = binding?.enabled === 1
     return {
       trigger,

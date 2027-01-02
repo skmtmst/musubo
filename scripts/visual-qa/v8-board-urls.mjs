@@ -130,13 +130,13 @@ export const BOARD_URLS = {
   CRtK8: '/broadcasts/reserved', // 欄 予約した後
   qUdNh: '/events/change-review?id=ev-1', // イベント予約 変更内容を確認 V8
   WOPjZ: '/form-submissions/edit', // 回答フォーム 5段階・住所のブロック（機能追加 F-11・API待ち）
-  al47K: '/friend-add-settings', // 友だち追加時の配信 作る③ 初回案内 V8
-  h5rm8t: '/friend-add-settings', // 友だち追加時の配信 編集（競合）V8
-  h8uNW: '/friend-add-settings', // 友だち追加時の配信 作る② 流入リンク V8
-  i1nThZ: '/friend-add-settings', // 友だち追加時の配信 作る④ あわせて行うこと V8（機能追加 F-9・API待ち）
-  sFwWf: '/friend-add-settings', // 友だち追加時の配信 テストで自分に送る（機能追加 F-12・API待ち）
-  wDzkc: '/friend-add-settings', // 友だち追加時の配信 作る① 基本設定 V8
-  xHpkS: '/friend-add-settings', // 友だち追加時 作る②（1152）V8
+  al47K: '/inflow-links/common/rules', // 友だち追加URLの決まり 作る③ 初回案内 V8
+  h5rm8t: '/inflow-links/common/rules', // 友だち追加URLの決まり 編集（競合）V8
+  h8uNW: '/inflow-links/common/rules', // 友だち追加URLの決まり 作る② 流入リンク V8
+  i1nThZ: '/inflow-links/common/rules', // 友だち追加URLの決まり 作る④ あわせて行うこと V8（機能追加 F-9・API待ち）
+  sFwWf: '/inflow-links/common/rules', // 友だち追加URLの決まり テストで自分に送る（機能追加 F-12・API待ち）
+  wDzkc: '/inflow-links/common/rules', // 友だち追加URLの決まり 作る① 基本設定 V8
+  xHpkS: '/inflow-links/common/rules', // 友だち追加URLの決まり 作る②（1152）V8
   ADjK8: '/friends', // 友だち 統合ユーザー V8
   T9gblG: '/friends/migrations', // 友だち CSVで書き出す・取り込む V8
   M4jS9: '/hq/members', // 統括 メンバー 権限を変える（確認）V8

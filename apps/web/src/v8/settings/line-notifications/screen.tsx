@@ -1313,13 +1313,9 @@ function LineNotificationsPage() {
         notice={notice}
         hasUnsaved={dirtyEvents.includes(expandedSetting.eventType)}
       />
-      <ConfirmDialog
+      <UnsavedLeaveDialog
         open={closeConfirmOpen}
-        title="保存していない編集を破棄しますか？"
-        description="破棄すると、入力中の内容は保存済みの内容へ戻ります。この操作は取り消せません。"
-        confirmLabel="編集を破棄"
-        cancelLabel="編集を続ける"
-        destructive
+        action="close" subject="通知文面の変更"
         onConfirm={() => discardEditorChanges(expandedSetting)}
         onCancel={() => setCloseConfirmOpen(false)}
       />

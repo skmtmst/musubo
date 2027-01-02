@@ -82,13 +82,6 @@ const ALLOWED_TSX_BOTTOM_FLOAT: Record<string, readonly TsxException[]> = {
     maxCount: 1,
     reason: '窓（role="dialog"）の中の下の保存・キャンセル帯',
   }],
-  // 右の欄（Drawer）の中の下の操作帯
-  'app/booking/bookings/ledger-screen.tsx': [{
-    match: (snippet) =>
-      snippet.includes('border-hairline sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t bg-canvas px-6 py-3'),
-    maxCount: 1,
-    reason: '右の欄（予約の詳細パネル BookingDetailPanel）の中の下の操作帯',
-  }],
   // 受信箱の入力欄（composer）
   'components/support/email-thread.tsx': [{
     match: (snippet) =>

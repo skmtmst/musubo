@@ -14,6 +14,8 @@ export interface EntryRoute {
   redirectUrl: string | null;
   poolId: string | null;
   introTemplateId: string | null;
+  /** 選んでいる「最初のメッセージ」の名前。読めない時は null。 */
+  introTemplateName?: string | null;
   couponAssetId?: string | null;
   couponEnabled?: boolean;
   couponAudience?: 'new_friends' | 'all_friends';

@@ -25,7 +25,7 @@ vi.mock('@/components/templates', async original => {
       if (!React.isValidElement<{ children?: React.ReactNode; onClick?: () => unknown }>(item)) return
       const label = text(item.props.children)
       if (item.props.onClick) {
-        if (label.includes('この方式で保存する')) held.save = item.props.onClick
+        if (label.includes('次へ：1通目を設定する')) held.save = item.props.onClick
         if (label.includes('あとで決める')) held.draft = item.props.onClick
         if (label === 'キャンセル') held.cancel = item.props.onClick
       }
@@ -63,7 +63,7 @@ import ScenarioCreateV8 from './create'
 import { ApiError } from '@/lib/api'
 const base = { id: 'sc-1', name: '春のフォロー', folderId: null, lineAccountId: 'account-a', deliveryMode: 'elapsed' }
 const name = () => screen.getByRole('textbox', { name: 'シナリオ名' }) as HTMLInputElement
-const save = () => screen.getByRole('button', { name: /この方式で保存する/ })
+const save = () => screen.getByRole('button', { name: /次へ：1通目を設定する/ })
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
 const proxy = () => rememberSessionSnapshot({ stepUpMethod: 'totp', unfamiliarAt: null, impersonation: { mode: 'read' } as never })
 const person = (role: 'owner' | 'admin' | 'staff' | 'viewer', extra: Partial<StaffMember> = {}) => {
@@ -97,7 +97,7 @@ it.each(createRoles.flatMap(role => (['save', 'later'] as const).map(action => (
   fireEvent.change(name(), { target: { value: '新しい案内' } })
   fireEvent.click(screen.getByRole('radio', { name: /経過時間で指定/ }))
   expect(calls.create).not.toHaveBeenCalled()
-  fireEvent.click(getPageAction({ name: action === 'save' ? /この方式で保存する/ : /あとで決める/ }))
+  fireEvent.click(getPageAction({ name: action === 'save' ? /次へ：1通目を設定する/ : /あとで決める/ }))
   await waitFor(() => expect(calls.push).toHaveBeenCalledWith('/scenarios/first-step?id=created-1'))
   expect(calls.create).toHaveBeenCalledTimes(1)
   expect(calls.create).toHaveBeenCalledWith(expect.objectContaining({

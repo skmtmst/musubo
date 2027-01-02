@@ -268,33 +268,44 @@ it('ほかの操作のメニューは、並び順・件数の右に置いて操�
   expect(run).toHaveBeenCalledOnce()
 })
 
-it('ListPage の narrow-heading は狭幅用の見出し操作を持ち、道具にフォルダを残す', () => {
+it.each([
+  ['1行に収める道具', true, 'heading', 'toolbar'],
+  ['2段の道具', false, 'toolbar', 'heading'],
+] as const)('フォルダのある一覧は、狭い板の「作る」を%sに合わせた1か所だけに置く', (_name, singleRow, home, away) => {
   const create = vi.fn()
-  const { container } = render(
-    <ListPage
-      title="テンプレート"
-      createPlacement="narrow-heading"
-      folders={<nav>左のフォルダ</nav>}
-      folderNav={{
-        rows: [{ id: 'all', label: 'すべて' }, { id: 'faq', label: 'お問い合わせ' }],
-        activeId: 'all',
-        onSelect: () => {},
-        createAction: <button onClick={create}>メッセージを作る</button>,
-      }}
-      toolbar={<ListToolbar singleRow search={{ placeholder: '名前で探す', value: '', onChange: () => {} }} />}
-    >
-      本文
-    </ListPage>,
-  )
-  expect(container.querySelector('[data-list-toolbar][data-toolbar-single-row]')).not.toBeNull()
-  const heading = container.querySelector('[data-template-region="heading"]')!
-  expect(heading.textContent).toContain('メッセージを作る')
-  expect(heading.querySelector('[data-narrow-heading-create]')).not.toBeNull()
-  const toolbar = container.querySelector('[data-template-region="toolbar"]')!
-  expect(toolbar.textContent).not.toContain('メッセージを作る')
-  expect(toolbar.textContent).toContain('フォルダ：すべて')
+  const list = (single: boolean) => <ListPage
+    title="テンプレート"
+    folders={<nav>左のフォルダ</nav>}
+    folderNav={{
+      rows: [{ id: 'all', label: 'すべて' }, { id: 'faq', label: 'お問い合わせ' }],
+      activeId: 'all',
+      onSelect: () => {},
+      createAction: <button onClick={create}>メッセージを作る</button>,
+    }}
+    toolbar={<ListToolbar singleRow={single} search={{ placeholder: '名前で探す', value: '', onChange: () => {} }} />}
+  >
+    本文
+  </ListPage>
+  const { container, rerender } = render(list(singleRow))
+  const region = (name: string) => container.querySelector(`[data-template-region="${name}"]`)!
+  expect(region(home).textContent).toContain('メッセージを作る')
+  expect(region(away).textContent).not.toContain('メッセージを作る')
+  expect(region('toolbar').textContent).toContain('フォルダ：すべて')
   fireEvent.click(screen.getByRole('button', { name: 'メッセージを作る' }))
   expect(create).toHaveBeenCalledOnce()
+  rerender(list(!singleRow))
+  expect(region(away).textContent).toContain('メッセージを作る')
+  expect(region(home).textContent).not.toContain('メッセージを作る')
+})
+
+it('畳んだ段を画面が渡す一覧も、「作る」だけを題の右へ移し、フォルダの選ぶ欄を道具に残す', () => {
+  const { container } = render(<ListPage title="ルール" folders={<nav>左のフォルダ</nav>}
+    collapsedFolders={<span>フォルダの選ぶ欄</span>} collapsedCreate={<button>ルールを作る</button>}
+    toolbar={<ListToolbar singleRow search={{ placeholder: '名前で探す', value: '', onChange: () => {} }} />}>本文</ListPage>)
+  expect(container.querySelector('[data-template-region="heading"]')!.textContent).toContain('ルールを作る')
+  const toolbar = container.querySelector('[data-template-region="toolbar"]')!
+  expect(toolbar.textContent).toContain('フォルダの選ぶ欄')
+  expect(toolbar.textContent).not.toContain('ルールを作る')
 })
 
 it('1行指定の枠では右端の群の幅変化も監視し、直接並べた上限幅つき実体選択欄と内容幅の選択欄を両立する', async () => {

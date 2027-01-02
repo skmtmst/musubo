@@ -128,6 +128,7 @@ export const templatesMethods = {
           reminderSteps: Array<{ reminderId: string; reminderName: string; stepId: string }>;
           richMenuAreas: Array<{ groupId: string; groupName: string; pageName: string; areaId: string; label: string | null }>;
           trackedLinks: Array<{ id: string; name: string }>;
+          entryRoutes?: Array<{ id: string; name: string }>;
           /** 467: 一斉配信の参照（送った時の版のまま）。 */
           broadcasts: Array<{ broadcastId: string; title: string; status: string; scheduledAt: string | null; templateVersionNumber: number | null; referenceMode: 'fixed' | 'latest' }>;
           /** R347: 旧公開版に固定された送信待ち・取消ずみの登録。 */
@@ -229,6 +230,7 @@ export const templatesMethods = {
         reminderSteps: Array<{ reminderId: string; reminderName: string; stepId: string }>;
         richMenuAreas: Array<{ groupId: string; groupName: string; pageName: string; areaId: string; label: string | null }>;
         trackedLinks: Array<{ id: string; name: string }>;
+        entryRoutes?: Array<{ id: string; name: string }>;
         /** 467: 一斉配信の参照（送った時の版のまま）。 */
         broadcasts: Array<{ broadcastId: string; title: string; status: string; scheduledAt: string | null; templateVersionNumber: number | null; referenceMode: 'fixed' | 'latest' }>;
         /** R347: 旧公開版に固定された送信待ち・取消ずみの登録。 */
@@ -273,16 +275,5 @@ export const templatesMethods = {
           body: JSON.stringify(data),
         },
       ),
-  },
-  messageTemplates: {
-    list: () =>
-      fetchApi<ApiResponse<Array<{
-        id: string
-        name: string
-        messageType: string
-        messageContent: string
-        createdAt: string
-        updatedAt: string
-      }>>>('/api/message-templates'),
   },
 }

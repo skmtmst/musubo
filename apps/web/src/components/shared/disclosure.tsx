@@ -1,11 +1,15 @@
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react'
 import { useId, type FocusEventHandler, type ReactNode, type Ref } from 'react'
 import styles from './disclosure.module.css'
 
-/** カード全体を開閉する共通の操作。 */
-export function DisclosureToggle({ open, controls, onToggle, subject }: { open: boolean; controls: string; onToggle: () => void; subject?: string }) {
+/**
+ * カード全体を開閉する共通の操作。矢印は、押した時に中身が動く向きを指す。
+ * 右端の細い帯へ狭まる時だけ `foldTo="right"` を渡す。ふつうは上へ縦に畳む。
+ */
+export function DisclosureToggle({ open, controls, onToggle, subject, foldTo = 'up' }: { open: boolean; controls: string; onToggle: () => void; subject?: string; foldTo?: 'up' | 'right' }) {
+  const Icon = !open ? ChevronDown : foldTo === 'right' ? ChevronRight : ChevronUp
   return <button type="button" className={styles.foldToggle} onClick={onToggle} aria-expanded={open} aria-controls={controls} aria-label={subject ? `${subject}を${open ? '畳む' : '開く'}` : undefined}>
-    {open ? '畳む' : '開く'}{open ? <ChevronUp className={styles.foldToggleIcon} aria-hidden="true" /> : <ChevronDown className={styles.foldToggleIcon} aria-hidden="true" />}
+    {open ? '畳む' : '開く'}<Icon className={styles.foldToggleIcon} aria-hidden="true" />
   </button>
 }
 

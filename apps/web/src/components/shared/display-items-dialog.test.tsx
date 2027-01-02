@@ -18,7 +18,7 @@ test('上限では追加を止め、外してから検索・追加・並べ替�
 test('取消では変更を送らず、欄が無い時にも管理への入口を置く',()=>{
  const save=vi.fn(),cancel=vi.fn();render(<DisplayItemsDialog items={items.slice(0,2)} selected={['a']} manageHref="/friend-fields" onCancel={cancel} onConfirm={save}/>);
  expect(screen.getByRole('link',{name:'情報欄を管理'})).toHaveProperty('href','http://localhost:3000/friend-fields');
- fireEvent.click(screen.getByRole('checkbox',{name:'アレルギー'}));fireEvent.click(screen.getByRole('button',{name:'キャンセル'}));fireEvent.click(screen.getByRole('button',{name:'破棄する'}));expect(cancel).toHaveBeenCalledOnce();expect(save).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('checkbox',{name:'アレルギー'}));fireEvent.click(screen.getByRole('button',{name:'キャンセル'}));fireEvent.click(screen.getByRole('button',{name:'保存せずに閉じる'}));expect(cancel).toHaveBeenCalledOnce();expect(save).not.toHaveBeenCalled();
 })
 
 test('開いている間に消された欄は、上限にも保存内容にも残さない',()=>{

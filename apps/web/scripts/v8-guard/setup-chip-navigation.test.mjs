@@ -70,7 +70,8 @@ test('どの画面の札からもはじめの設定へ移り、一時停止し�
             await page.goto(new URL('/getting-started', baseUrl).toString(), { waitUntil: 'domcontentloaded' })
             await page.getByRole('table', { name: 'はじめの設定の順路' }).waitFor()
             const progress = (await page.getByRole('note').last().innerText()).replaceAll(' ', '')
-            assert.ok(progress.includes(scenario === 'done' ? '5/5' : '1/5'), `${scenario}: 取得した標準の5段を描画する ${progress}`)
+            // つながっている「LINEアカウントをつなぐ」は並びから外れ、残りの4段だけを数える。
+            assert.ok(progress.includes(scenario === 'done' ? '4/4' : '0/4'), `${scenario}: 取得した標準の4段を描画する ${progress}`)
             await page.getByRole('link', { name: route === '/tags' ? 'タグ' : '友だち', exact: true }).filter({ visible: true }).click()
             await page.waitForURL(url => url.pathname.replace(/\/$/, '') === route)
             await page.getByRole('heading', { name: route === '/tags' ? 'タグ' : '友だち', exact: true }).first().waitFor()

@@ -23,6 +23,7 @@
 - [lib/api/helpers/booking-payment-admin.ts](../../lib/api/helpers/booking-payment-admin.ts)
 - [lib/api/helpers/friend-delivery-consents.ts](../../lib/api/helpers/friend-delivery-consents.ts)
 - [lib/api/helpers/gap3.ts](../../lib/api/helpers/gap3.ts)
+- [lib/visit-stamps-api.ts](../../lib/visit-stamps-api.ts)（読む口だけ。[stamps-read.ts](stamps-read.ts)）
 
 HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗の形式は [エラーの共通契約](../../../../../docs/error-codes.md)。公開名や応答を改名しません。
 
@@ -37,6 +38,7 @@ HTTP契約は [API文書の一覧](../../../../../docs/README.md#api)、失敗�
 - [friend-store-old-worker.test.tsx](friend-store-old-worker.test.tsx)（Worker に所属店の口がまだ無い間は、今までどおり開く）
 - [info-tab.test.tsx](info-tab.test.tsx)
 - [mileage-off.test.tsx](mileage-off.test.tsx)・[mileage-off-gate.test.tsx](mileage-off-gate.test.tsx)・[use-friend-detail-mileage.test.tsx](use-friend-detail-mileage.test.tsx)（マイルを使っていない店と、本当の読み込み失敗を分ける）
+- [stamps-tab.test.tsx](stamps-tab.test.tsx)・[stamps-leftover.test.tsx](stamps-leftover.test.tsx)・[stamps-off.test.tsx](stamps-off.test.tsx)（来店スタンプの数・失敗・切り替え・前の店のカードの特典・機能オフ）
 - [use-friend-detail.test.tsx](use-friend-detail.test.tsx)
 
 実行：`NEXT_PUBLIC_API_URL=http://127.0.0.1:8788 pnpm --filter web test -- src/v8/friend-detail`。関連する入口の試験も実行してください。保存・入力保持・権限・別店舗・失敗からの回復を守り、文書の整合だけを動作の合格に数えません。

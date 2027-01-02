@@ -8,23 +8,26 @@ vi.mock('next/navigation',()=>({usePathname:()=>'/inflow-links',useRouter:()=>({
 vi.mock('@/components/shell/page-chrome',()=>({usePageTitle:()=>{},usePageCrumbs:()=>{}}))
 vi.mock('@/lib/staff-role',async original=>({...await original<typeof import('@/lib/staff-role')>(),useStaffRole:()=> 'owner'}))
 afterEach(cleanup)
+/** 押せない理由は場所を取らず、乗せた時・Tab で止まった時に読める。 */
+const locked=(button:HTMLButtonElement)=>button.getAttribute('aria-disabled')==='true'
+const reasonOf=(button:HTMLButtonElement)=>document.getElementById(button.getAttribute('aria-describedby')??'')?.textContent
 it('読込中・失敗・空の履歴を区別して書き出しを止める',()=>{
  const {rerender}=render(<AdHistoryV8 />)
  const button=screen.getByRole('button',{name:'CSVで書き出す'}) as HTMLButtonElement
- expect(button.disabled).toBe(true);expect(screen.getByText('送信履歴を読み込んでいます。')).toBeTruthy()
+ expect(locked(button)).toBe(true);expect(reasonOf(button)).toBe('送信履歴を読み込んでいます。')
  fixture.model.loading=false;fixture.model.failed=true;rerender(<AdHistoryV8 />)
- expect(button.disabled).toBe(true);expect(screen.getByText('送信履歴を読み直してください。')).toBeTruthy();fireEvent.click(button)
+ expect(locked(button)).toBe(true);expect(reasonOf(button)).toBe('送信履歴を読み直してください。');fireEvent.click(button)
  fixture.model.failed=false;rerender(<AdHistoryV8 />)
- expect(button.disabled).toBe(true);expect(screen.getByText('書き出す送信履歴がありません。')).toBeTruthy()
+ expect(locked(button)).toBe(true);expect(reasonOf(button)).toBe('書き出す送信履歴がありません。')
 })
 it('前回の履歴が残っていても読込中と失敗中は書き出さない',()=>{
  fixture.model.logs=[{id:'sample',status:'pending',eventName:'見本',createdAt:'2026-11-01T00:00:00Z'}] as never[]
  fixture.model.loading=true;fixture.model.failed=false
  const {rerender}=render(<AdHistoryV8 />)
  const button=screen.getByRole('button',{name:'CSVで書き出す'}) as HTMLButtonElement
- expect(button.disabled).toBe(true)
+ expect(locked(button)).toBe(true)
  fixture.model.loading=false;fixture.model.failed=true;rerender(<AdHistoryV8 />)
- expect(button.disabled).toBe(true)
+ expect(locked(button)).toBe(true)
  fixture.model.failed=false;rerender(<AdHistoryV8 />)
- expect(button.disabled).toBe(false)
+ expect(locked(button)).toBe(false)
 })

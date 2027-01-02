@@ -126,3 +126,48 @@ test('きまりを止める窓に対象を示し、アカウント切替後の�
   old()
   expect(net.stopRule).not.toHaveBeenCalled()
 })
+
+const seeded = { id: 'mark_done', name: '対応済み', storedName: '解決済', color: '#10B981', displayOrder: 2, isDefault: false, version: 1, createdAt: '2026-08-01T00:00:00.000' }
+const nameField = async () => {
+  const input = await screen.findByPlaceholderText('例：要確認') as HTMLInputElement
+  await waitFor(() => expect(input.value).toBe('対応済み'))
+  return input
+}
+test('初めからのマークの色だけを変えても、見せている言葉を名前として保存しない', async () => {
+  net.list.mockReset().mockResolvedValue({ success: true, data: [seeded] })
+  net.update.mockReset().mockResolvedValue({ success: true, data: { ...seeded, color: '#2563D4', version: 2 } })
+  render(<MarkEditor markId="mark_done" />)
+  const input = await nameField()
+  fireEvent.click(screen.getByRole('radio', { name: '青' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(net.update).toHaveBeenLastCalledWith('mark_done', 'acc', expect.objectContaining({ name: '解決済', color: '#2563D4' })))
+  await waitFor(() => expect(input.value).toBe('対応済み'))
+})
+test('入れた名前を保存し、続けて保存しても同じ名前を送る', async () => {
+  net.list.mockReset().mockResolvedValue({ success: true, data: [seeded] })
+  const saved = Object.fromEntries(Object.entries(seeded).filter(([key]) => key !== 'storedName'))
+  net.update.mockReset().mockResolvedValue({ success: true, data: { ...saved, name: '完了', version: 2 } })
+  render(<MarkEditor markId="mark_done" />)
+  fireEvent.change(await nameField(), { target: { value: '完了' } })
+  const button = screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement
+  fireEvent.click(button)
+  await waitFor(() => expect(net.update).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
+  await waitFor(() => expect(net.update).toHaveBeenCalledTimes(2))
+  expect(net.update.mock.calls.map(call => (call[2] as { name: string }).name)).toEqual(['完了', '完了'])
+})
+test('ほかの人の保存を取り込んだ後も、見せている言葉を名前として保存しない', async () => {
+  net.list.mockReset().mockResolvedValue({ success: true, data: [seeded] })
+  net.update.mockReset().mockRejectedValueOnce({ status: 409, code: 'SUPPORT_MARK_VERSION_CONFLICT', data: { latest: { name: '解決済', color: '#EF4B55', displayOrder: 2, version: 2 } } })
+  render(<MarkEditor markId="mark_done" />)
+  const input = await nameField()
+  fireEvent.change(input, { target: { value: '完了' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  fireEvent.click(await screen.findByRole('button', { name: '違いを比べる' }))
+  fireEvent.click(within(await screen.findByRole('dialog', { name: '最新の保存と比べる' })).getByRole('button', { name: '最新を読み込んで続ける' }))
+  await waitFor(() => expect(input.value).toBe('対応済み'))
+  net.update.mockResolvedValue({ success: true, data: { ...seeded, version: 3 } })
+  fireEvent.click(screen.getByRole('button', { name: '保存する' }))
+  await waitFor(() => expect(net.update).toHaveBeenLastCalledWith('mark_done', 'acc', expect.objectContaining({ name: '解決済', expectedVersion: 2 })))
+})

@@ -37,6 +37,9 @@ import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/
  * 管理画面 の app/login/two-factor/page.tsx と同じ。見た目だけ絵どおりに1枚のカードへまとめた。
  */
 
+/** パスキーの有無の返事を待つ上限。過ぎたら6桁の入力を先に出し、ログインを止めない。 */
+const PASSKEY_LOOKUP_WAIT_MS = 5000
+
 /** 6 桁が違った時の 1 行。 */
 const WRONG_CODE_MESSAGE = 'コードが違います。今の数字を入れ直してください。'
 
@@ -68,13 +71,15 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   useEffect(() => {
     if (!challenge) return
     let cancelled = false
+    const slow = window.setTimeout(() => setPasskeyMode(mode => mode === 'checking' ? 'none' : mode), PASSKEY_LOOKUP_WAIT_MS)
     void requestPasskeyLoginOptions(challenge).then(response => response.json()).then((body: { success?: boolean; data?: { available?: boolean } }) => {
       if (cancelled) return
       const available = body.success === true && body.data?.available === true
       setHasPasskey(available)
-      setPasskeyMode(available ? 'available' : 'none')
-    }).catch(() => { if (!cancelled) setPasskeyMode('none') })
-    return () => { cancelled = true }
+      // 待ちきれず6桁を出した後に届いた時は、入力中の画面を替えず［パスキーを使う］だけを足す。
+      setPasskeyMode(mode => mode === 'checking' ? available ? 'available' : 'none' : mode)
+    }).catch(() => { if (!cancelled) setPasskeyMode('none') }).finally(() => window.clearTimeout(slow))
+    return () => { cancelled = true; window.clearTimeout(slow) }
   }, [challenge])
 
   const missingChallenge = ready && !challenge
@@ -175,6 +180,11 @@ export default function OpsTwoFactorV8({ scope = 'ops' }: { scope?: 'ops' | 'adm
   if (missingChallenge) return <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} flow={isAdmin ? 'plain' : undefined} title={isAdmin ? '二段階認証' : title} titleId="ops-two-factor-title">
     <AuthHelp>ログインの情報が見つかりませんでした。ログインからやり直してください。</AuthHelp>
     <Button variant="secondary" fullWidth href={backHref} onClick={clearTwoFactorChallenge}>ログインに戻る</Button>
+  </AuthPage></SaveErrorScope>
+
+  /* 方法が決まるまで6桁もパスキーも出さない。先に片方を出すと、一瞬で別の画面へ替わって見える。 */
+  if (passkeyMode === 'checking') return <SaveErrorScope errors={saveErrors}><AuthPage layout={scope} flow={isAdmin ? 'plain' : undefined} title="本人確認" titleId="ops-two-factor-title">
+    <p role="status" className={styles.status} data-tone="muted">確認の方法を調べています…</p>
   </AuthPage></SaveErrorScope>
 
   if (passkeyMode === 'available' && isAdmin) return (

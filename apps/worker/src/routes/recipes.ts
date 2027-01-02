@@ -55,6 +55,7 @@ const KIND_ALIASES: Record<string, CloneKind> = {
   auto_reply: 'auto_reply',
   '自動応答': 'auto_reply',
   friend_add_rule: 'friend_add_rule',
+  '友だち追加URLの決まり': 'friend_add_rule',
   '友だち追加時のルール': 'friend_add_rule',
 };
 

@@ -121,7 +121,7 @@ export default function MediaVerificationCard({ rows, canEdit, lockedReason, tim
                     確認ページを開く
                   </Button>
                 ) : null}
-                <span className={styles.verifyHint}><TruncatedText value={hint(row)} /></span>
+                <span className={styles.verifyHint}>{hint(row)}</span>
               </span>
               <span className={styles.verifyMeta}>{meta(item, now, timezone)}</span>
             </li>

@@ -6,7 +6,7 @@ import type { StaffMember } from '@line-crm/shared'
 import { forgetStaffIdentity, readStaffIdentity, rememberStaffIdentity } from '@/lib/staff-identity-state'
 import { forgetSessionSnapshot, rememberSessionSnapshot } from '@/lib/session-snapshot'
 const account = vi.hoisted(() => ({ selectedAccountId: 'account-a', loading: false }))
-const calls = vi.hoisted(() => ({ update: vi.fn(), add: vi.fn(), reorder: vi.fn(), duplicate: vi.fn(), remove: vi.fn(), listActions: vi.fn(), removeAction: vi.fn(), createAction: vi.fn() }))
+const calls = vi.hoisted(() => ({ update: vi.fn(), add: vi.fn(), reorder: vi.fn(), duplicate: vi.fn(), remove: vi.fn(), listActions: vi.fn(), removeAction: vi.fn(), createAction: vi.fn(), moveAction: vi.fn() }))
 const notify = vi.hoisted(() => vi.fn())
 vi.mock('@/components/shared/toast', () => ({ notifyToast: notify }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => account }))
@@ -18,7 +18,7 @@ vi.mock('@/lib/api', async original => {
   const actual = await original<typeof import('@/lib/api')>()
   return { ...actual, api: { ...actual.api, scenarios: { ...actual.api.scenarios,
     updateStep: calls.update, addStep: calls.add, reorderSteps: calls.reorder, duplicateStep: calls.duplicate, deleteStep: calls.remove,
-    actions: { ...actual.api.scenarios.actions, list: calls.listActions, remove: calls.removeAction, create: calls.createAction },
+    actions: { ...actual.api.scenarios.actions, list: calls.listActions, remove: calls.removeAction, create: calls.createAction, update: calls.moveAction },
   } } }
 })
 import { useScenarioStepActions } from './use-scenario-step-actions'
@@ -115,22 +115,23 @@ it('更新応答後に権限が外れると動作の付け替えと下書き削�
   await act(async () => { pending.resolve({success:true}); await task })
   expect(calls.update).toHaveBeenCalledTimes(1); expect(calls.listActions).not.toHaveBeenCalled(); expect(calls.removeAction).not.toHaveBeenCalled(); expect(p.stepDraft.clear).not.toHaveBeenCalled()
 })
-it.each(['list','remove'] as const)('選択肢の動作の%sの後に権限が外れると、次の書き込みは0', async phase => {
+it.each(['list','move'] as const)('選択肢の動作の%sの後に権限が外れると、次の書き込みは0', async phase => {
   const pending=deferred<unknown>(); const rows=[{id:'action-a',hook:'choice_selected',stepId:'step-1',choiceIndex:0,actionType:'add_tag',config:{tagId:'tag-a'}}]
   calls.listActions.mockResolvedValue({success:true,data:rows})
-  if (phase==='list') calls.listActions.mockReturnValue(pending.promise); else calls.removeAction.mockReturnValue(pending.promise)
+  if (phase==='list') calls.listActions.mockReturnValue(pending.promise); else calls.moveAction.mockReturnValue(pending.promise)
   const p=props(); const view=renderHook(() => useScenarioStepActions(p)); let task!: Promise<unknown>
   await act(async () => { task=view.result.current.handleSaveStep(); await Promise.resolve() })
-  expect(phase==='list'?calls.listActions:calls.removeAction).toHaveBeenCalledTimes(1)
+  expect(phase==='list'?calls.listActions:calls.moveAction).toHaveBeenCalledTimes(1)
   act(() => readProxy()); await act(async () => { pending.resolve({success:true,data:phase==='list'?rows:undefined}); await task })
   if(phase==='list') expect(calls.removeAction).not.toHaveBeenCalled()
   expect(calls.createAction).not.toHaveBeenCalled(); expect(p.stepDraft.clear).not.toHaveBeenCalled(); expect(p.setShowStepForm).not.toHaveBeenCalledWith(false)
 })
-it('正しい編集者の質問更新は既存の動作を削除して同じ内容でつなぎ直す', async () => {
+it('正しい編集者の質問更新は既存の動作IDを保って選択肢だけを変える', async () => {
   calls.listActions.mockResolvedValue({success:true,data:[{id:'action-a',hook:'choice_selected',stepId:'step-1',choiceIndex:0,actionType:'add_tag',config:{tagId:'tag-a'}}]})
   const p=props(); const view=renderHook(() => useScenarioStepActions(p)); await invoke(view.result.current.handleSaveStep)
-  expect(calls.removeAction).toHaveBeenCalledWith('scenario-a','action-a')
-  expect(calls.createAction).toHaveBeenCalledWith('scenario-a',expect.objectContaining({choiceIndex:1,config:{tagId:'tag-a'}}))
+  expect(calls.removeAction).not.toHaveBeenCalled()
+  expect(calls.moveAction).toHaveBeenCalledWith('scenario-a','action-a',{choiceIndex:1})
+  expect(calls.createAction).not.toHaveBeenCalled()
   expect(p.stepDraft.clear).toHaveBeenCalledTimes(1); expect(p.setShowStepForm).toHaveBeenCalledWith(false)
 })
 
@@ -208,3 +209,14 @@ it.each(['question', 'content'] as const)('既存の%sの問題は従来の欄�
   expect(calls.add).not.toHaveBeenCalled()
   view.unmount()
 })
+
+it('選択肢の動作の付け替えに失敗しても元の動作を削除しない', async () => {
+  calls.listActions.mockResolvedValue({ success: true, data: [{ id: 'old', hook: 'choice_selected', stepId: 'step-1', choiceIndex: 0, actionType: 'reminder', config: { reminderId: 'stopped' }, sortOrder: 0, repeatOnRefire: true }] });
+  calls.moveAction.mockResolvedValue({ success: false, error: 'リマインダを選び直してください' });
+  const p = props();
+  const view = renderHook(() => useScenarioStepActions(p));
+  await invoke(view.result.current.handleSaveStep);
+  expect(calls.moveAction).toHaveBeenCalledWith('scenario-a', 'old', { choiceIndex: 1 });
+  expect(calls.removeAction).not.toHaveBeenCalled();
+  expect(p.setStepError).toHaveBeenCalledWith(expect.stringContaining('付け替えに失敗'));
+});

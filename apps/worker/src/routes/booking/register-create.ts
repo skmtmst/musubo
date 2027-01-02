@@ -134,6 +134,7 @@ booking.post('/api/booking/admin/bookings', requireRole('owner', 'admin', 'staff
   }
   const sendLineConfirmation = Boolean(friendId)
     && (policyPatch.send_line_confirmation ?? body.send_line_confirmation ?? true);
+  if (c.get('impersonation') && (sendLineConfirmation)) return c.json({ success: false, error: '代理ログイン中はお客さまへの通知を送信できません。通知をオフにして保存してください' }, 403);
   const sendDayBefore = Boolean(friendId) && (policyPatch.day_before ?? true);
   const sendHoursBefore = Boolean(friendId) && (policyPatch.hours_before ?? true);
   const idempotencySubject = friendId ?? `booking-customer:${bookingCustomerId}`;

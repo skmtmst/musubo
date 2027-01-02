@@ -53,7 +53,7 @@ it('［キャンセル］では保存せずに閉じる（答えかけなら確�
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
   // 答えかけのときは、消してよいかを確かめてから閉じる。
   expect(onClose).not.toHaveBeenCalled()
-  fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+  fireEvent.click(await screen.findByRole('button', { name: '保存せずに閉じる' }))
   await waitFor(() => expect(onClose).toHaveBeenCalled())
   expect(net.save).not.toHaveBeenCalled()
 })

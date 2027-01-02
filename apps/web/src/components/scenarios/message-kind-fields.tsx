@@ -88,7 +88,7 @@ export function messageKindProblem(kind: MessageKind, state: MessageKindState): 
     }
     case 'video': {
       const v = state.video
-      if (!v.originalContentUrl.trim() || !v.previewImageUrl.trim()) return '動画のURLとサムネイル画像のURLを入力してください'
+      if (!v.originalContentUrl.trim() || !v.previewImageUrl.trim()) return '動画とプレビュー画像を入れてください'
       return null
     }
     case 'audio': {

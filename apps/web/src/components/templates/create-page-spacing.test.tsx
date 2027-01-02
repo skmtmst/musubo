@@ -27,13 +27,11 @@ const read = (path: string) => readFileSync(join(WEB, path), 'utf8')
 afterEach(() => { cleanup(); verifiedStaffRole(null) })
 
 describe('作成の型の余白の口', () => {
-  it('タブが区切りを持つ見出しだけ線を外す口を渡し、既定へ戻せる', () => {
-    const { container, rerender } = render(<CreatePage title="編集" dirty={false} separator="none" steps={<div>タブ</div>} footerActions={null}>本文</CreatePage>)
-    expect(container.querySelector('[data-template-region="heading"]')!.getAttribute('data-heading-separator')).toBe('none')
-    expect(container.querySelector('[data-template-region="steps"]')!.textContent).toBe('タブ')
-    rerender(<CreatePage title="作成" dirty={false} footerActions={null}>本文</CreatePage>)
-    expect(container.querySelector('[data-template-region="heading"]')!.hasAttribute('data-heading-separator')).toBe(false)
-    expect(container.querySelector('[data-template-region="content"]')!.textContent).toBe('本文')
+  it('題・手順・本文の順に出す', () => {
+    const { container } = render(<CreatePage title="編集" dirty={false} steps={<div>タブ</div>} footerActions={null}>本文</CreatePage>)
+    const regions = [...container.querySelectorAll('[data-template-region]')].map((node) => node.getAttribute('data-template-region'))
+    expect(regions.indexOf('heading')).toBeLessThan(regions.indexOf('steps'))
+    expect(regions.indexOf('steps')).toBeLessThan(regions.indexOf('content'))
   })
 
   it('渡さなければ型の既定（印を出さない）', () => {

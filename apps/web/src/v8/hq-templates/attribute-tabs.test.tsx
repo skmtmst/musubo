@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * 統括の友だち属性：上の4つのタブ・?tab= の読み書き・受け口の無いタブの1行・
+ * 統括の友だち属性：上の3つのタブ・?tab= の読み書き・
  * タグの数の帯（未使用・整理の候補）と使用状態・付け方の絞り込み。
  */
 import React, { act } from 'react'
@@ -55,9 +55,9 @@ afterEach(() => {
 })
 
 describe('統括の友だち属性の上のタブ', () => {
-  it('店と同じ4つのタブを出し、タグのタブでは一覧を出す', async () => {
+  it('統括から配れる3つのタブだけを出し、タグのタブでは一覧を出す', async () => {
     await render()
-    for (const label of ['タグ', '友だち情報欄', '対応マーク', '保存した検索']) expect(tabButton(label)).toBeTruthy()
+    expect([...document.querySelectorAll('[role="tab"]')].map((el) => el.textContent?.trim())).toEqual(['タグ', '友だち情報欄', '対応マーク'])
     expect(tabButton('タグ')?.getAttribute('aria-selected')).toBe('true')
     expect(document.body.textContent).toContain('VIP')
   })
@@ -68,7 +68,6 @@ describe('統括の友だち属性の上のタブ', () => {
     expect(replace).toHaveBeenCalledWith('/hq/friend-attributes?tab=fields', { scroll: false })
     expect(tabButton('友だち情報欄')?.getAttribute('aria-selected')).toBe('true')
     expect(window.location.search).toBe('?tab=fields')
-    expect(document.body.textContent).not.toContain('VIP')
   })
 
   it('開いたときの ?tab=marks を読む', async () => {
@@ -76,6 +75,13 @@ describe('統括の友だち属性の上のタブ', () => {
     await render()
     expect(tabButton('対応マーク')?.getAttribute('aria-selected')).toBe('true')
     expect(window.location.search).toBe('?tab=marks')
+  })
+
+  it('前の「保存した検索」の URL は、タグの一覧を開く', async () => {
+    window.history.replaceState(null, '', '/hq/friend-attributes?tab=searches')
+    await render()
+    expect(tabButton('タグ')?.getAttribute('aria-selected')).toBe('true')
+    expect(document.body.textContent).toContain('VIP')
   })
 
   it('テンプレートなどほかの種類には友だち属性のタブを出さない', async () => {
@@ -86,7 +92,7 @@ describe('統括の友だち属性の上のタブ', () => {
   it('知らない ?tab= はタグ', () => {
     expect(attributeTabOf('x')).toBe('tags')
     expect(attributeTabOf(null)).toBe('tags')
-    expect(attributeTabOf('searches')).toBe('searches')
+    expect(attributeTabOf('marks')).toBe('marks')
   })
 })
 

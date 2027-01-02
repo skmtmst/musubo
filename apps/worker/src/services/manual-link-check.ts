@@ -150,7 +150,7 @@ export async function notifyBrokenManualLinks(
         */
         sourceEventId: `manual_link_broken:${key}`,
         message: `マニュアルのリンクが開けなくなっています（${key}）。` +
-          '正本表の管理画面で URL を直してください',
+          'マニュアルの対応表で URL を直してください',
         executionMode: 'automatic',
       });
     }

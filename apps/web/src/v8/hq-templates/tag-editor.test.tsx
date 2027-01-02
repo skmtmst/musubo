@@ -29,10 +29,10 @@ describe('統括の V8 タグ編集と保存先', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '新しいフォルダの名前' }), { target: { value: '未完成の分類' } })
     fireEvent.pointerDown(document.body)
     fireEvent.click(getPageAction({ name: label }))
-    expect(await screen.findByRole('button', { name: 'フォルダを破棄して保存' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '保存せずに閉じる' })).toBeTruthy()
     expect(save).not.toHaveBeenCalled()
     expect(draft).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'フォルダを破棄して保存' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
     await waitFor(() => expect(label === '下書きを保存' ? draft : save).toHaveBeenCalledOnce())
   })
 

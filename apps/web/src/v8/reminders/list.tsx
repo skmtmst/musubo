@@ -1223,7 +1223,7 @@ export default function RemindersListV8() {
 
   return (
     <SaveErrorScope errors={saveErrors}>
-      <ListPage heightMode="content" createPlacement="narrow-heading" skeleton
+      <ListPage heightMode="content" skeleton
         boardId={narrow ? 'Iffil' : 'apLqS'} headingSize="regular" title="リマインダ"
         help="予約日時・誕生日・契約終了日などの「基準日」を決めて、その前や後に自動で送ります。"
         readOnly={role !== null && !canEdit}

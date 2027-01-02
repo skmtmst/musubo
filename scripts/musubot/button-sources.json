@@ -88,6 +88,7 @@
   "components": [
     "components/app-shell.tsx",
     "components/feature-disabled-gate.tsx",
+    "components/feature-turn-on-dialog.tsx",
     "components/flex-preview.tsx",
     "components/session-lost-notice.tsx",
     "components/store-selection-gate.tsx",
@@ -375,6 +376,7 @@
     "components/ui/notification-switch.tsx"
   ],
   "lib": [
+    "lib/entry-rule-paths.ts",
     "lib/menu.ts",
     "lib/mobile-shell.ts",
     "lib/unsaved-leave-dialog.tsx"
@@ -641,10 +643,12 @@
     "v8/forms/list.tsx"
   ],
   "v8-friend-add": [
+    "v8/friend-add/common.tsx",
     "v8/friend-add/editor-actions-preview.tsx",
     "v8/friend-add/editor-basic-routes.tsx",
     "v8/friend-add/editor-message.tsx",
     "v8/friend-add/editor.tsx",
+    "v8/friend-add/entry-rules-section.tsx",
     "v8/friend-add/list.tsx"
   ],
   "v8-friend-add-publish": [
@@ -665,11 +669,12 @@
     "v8/friend-detail/forms-tab.tsx",
     "v8/friend-detail/history-tab.tsx",
     "v8/friend-detail/info-tab.tsx",
-    "v8/friend-detail/miles-tab.tsx",
+    "v8/friend-detail/miles-statement.tsx",
     "v8/friend-detail/overview-tab.tsx",
     "v8/friend-detail/reminders-tab.tsx",
     "v8/friend-detail/rich-menu-tab.tsx",
     "v8/friend-detail/scenario-tab.tsx",
+    "v8/friend-detail/stamps-tab.tsx",
     "v8/friend-detail/timeline.ts"
   ],
   "v8-friends": [
@@ -748,7 +753,6 @@
   "v8-hq-templates": [
     "v8/hq-templates/account-picker.tsx",
     "v8/hq-templates/attribute-distribution.tsx",
-    "v8/hq-templates/attribute-tabs.tsx",
     "v8/hq-templates/attributes.tsx",
     "v8/hq-templates/console.tsx",
     "v8/hq-templates/detail.tsx",
@@ -774,6 +778,7 @@
     "v8/inbox-chat/inbox-empty-guide.tsx",
     "v8/inbox-chat/inbox-list-view.tsx",
     "v8/inbox-chat/inbox-reply-composer.tsx",
+    "v8/inbox-chat/inbox-sort-menu.tsx",
     "v8/inbox-chat/instagram-conversation.tsx",
     "v8/inbox-chat/mobile-talk-screen.tsx",
     "v8/inbox-chat/routing-drawer.tsx",
@@ -807,12 +812,14 @@
     "v8/inflow-links/genre-dialog.tsx",
     "v8/inflow-links/list.tsx",
     "v8/inflow-links/new/create.tsx",
+    "v8/inflow-links/new/stopped-published-dialog.tsx",
     "v8/inflow-links/poster-dialog.tsx",
     "v8/inflow-links/ref-orders.tsx",
     "v8/inflow-links/register-route-dialog.tsx",
     "v8/inflow-links/site-script.tsx"
   ],
   "v8-line-notifications": [
+    "v8/line-notifications/mail-unavailable-notice.tsx",
     "v8/line-notifications/operator-edit.tsx"
   ],
   "v8-log-record": [
@@ -987,6 +994,8 @@
     "v8/restaurant/inventory/media-verification-card.tsx",
     "v8/restaurant/inventory/rules.tsx",
     "v8/restaurant/inventory/stock.tsx",
+    "v8/restaurant/line-followup/card-fields.tsx",
+    "v8/restaurant/line-followup/feature-gate.tsx",
     "v8/restaurant/line-followup/followup-board.tsx",
     "v8/restaurant/line-followup/followup-editor.tsx",
     "v8/restaurant/line-followup/followup-template-picker.tsx",
@@ -1015,6 +1024,7 @@
     "v8/restaurant/store-new/store-new.tsx",
     "v8/restaurant/store-new/terms-body.tsx",
     "v8/restaurant/tables/auto-assignment-dialog.tsx",
+    "v8/restaurant/tables/table-detail.tsx",
     "v8/restaurant/tables/table-row-actions.tsx",
     "v8/restaurant/tables/tables.tsx",
     "v8/restaurant/terms/terms.tsx"
@@ -1070,14 +1080,12 @@
   "v8-settings": [
     "v8/settings/accounts/accounts.tsx",
     "v8/settings/booking-media/screen.tsx",
-    "v8/settings/connections/booking-site-connect.tsx",
     "v8/settings/connections/list.tsx",
     "v8/settings/connections/mail-connect.tsx",
     "v8/settings/connections/mail-forward-steps.tsx",
     "v8/settings/connections/mail-login-steps.tsx",
     "v8/settings/connections/screen.tsx",
     "v8/settings/connections/shopify-connect.tsx",
-    "v8/settings/connections/store-choice.tsx",
     "v8/settings/connections/stripe-connect.tsx",
     "v8/settings/connections/uber-direct-connect.tsx",
     "v8/settings/customer-look/screen.tsx",
@@ -1133,6 +1141,7 @@
     "v8/style-dashboard/style-dashboard.tsx",
     "v8/style-dashboard/today-check.tsx",
     "v8/style-dashboard/today-list.tsx",
+    "v8/style-dashboard/upcoming-customers.tsx",
     "v8/style-dashboard/use-style-dashboard.ts"
   ],
   "v8-tag-edit": [
@@ -1180,7 +1189,8 @@
     "v8/templates/list-dialogs.tsx",
     "v8/templates/list-table.tsx",
     "v8/templates/list.tsx",
-    "v8/templates/question-new.tsx"
+    "v8/templates/question-new.tsx",
+    "v8/templates/use-asset-bulk.ts"
   ],
   "v8-visit-stamps": [
     "v8/visit-stamps/card-parts.tsx",

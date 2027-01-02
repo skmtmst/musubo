@@ -12,6 +12,7 @@ export function serialize(row: EntryRoute) {
     redirectUrl: row.redirect_url,
     poolId: row.pool_id,
     introTemplateId: row.intro_template_id,
+    introTemplateName: row.intro_template_name ?? null,
     couponAssetId: row.coupon_asset_id ?? null,
     couponEnabled: row.coupon_enabled === 1,
     couponAudience: row.coupon_audience ?? 'new_friends',

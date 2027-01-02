@@ -1,11 +1,29 @@
-import { interpolationDefinitionToken } from '@line-crm/shared';
+import { interpolationDefinitionToken, RESTAURANT_FOLLOWUP_VARIABLES } from '@line-crm/shared';
 import { mapHqInterpolationReferences } from './hq-references.js';
 import { getFriendFieldsForScope, listFormAnswerDefinitions, formAnswerBlocks, evaluateCommonVarRowAt } from '@line-crm/db';
-import { RECIPIENT_RESERVATION_KEYS, formAnswerInterpolationToken, parseFormAnswerInterpolation, isPerRecipientInterpolation, type InterpolationCandidate, type InterpolationCandidatesRequest, type InterpolationCandidatesResponse } from '@line-crm/shared';
+import { RECIPIENT_RESERVATION_KEYS, formAnswerInterpolationToken, parseFormAnswerInterpolation, isPerRecipientInterpolation, type InterpolationCategory, type InterpolationSurface, type InterpolationCandidate, type InterpolationCandidatesRequest, type InterpolationCandidatesResponse } from '@line-crm/shared';
 import { accountFeatureAvailability } from '../../services/feature-enforcement.js';
 
-// 本人別resolverまで接続された経路。候補の表示だけでは開放しない。
-const RECIPIENT_RESOLVED_SURFACES = ['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply','reminder'];
+// 送信時に本人別の厳格解決を通る種類だけを公開する。
+const PERSONAL: readonly InterpolationCategory[] = ['name','store','date','friend_field','common_var','form_answer','reservation'];
+const SURFACE_CATEGORIES: Record<InterpolationSurface, readonly InterpolationCategory[]> = {
+  broadcast: PERSONAL, quick_send: PERSONAL, template: PERSONAL,
+  chat: PERSONAL, chat_schedule: PERSONAL, mobile_chat: PERSONAL,
+  scenario_first_step: PERSONAL, scenario_step: PERSONAL, auto_reply: PERSONAL,
+  // 追加した直後の人は回答も予約も持たない。入れると、あいさつそのものが届かなくなる。
+  friend_add: PERSONAL.filter(category=>category!=='form_answer'&&category!=='reservation'), reminder: PERSONAL, restaurant_followup: PERSONAL,
+  ec_auto_line: [], form_reply: PERSONAL, scenario_question: PERSONAL,
+  automation: PERSONAL, rich_menu: PERSONAL, friend_direct: PERSONAL,
+  hq_broadcast: PERSONAL, hq_template: PERSONAL, hq_delivery: PERSONAL,
+  nen_campaign: [], booking_notice: [], mileage_notification: [],
+};
+const UNSUPPORTED_REASON: Partial<Record<InterpolationSurface, string>> = {
+  friend_add: '友だちになったばかりの人には回答も予約もまだ無く、入れるとあいさつが届かないため選べません。',
+  ec_auto_line: 'この自動LINEは保存した文面をそのまま送るため、差し込みを置き換えられません。差し込みが必要な文面は一斉配信から送ってください。',
+  nen_campaign: 'この配信は記事の本文として送るため、差し込みを置き換えられません。一斉配信から送ってください。',
+  booking_notice: '予約通知は決まった通知文を送ります。文面を指定する場合はリマインダを使ってください。',
+  mileage_notification: 'この通知では差し込みの置き換えを行いません。個別トークから送ってください。',
+};
 
 export async function interpolationCandidates(db: D1Database, request: InterpolationCandidatesRequest, access: {
   tenantId: string; fields: boolean; forms: boolean; commonVars: boolean;
@@ -15,8 +33,8 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   const candidates: InterpolationCandidate[] = [];
   const add = (candidate: Omit<InterpolationCandidate, 'perRecipient'>) => {
     const name = candidate.token.slice(2,-2).trim();
-    const connected = hq || RECIPIENT_RESOLVED_SURFACES.includes(surface);
-    const pending = !connected && candidate.disabledReason === null ? {code:'resolver_pending' as const,message:'この送信経路への接続を準備しています'} : candidate.disabledReason;
+    const connected = SURFACE_CATEGORIES[surface].includes(candidate.category);
+    const pending = !connected && candidate.disabledReason === null ? {code:'unsupported_surface' as const,message:UNSUPPORTED_REASON[surface] ?? 'この種類の情報は、この送信方法では置き換えられません。個別トークから送ってください。'} : candidate.disabledReason;
     candidates.push({...candidate, perRecipient:isPerRecipientInterpolation(name), disabledReason:media === 'line' ? pending : {code:'unsupported_media',message:'この媒体の本人対応と差し込み送信にはまだ対応していません'}});
   };
   const builtin = (key:string,label:string,category:InterpolationCandidate['category'],type:InterpolationCandidate['type'],example:string) => add({
@@ -29,10 +47,17 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
   const reservationEnabled = await available('booking') || await available('events') || await available('restaurant_test');
   const reservationLabels:Record<string,string>={reservation_datetime:'予約の日時',course_name:'予約のメニュー（コース）',menu_name:'予約のメニュー',staff_name:'予約の担当者',guest_count:'予約の人数',meet_url:'オンライン相談のURL'};
   for(const key of RECIPIENT_RESERVATION_KEYS) {
-    const connected=RECIPIENT_RESOLVED_SURFACES.includes(surface);
+    const connected=SURFACE_CATEGORIES[surface].includes('reservation');
     add({id:`${accountId}:reservation:${key}`,token:`{{reservation.${key}}}`,label:reservationLabels[key],category:'reservation',type:key==='guest_count'?'number':key==='meet_url'?'url':key==='reservation_datetime'?'datetime':'text',
       source:{kind:'reservation',accountId},example:key==='guest_count'?'2':key==='reservation_datetime'?'2027年1月1日 10:00':key==='meet_url'?'https://meet.google.com/sample-only':'見本の予約情報',
-      disabledReason:!reservationEnabled?{code:'feature_disabled',message:'予約機能が有効な店で選んでください'}:connected?null:{code:'resolver_pending',message:'この送信経路の予約差し込みは接続準備中です'}});
+      disabledReason:!reservationEnabled?{code:'feature_disabled',message:'予約機能が有効な店で選んでください'}:connected?null:{code:'unsupported_surface',message:UNSUPPORTED_REASON[surface] ?? '予約の差し込みはリマインダから送ってください。'}});
+  }
+  // 来店フォローの3つの送り手すべてで値が入り、空にならない項目だけを選ばせる。
+  if (surface === 'restaurant_followup' && media === 'line' && reservationEnabled) {
+    for (const key of ['restaurant_visit_summary','restaurant_visit_date','restaurant_visit_time'] as const) {
+      const {label,sample}=RESTAURANT_FOLLOWUP_VARIABLES[key];
+      candidates.push({id:`${accountId}:reservation:${key}`,token:`{{var.${key}}}`,label,category:'reservation',type:'text',source:{kind:'reservation',accountId},example:sample,perRecipient:true,disabledReason:null});
+    }
   }
   if (surface !== 'reminder') {
     for (const [format,label,example] of [
@@ -71,7 +96,7 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
       add({id:`${accountId}:answer:${form.id}:${block.id}`,token:formAnswerInterpolationToken(form.id,block.id),label:`${form.name}：${block.label}`,category:'form_answer',
         type:block.type === 'file'?'attachment':block.type === 'checkbox'?'multi_select':block.type === 'date'?'date':block.type === 'rating'?'number':'text',
         source:{kind:'form_block',accountId,formId:form.id,blockId:block.id},example:block.type === 'file'?null:'見本の回答',
-        disabledReason:block.type === 'file'?{code:'private_attachment',message:'非公開の添付は文字や公開URLに変換できません'}:block.type === 'booking'?{code:'context_required',message:'予約の値は予約の種類から選んでください'}:RECIPIENT_RESOLVED_SURFACES.includes(surface)?null:{code:'resolver_pending',message:'この送信経路の回答差し込みは接続準備中です'}});
+        disabledReason:block.type === 'file'?{code:'private_attachment',message:'非公開の添付は文字や公開URLに変換できません'}:block.type === 'booking'?{code:'context_required',message:'予約の値は予約の種類から選んでください'}:SURFACE_CATEGORIES[surface].includes('form_answer')?null:{code:'unsupported_surface',message:UNSUPPORTED_REASON[surface] ?? '回答の差し込みは個別トークから送ってください。'}});
     }
   }
   if(hq) for(const candidate of candidates) {
@@ -83,5 +108,5 @@ export async function interpolationCandidates(db: D1Database, request: Interpola
     }));
     if(candidate.targetSupport.some(target=>!target.supported))candidate.disabledReason={code:'mapping_required',message:'配布先に未対応の店があります。項目の対応を設定するか、その店を外してください'};
   }
-  return {accountId,surface,media,targetAccountIds:request.targetAccountIds??[accountId],candidates,capabilities:{dateOffset:media==='line'&&(hq||['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply'].includes(surface)),daysUntil:media==='line'&&(hq||['chat','chat_schedule','mobile_chat','broadcast','template','scenario_first_step','scenario_step','auto_reply'].includes(surface))}};
+  return {accountId,surface,media,targetAccountIds:request.targetAccountIds??[accountId],candidates,capabilities:{dateOffset:media==='line'&&(surface!=='reminder'&&SURFACE_CATEGORIES[surface].includes('date')),daysUntil:media==='line'&&(surface!=='reminder'&&SURFACE_CATEGORIES[surface].includes('date'))}};
 }

@@ -2,6 +2,8 @@ import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import { logger } from '@line-crm/shared/server';
 import { serialize } from './entry-route-display.js';
 import { inputError, inputJsonBoundary } from '../lib/input-errors.js';
+import { firstMessageSelectionError } from '../services/entry-first-message.js';
+import { getVisibleLineAccountScope } from '../services/account-access.js';
 import { availableEntryCoupon } from '../services/entry-route-coupon.js';
 import { createQrImage, QrInputError } from '../lib/qr-response.js';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -65,6 +67,13 @@ async function couponSettingsError(db: D1Database, body: {
     if (!assetId || !accountId || !await availableEntryCoupon(db, assetId, accountId)) return 'このアカウントで利用できる公開中のクーポンを選んでください';
   }
   return null;
+}
+
+/** 別の物を選んだ時だけ確かめる。いま使えない物を選んだままでも、ほかの項目の保存は止めない。 */
+async function introTemplateError(c: Context<Env>, id: string | null | undefined, accountId: string | null, current?: string | null): Promise<string | null> {
+  if (!id || id === current) return null;
+  const scope = await getVisibleLineAccountScope(c.env.DB, c.get('staff'));
+  return firstMessageSelectionError(c.env.DB, id, accountId, scope.canSeeUnassigned);
 }
 
 function serializeGenre(row: EntryRouteGenre) {
@@ -249,6 +258,8 @@ entryRoutes.post('/api/entry-routes', requireEntryRouteManagement(), inputJsonBo
     const tenantId = staff.tenantId ?? DEFAULT_TENANT_ID;
     const couponError = await couponSettingsError(c.env.DB, body, lineAccountId);
     if (couponError) return c.json({ success: false, error: couponError }, 400);
+    const messageError = await introTemplateError(c, body.introTemplateId, lineAccountId);
+    if (messageError) return inputError(c, { success: false, error: messageError }, 400, ['introTemplateId']);
     const row = await createEntryRoute(c.env.DB, { ...body, refCode, name, genre, tenantId, lineAccountId });
     return c.json({ success: true, data: serialize(row) }, 201);
   } catch (err) {
@@ -321,6 +332,8 @@ entryRoutes.patch('/api/entry-routes/:id', requireEntryRouteManagement(), inputJ
       const couponError = await couponSettingsError(c.env.DB, body, existing.line_account_id ?? null, existing);
       if (couponError) return c.json({ success: false, error: couponError }, 400);
     }
+    const messageError = await introTemplateError(c, body.introTemplateId, existing.line_account_id ?? null, existing.intro_template_id);
+    if (messageError) return inputError(c, { success: false, error: messageError }, 400, ['introTemplateId']);
     delete body.refCode;
     if (typeof body.genre === 'string') body.genre = body.genre.trim();
     if (body.name !== undefined) body.name = body.name.trim();

@@ -113,4 +113,25 @@
   line-height: var(--tpl-rsv-fact-lh);
   overflow-wrap: anywhere;
 }
+
+/* 表の列の中の1行。札は縮めず、長い文だけを省く。 */
+.headlineRow[data-single-line],
+.sourcesRow[data-single-line],
+.sourcesRow[data-single-line] .sourceItem {
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+
+.headlineRow[data-single-line] > .dangerText,
+.cautionText[data-single-line],
+.sourcesRow[data-single-line] .sourceItem {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.headlineRow[data-single-line] > :not(.dangerText),
+.sourcesRow[data-single-line] .sourceItem > :first-child {
+  flex: none;
+}
 }

@@ -29,6 +29,17 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * 口・公開の決まりは BEHAVIOR.md。
  */
 
+/** 公開を止めている確認の項目を、足りないことが分かる文にする。見出しは「できている」形なので、そのままつなげない。 */
+const PUBLISH_BLOCKERS: Record<string, string> = {
+  video_ready: '動画の準備ができていません。',
+  form_active: '申込フォームが公開されていません。',
+  cta_range: '案内ボタンが無いか、表示する時刻・URLが正しくありません。',
+  delivery_schedule: '配信枠が1件もありません。',
+  notification_duplicates: '同じ人への通知が重なっています。',
+  action_dependencies: '視聴後アクションで使う物が見つかりません。',
+}
+const publishBlocker = (check: { key: string; label: string }) => PUBLISH_BLOCKERS[check.key] ?? `${check.label}がまだです。`
+
 const FLAGS = ['registrationEnabled', 'dayBeforeEnabled', 'hourBeforeEnabled', 'startEnabled', 'missedEnabled', 'completedEnabled'] as const
 
 export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditContext; chromeFor: (primary: ReactNode) => WizardChrome; inFlightOps?: Set<string> }) {
@@ -48,7 +59,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
   const [notifyConfirm, setNotifyConfirm] = useState(false)
   const testRecipients = useTestRecipients(webinar.id, notifyConfirm)
   const [notifyCount, setNotifyCount] = useState<{ on: number; missedOff: boolean } | null>(null)
-  const [notifyState, setNotifyState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [notifyState, setNotifyState] = useState<'loading' | 'ready' | 'unset' | 'error'>('loading')
   const [notifyAttempt, setNotifyAttempt] = useState(0)
   const requestId = useRef(0)
   const lock = useRef(false)
@@ -80,6 +91,8 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     setNotifyState('loading')
     void webinarApi.notifications(webinar.id).then((response) => {
       const settings = response.data.settings
+      // 読めた上で null は「まだ決めていない」。読めなかった時（失敗・形が違う）とは分ける。
+      if (settings === null) { if (active) setNotifyState('unset'); return }
       if (!settings) throw new Error('notifications_unavailable')
       if (active) { setNotifyCount({ on: FLAGS.filter((flag) => settings[flag]).length, missedOff: !settings.missedEnabled }); setNotifyState('ready') }
     }).catch(() => { if (active) { setNotifyCount(null); setNotifyState('error') } })
@@ -124,7 +137,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     const publishKey = `${targetId}:publish`
     if (!canPublish || lock.current || opsSet.has(publishKey)) return
     if (state === 'ready' && failed.length > 0) {
-      setPublishError(`このままでは公開できません：${failed.map((check) => `${check.label}がまだです。`).join('・')}`)
+      setPublishError(`このままでは公開できません：${failed.map(publishBlocker).join('')}`)
       return
     }
     if (!validation) return
@@ -156,7 +169,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     ['開催形式', editor.deliveryKind === 'scheduled' ? '日時指定・開催回あり' : editor.deliveryKind === 'external' ? '外部の動画' : 'オンデマンド・いつでも視聴'],
     ['公開期間', publicationStateLabel(webinar.publicationState, webinar.publicationStartsAt, webinar.publicationEndsAt) ?? '—（公開期間は未設定）'],
     ['案内ボタン', ctx.ctaCount > 0 ? `${formatNumber(ctx.ctaCount)}件` : emptyValue('unconfigured')],
-    ['通知', notifyCount === null ? (notifyState === 'error' ? '通知設定を確認できません' : '読み込み中…') : `${notifyCount.on} つ${notifyCount.missedOff ? '（見逃し案内は止めている）' : ''}`],
+    ['通知', notifyCount === null ? (notifyState === 'error' ? '通知設定を確認できません' : notifyState === 'unset' ? '未設定' : '読み込み中…') : `${notifyCount.on} つ${notifyCount.missedOff ? '（見逃し案内は止めている）' : ''}`],
     ['視聴後の動き', reviewActionSummaryText(validation)],
   ]
   const chrome = chromeFor(readOnly ? null : (
@@ -193,7 +206,8 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
           {summary.map(([label, value]) => (
             <div key={label} className={styles.summaryRow}>
               <dt className={styles.summaryLabel}>{label}</dt>
-              <dd className={`${styles.summaryValue} ${label === '通知' && notifyState === 'error' ? '' : form.ellipsis}`} title={value}>{value}{label === '通知' && notifyState === 'error' ? <Button type="button" variant="secondary" onClick={() => setNotifyAttempt(attempt => attempt + 1)}>通知設定を読み直す</Button> : null}</dd>
+              <dd className={`${styles.summaryValue} ${label === '通知' && notifyState === 'error' ? '' : form.ellipsis}`} title={value}>{value}{label === '通知' && notifyState === 'error' ? <>{' '}<Button type="button" variant="text" size="inline" onClick={() => setNotifyAttempt(attempt => attempt + 1)}>通知設定を読み直す</Button></>
+                : label === '通知' && notifyState === 'unset' ? <>{' '}<Button type="button" variant="text" size="inline" onClick={() => ctx.goStep('notifications')}>通知の設定を開く</Button></> : null}</dd>
             </div>
           ))}
         </dl>

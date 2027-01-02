@@ -1,5 +1,8 @@
 'use client'
 
+import { toDraftActions } from './action-draft'
+export { toDraftActions } from './action-draft'
+
 import { knownValue } from '@/lib/known-value'
 import CloseButton from '@/components/shared/close-button'
 import { eventsApi } from '@/lib/api';
@@ -23,7 +26,6 @@ import {
   type ScenarioAction,
   type ScenarioActionHook,
   type ScenarioActionType,
-  type ScenarioDraftActionV6,
 } from '@/lib/api'
 import Notice from '@/components/shared/notice'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
@@ -122,77 +124,6 @@ const KIND_LABEL: Record<ScenarioActionType, string> = {
   event_booking: 'イベント予約操作',
 }
 
-/** 既存5種を、機能5 管理画面の下書き契約へ安全に写せる形だけ変換する。 */
-function toDraftActions(actions: ScenarioAction[]): ScenarioDraftActionV6[] {
-  return actions.flatMap<ScenarioDraftActionV6>((action, actionIndex) => {
-    const config = (action.config ?? {}) as Record<string, unknown>
-    const common = {
-      hook: action.hook,
-      stepId: action.stepId,
-      choiceKey: action.choiceIndex === null ? null : String(action.choiceIndex),
-      condition: action.condition,
-      onFailure: 'stop' as const,
-    }
-    if (action.actionType === 'tag') {
-      const ids = Array.isArray(config.tagIds)
-        ? config.tagIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
-        : []
-      return ids.map((tagId, index) => ({
-        ...common,
-        id: `${action.id}-${index}`,
-        type: config.op === 'remove' ? 'remove_tag' : 'add_tag',
-        params: { tagId },
-        sortOrder: actionIndex * 10 + index,
-      }))
-    }
-    if (action.actionType === 'support_mark' && typeof config.markId === 'string' && config.markId) {
-      return [{
-        ...common,
-        id: action.id,
-        type: 'set_support_mark',
-        params: { supportMarkId: config.markId },
-        sortOrder: actionIndex * 10,
-      }]
-    }
-    if (action.actionType === 'scenario' && typeof config.scenarioId === 'string' && config.scenarioId) {
-      const type = config.op === 'stop' ? 'stop_scenario' : 'start_scenario'
-      return [{
-        ...common,
-        id: action.id,
-        type,
-        params: { scenarioId: config.scenarioId },
-        sortOrder: actionIndex * 10,
-      }]
-    }
-    if (
-      action.actionType === 'friend_field'
-      && typeof config.fieldId === 'string'
-      && config.fieldId
-      && config.op === 'set'
-    ) {
-      return [{
-        ...common,
-        id: action.id,
-        type: 'set_metadata',
-        params: { values: { [config.fieldId]: config.value ?? '' } },
-        sortOrder: actionIndex * 10,
-      }]
-    }
-    if (action.actionType === 'send_message' && typeof config.content === 'string' && config.content.trim()) {
-      return [{ ...common, id: action.id, type: 'send_message', params: { content: config.content }, sortOrder: actionIndex * 10 }]
-    }
-    if (action.actionType === 'send_template' && typeof config.templateId === 'string' && config.templateId) {
-      return [{ ...common, id: action.id, type: 'send_message', params: { templateId: config.templateId }, sortOrder: actionIndex * 10 }]
-    }
-    if (action.actionType === 'reminder' && typeof config.reminderId === 'string' && config.reminderId) {
-      return [{ ...common, id: action.id, type: 'start_reminder', params: { reminderId: config.reminderId }, sortOrder: actionIndex * 10 }]
-    }
-    if (action.actionType === 'event_booking' && typeof config.eventId === 'string' && config.eventId) {
-      return [{ ...common, id: action.id, type: 'event_booking', params: config, sortOrder: actionIndex * 10 }]
-    }
-    return []
-  })
-}
 
 interface Option {
   id: string
@@ -370,7 +301,7 @@ export default function ActionEditor({
     subject: '動作の条件',
     onDiscard: () => { setConditionFor(null); setConditionDraft(null) },
   })
-  const closeWhenSaved = () => { if (!pendingRef.current && !errorRef.current) conditionGuard.guarded(onClose) }
+  const closeWhenSaved = () => { if (!pendingRef.current && !errorRef.current) conditionGuard.guarded(onClose, 'close') }
   /*
    * R244: 内容編集の開閉は画面側で持つ。保存のたびに作り直して閉じない。
    * R242: キャンセルは開く前の値に戻すための、開いたときの写し。
@@ -460,13 +391,15 @@ export default function ActionEditor({
       const current = await api.scenarios.getDraft(scenarioId, selectedAccountId)
       if (at !== scopeRef.current) return false
       if (!current.success) throw new Error(current.error)
+      const nextDraft = toDraftActions(next)
+      const nextIds = new Set(nextDraft.map(action => action.id))
       const siblings = (current.data?.afterActions ?? []).filter((action) =>
-        action.hook !== hook || (action.stepId ?? null) !== stepId ||
-        (action.choiceKey ?? null) !== (choiceIndex === null ? null : String(choiceIndex)))
+        !nextIds.has(action.id) && (action.hook !== hook || (action.stepId ?? null) !== stepId ||
+        (action.choiceKey ?? null) !== (choiceIndex === null ? null : String(choiceIndex))))
       const response = await api.scenarios.saveDraft(scenarioId, {
         lineAccountId: selectedAccountId,
         expectedVersion: draftVersionRef.current,
-        afterActions: [...siblings, ...toDraftActions(next)],
+        afterActions: [...siblings, ...nextDraft],
       })
       if (at !== scopeRef.current) return false
       if (!response.success) {
@@ -802,23 +735,27 @@ export default function ActionEditor({
           <div className="min-w-0">
             <h2 id="action-editor-title" className="text-ink text-title font-bold">送信後のアクションを設定</h2>
             <p className="text-ink-secondary mt-1 text-label leading-relaxed">
-              外部サービスの8動作をすべて扱い、条件分岐と実行順をこの画面だけで組み立てます。
+              シナリオを送ったあとに行うことを、上から順に決めます。
             </p>
             <p className="hidden">{title}に実行する動作を決めます。上から順に実行します。</p>
           </div>
           <CloseButton onClick={closeWhenSaved} />
         </div>
 
-        {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
-        {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
+        {pendingCount > 0 || error ? (
+          <div className="flex flex-wrap items-center gap-3 px-6 pt-3" data-action-editor-state>
+            {pendingCount > 0 && <p role="status" className="text-body">保存しています…</p>}
+            {error && <Button onClick={() => { const retry = retryRef.current; setError(''); if (retry) void enqueue(retry, true); else { scenarioReferenceData.forgetLookups(selectedAccountId); setReload(value => value + 1) } }}>もう一度試す</Button>}
+          </div>
+        ) : null}
         {editing ? (
-          <div className="flex-1 px-6 pb-5 pt-0">
+          <div className="flex-1 px-6 pb-5 pt-3">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-ink text-sm font-bold">
                 {actions.indexOf(editing) + 1}. [{knownValue(KIND_LABEL, editing.actionType, '処理')}] の条件設定
               </p>
               <div className="flex shrink-0 items-center gap-2">
-                <Button variant="secondary" className="text-ink-secondary h-9 px-4 whitespace-normal" type="button" onClick={() => conditionGuard.guarded(() => setConditionFor(null))}>
+                <Button variant="secondary" className="text-ink-secondary h-9 px-4 whitespace-normal" type="button" onClick={() => conditionGuard.guarded(() => setConditionFor(null), 'close')}>
                   戻る
                 </Button>
                 <Button variant="primary" onClick={saveCondition} disabled={conditionSaving} busy={conditionSaving}>条件を保存する
@@ -840,7 +777,7 @@ export default function ActionEditor({
             <ConditionBuilder value={conditionDraft} onChange={setConditionDraft} />
           </div>
         ) : (
-          <div className="flex-1 px-6 pb-5 pt-0">
+          <div className="flex-1 px-6 pb-5 pt-3">
             {error && (
               <Notice tone="danger" className="mb-4">
                 {error}
@@ -915,7 +852,7 @@ export default function ActionEditor({
                     )}
                   </div>
                 </section>
-                <p className="text-ink-faint text-xs">各動作の「条件ON」から15軸の条件ビルダーを開き、分岐できます。</p>
+                <p className="text-ink-faint text-xs">条件をオンにすると、当てはまる人だけに行えます。</p>
               </div>
             )}
           </div>
@@ -923,7 +860,7 @@ export default function ActionEditor({
         {/* R242: キャンセルは開く前の値に戻して閉じる。反映は今の内容のまま閉じる。 */}
         {!editing && <div className="border-hairline flex justify-end gap-2 border-t px-6 py-4"><Button onClick={cancel} disabled={cancelling} busy={cancelling} busyLabel="戻しています…">キャンセル</Button><Button variant="primary" disabled={pendingCount > 0 || Boolean(error) || loading || !draftReady} onClick={closeWhenSaved}>このアクションを反映</Button></div>}
       </div>
-      <UnsavedLeaveDialog subject="動作の条件への変更" open={conditionGuard.leaveTarget !== null} busy={conditionSaving} onConfirm={conditionGuard.confirmLeave} onCancel={conditionGuard.cancelLeave} />
+      <UnsavedLeaveDialog subject="動作の条件への変更" action={conditionGuard.leaveTarget?.kind === 'action' ? conditionGuard.leaveTarget.intent : undefined} open={conditionGuard.leaveTarget !== null} busy={conditionSaving} onConfirm={conditionGuard.confirmLeave} onCancel={conditionGuard.cancelLeave} />
     </InlineSettings>
   )
 }

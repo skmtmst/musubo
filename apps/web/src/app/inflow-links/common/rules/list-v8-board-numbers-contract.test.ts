@@ -1,0 +1,33 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+/*
+ * 友だち追加URLの決まりの一覧の、寸法の突き合わせ。
+ * 見本の数字が変わったらここも直す。共通部品の中身は M10 の持ち物なので見ない。
+ *
+ * 入口は src/v8/friend-add/list.tsx。
+ * 一覧は寸法を共通の値（globals.css の --tpl-fa-*）から読むので、値の中身まで確かめる。
+ * 数の帯は共通部品（KpiBand・KpiCard）に移ったので、その寸法は共通部品の試験が見張る（ここでは見ない）。
+ */
+const HERE = dirname(fileURLToPath(import.meta.url))
+const css = readFileSync(join(HERE, '../../../../v8/friend-add/list.module.css'), 'utf8')
+const tsx = readFileSync(join(HERE, '../../../../v8/friend-add/list.tsx'), 'utf8')
+const GLOBALS = readFileSync(join(HERE, '../../../globals.css'), 'utf8')
+const token = (name: string) => GLOBALS.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1]?.trim()
+
+describe('友だち追加URLの決まりの一覧は板 MRhef の数字どおり', () => {
+  it('表の見出し・行の余白は 12/24', () => {
+    expect(css).toMatch(/\.table \.headRow\[data-table-layout='columns'\] \{[^}]*padding: var\(--tpl-fa-head-pad\)/s)
+    expect(token('--tpl-fa-head-pad')).toBe('12px 24px')
+    expect(css).toMatch(/\.table \.row\[data-table-layout='columns'\] \{[^}]*padding: var\(--tpl-fa-row-pad\)/s)
+    expect(css).toMatch(/\.table \.row\[data-table-layout='columns'\] \{[^}]*align-items: center/s)
+    expect(token('--tpl-fa-row-pad')).toBe('12px 24px')
+  })
+
+  it('探す欄の幅は 220', () => {
+    expect(css).toMatch(/\.searchBox \{ width: var\(--tpl-fa-search-w\)/)
+    expect(token('--tpl-fa-search-w')).toBe('220px')
+  })
+})

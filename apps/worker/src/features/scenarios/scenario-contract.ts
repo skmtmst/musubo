@@ -1,3 +1,4 @@
+import { scenarioDeliveryActionIssue } from '../../services/scenario-delivery-action-validation.js';
 import { liveCustomerCondition } from '@line-crm/db/src/deleted-customer.js';
 import { jstCalendar as japanCalendar } from '@line-crm/shared';
 import {
@@ -8,6 +9,7 @@ import {
   getStepsForDelivery,
   jstNow,
   parseScenarioVersionSteps,
+  validateScenarioActionReferences,
   type DeliveryMode,
   type FriendScenario,
   type PinnedScenarioStep,
@@ -21,7 +23,9 @@ import { type SegmentCondition } from '@line-crm/shared';
 import { evaluateCondition, resolveScenarioDeliveryFriend } from '../../services/step-delivery.js';
 import { checkAutomatedEventBookingConfig } from '../../services/event-questions.js';
 
+const LEGACY_ACTION_TYPES = new Set(['tag', 'friend_field', 'support_mark', 'scenario', 'common_var']);
 const ACTION_TYPES = new Set([
+  ...LEGACY_ACTION_TYPES,
   'add_tag',
   'remove_tag',
   'set_metadata',
@@ -29,6 +33,8 @@ const ACTION_TYPES = new Set([
   'stop_scenario',
   'resume_scenario',
   'send_message',
+  'start_reminder',
+  'stop_reminder',
   'event_booking',
   'send_webhook',
   'switch_rich_menu',
@@ -171,6 +177,13 @@ async function validateActionResources(
     );
   }
 
+  const deliveryIssue = await scenarioDeliveryActionIssue(db, lineAccountId, action.type, params);
+  if (deliveryIssue) throw new ScenarioContractError('resource_not_found', deliveryIssue, 422, field);
+  if (LEGACY_ACTION_TYPES.has(action.type)) {
+    const check = await validateScenarioActionReferences(db, lineAccountId, action.type, params);
+    if (!check.ok) throw new ScenarioContractError('resource_not_found', check.issue.message, 422, `${field}.${check.issue.field}`);
+    return { ...action, params };
+  }
   if (action.type === 'add_tag' || action.type === 'remove_tag') {
     const tagId = requiredString(params.tagId, `${field}.tagId`, 'タグ');
     await requireResource(db, 'SELECT id FROM tags WHERE id = ? AND line_account_id = ?', [tagId, lineAccountId], `${field}.tagId`, 'タグ');
@@ -191,6 +204,12 @@ async function validateActionResources(
     } else {
       requiredString(params.content, `${field}.content`, '送信内容');
     }
+  } else if (action.type === 'start_reminder' || action.type === 'stop_reminder') {
+    const reminderId = requiredString(params.reminderId, `${field}.reminderId`, 'リマインダ');
+    await requireResource(db, `SELECT id FROM reminders WHERE id = ? AND line_account_id = ?
+      AND deleted_at IS NULL${action.type === 'start_reminder' ? " AND lifecycle_status = 'published'" : ''}`,
+      [reminderId, lineAccountId], `${field}.reminderId`,
+      action.type === 'start_reminder' ? '開始できるリマインダ' : '解除できるリマインダ');
   } else if (action.type === 'event_booking') {
     const eventId = requiredString(params.eventId, `${field}.eventId`, 'イベント');
     await requireResource(db, `SELECT id FROM events WHERE id = ? AND deleted_at IS NULL AND (
@@ -353,7 +372,7 @@ async function validateNestedActions(
     ids.add(id);
     const type = requiredString(raw.type, `${field}.${index}.type`, 'アクション種別');
     if (!ACTION_TYPES.has(type)) {
-      throw new ScenarioContractError('action_type_unsupported', `処理「${type}」はまだ保存できません`, 422, `${field}.${index}.type`);
+      throw new ScenarioContractError('action_type_unsupported', 'この動作は保存できません。動作を選び直してください', 422, `${field}.${index}.type`);
     }
     if (!isRecord(raw.params)) {
       throw new ScenarioContractError('action_params_invalid', '分岐内のアクション設定が正しくありません', 422, `${field}.${index}.params`);
@@ -402,7 +421,7 @@ function normalizeActions(value: unknown): ScenarioDraftAction[] {
     }
     const type = requiredString(raw.type, `afterActions.${index}.type`, 'アクション種別');
     if (!ACTION_TYPES.has(type)) {
-      throw new ScenarioContractError('action_type_unsupported', `処理「${type}」はまだ保存できません`, 422, `afterActions.${index}.type`);
+      throw new ScenarioContractError('action_type_unsupported', 'この動作は保存できません。動作を選び直してください', 422, `afterActions.${index}.type`);
     }
     if (!isRecord(raw.params)) {
       throw new ScenarioContractError('action_params_invalid', 'アクション設定が正しくありません', 422, `afterActions.${index}.params`);
@@ -550,9 +569,26 @@ export async function saveScenarioDraft(
     throw new ScenarioContractError('expected_version_invalid', 'expectedVersionは0以上の整数で指定してください', 400, 'expectedVersion');
   }
   const normalized = normalizeActions(input.afterActions);
+  const previous = await db.prepare('SELECT after_actions_json FROM scenario_drafts WHERE scenario_id = ? AND line_account_id = ?')
+    .bind(input.scenarioId, input.lineAccountId).first<{ after_actions_json: string }>();
+  const previousActions: ScenarioDraftAction[] = previous ? JSON.parse(previous.after_actions_json) : [];
+  const live = await db.prepare(`SELECT id, hook, step_id, choice_index, action_type, config_json
+    FROM scenario_actions WHERE scenario_id = ?`).bind(input.scenarioId)
+    .all<{ id: string; hook: string; step_id: string | null; choice_index: number | null; action_type: string; config_json: string }>();
   const actions: ScenarioDraftAction[] = [];
   for (const [index, action] of normalized.entries()) {
-    actions.push(await validateActionResources(
+    const inherited = live.results.some(row => {
+      if (row.id !== action.id || row.hook !== action.hook || row.step_id !== action.stepId ||
+        (row.choice_index === null ? null : String(row.choice_index)) !== action.choiceKey) return false;
+      let params: Record<string, unknown>;
+      try { const parsed: unknown = JSON.parse(row.config_json); if (!isRecord(parsed)) return false; params = parsed; } catch { return false; }
+      const type = row.action_type === 'send_template' ? 'send_message' : row.action_type === 'reminder'
+        ? (params.op === 'stop' || params.op === 'cancel' ? 'stop_reminder' : 'start_reminder') : row.action_type;
+      return type === action.type && JSON.stringify(params) === JSON.stringify(action.params);
+    });
+    const unchanged = previousActions.some((saved) => saved.id === action.id && saved.type === action.type && saved.stepId === action.stepId && JSON.stringify(saved.params) === JSON.stringify(action.params));
+    if (unchanged && action.stepId && !await db.prepare('SELECT id FROM scenario_steps WHERE id = ? AND scenario_id = ?').bind(action.stepId, input.scenarioId).first()) continue;
+    actions.push(unchanged || inherited ? action : await validateActionResources(
       db, input.lineAccountId, input.scenarioId, action, index,
     ));
   }

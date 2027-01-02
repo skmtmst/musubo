@@ -20,6 +20,11 @@ describe('テンプレートの詳細の計算', () => {
     expect(rows[3].href).toBeNull()
   })
 
+  it('「最初のメッセージ」に選んでいる友だち追加URLも使っている所に出し、その詳細を開ける', () => {
+    const rows = buildUsageRows({ ...usage, entryRoutes: [{ id: 'r1', name: '店頭QR' }] })
+    expect(rows.find((row) => row.key === 'entry-route-r1')).toMatchObject({ kind: '友だち追加URL', name: '店頭QR', href: '/inflow-links/detail?id=r1' })
+  })
+
   it('削除で番号が飛んだ使用先は表示用の順番を使う', () => {
     const rows = buildUsageRows({ ...usage, scenarioSteps: [{ ...usage.scenarioSteps[0], stepOrder: 3, displayOrder: 2 }] })
     expect(rows[2].name).toBe('フォロー・2 通目')
@@ -46,5 +51,13 @@ describe('テンプレートの詳細の計算', () => {
     expect(shortStamp('2026-08-21T09:02:00Z', new Date('2026-10-01T00:00:00Z'))).toBe('8月21日 18:02')
     expect(shortStamp('2025-08-21T09:02:00Z', new Date('2026-10-01T00:00:00Z'))).toBe('8月21日 18:02')
     expect(shortStamp(null)).toBe('—')
+  })
+})
+
+describe('カード型の差し込み', () => {
+  it('形の波かっこは拾わず、中の文字の差し込みだけを出す', () => {
+    const card = JSON.stringify({ type: 'bubble', body: { type: 'box', contents: [{ type: 'text', text: '{{name}}さん、{来店日}のご案内' }, { type: 'text', text: 'お待ちしています' }] } })
+    expect(insertionNames(card)).toEqual(['名前', '来店日'])
+    expect(insertionNames(JSON.stringify({ type: 'text', text: '差し込みなし' }))).toEqual([])
   })
 })

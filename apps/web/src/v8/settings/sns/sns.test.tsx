@@ -48,7 +48,7 @@ const fixture = vi.hoisted(() => {
     ApiError: MockApiError,
     replace: vi.fn(),
     role: { value: 'owner' as string | null },
-    style: { value: 'restaurant' as string },
+    style: { value: 'restaurant' as string, status: 'ready' },
     search: { value: '' },
     account: { selected: 'acc-1', accounts: [] as Array<{ id: string; name?: string }> },
     selectAccount: vi.fn(),
@@ -91,7 +91,7 @@ vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({ selectedAccountId: fixture.account.selected, accounts: fixture.account.accounts, setSelectedAccountId: fixture.selectAccount }),
 }))
 vi.mock('@/hooks/use-account-style', () => ({
-  useAccountStyle: () => ({ status: 'ready', data: { style: fixture.style.value } }),
+  useAccountStyle: () => ({ status: fixture.style.status, data: { style: fixture.style.value } }),
 }))
 vi.mock('@/lib/use-running-version', () => ({ useRunningVersion: () => ({ detail: { deploy_env: 'staging' }, statusText: '稼働版を確認' }) }))
 vi.mock('@/lib/line-accounts-cache', () => ({ loadLineAccounts: vi.fn(async () => ({ success: true, data: [{ id: 'acc-1', name: '移行前の店' }, { id: 'acc-2', name: '移行先の店' }] })) }))
@@ -226,6 +226,7 @@ afterEach(() => {
   cleanup()
   fixture.role.value = 'owner'
   fixture.style.value = 'restaurant'
+  fixture.style.status = 'ready'
   fixture.search.value = ''
   fixture.account.selected = 'acc-1'
   fixture.account.accounts = []
@@ -1135,4 +1136,21 @@ describe('Instagram接続から受信箱を開く', () => {
     expect(button.getAttribute('aria-describedby')).toBeTruthy()
     expect(igCard().queryByRole('link', { name: '受信箱へ' })).toBeNull()
   })
+
+it.each([['standard', '/booking/menus?tab=hours'], ['restaurant', '/restaurant-test/inventory#rs-hours-title']])('Google未接続の%sの店で使える営業時間の入力へ案内する', async (style, href) => {
+ fixture.style.value = style
+ fixture.search.value = 'source=hours'
+ setup('disconnected')
+ const link = await screen.findByRole('link', {name:'営業時間を開く'})
+ expect(link.getAttribute('href')).toBe(href)
+})
+})
+
+it.each(['loading', 'error'])('業種が%sの間は営業時間の入力先を推測しない', async status => {
+ fixture.style.status = status
+ fixture.search.value = 'source=hours'
+ setup('disconnected')
+ await igCard().findByText('未接続')
+ expect(screen.queryByRole('link', {name:'営業時間を開く'})).toBeNull()
+ expect(screen.queryByText(/つながない店は、予約/)).toBeNull()
 })

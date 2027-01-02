@@ -21,7 +21,11 @@ test.each([false, true])('E3: 本物の案内部品で%sの残り時間を示し
 test('E3: 案内の読込失敗を空にせず、もう一度で復旧する', async () => {
   vi.mocked(api.bookingWaitlists).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ waitlist: [offered()] } as never);
   render(<WaitlistOfferSheet id="w" onClose={() => {}} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'もう一度' }));
+  const retry = await screen.findByRole('button', { name: 'もう一度' });
+  // 理由を読んでから押せるよう、説明の下に［閉じる］と並べる。
+  expect(screen.getByRole('alert').compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(retry.nextElementSibling?.textContent).toBe('閉じる');
+  fireEvent.click(retry);
   await screen.findByRole('button', { name: 'この枠で予約する' });
 });
 test('E3: 人数枠の登録前照会が失敗したら、空き扱いせずやり直す', async () => {

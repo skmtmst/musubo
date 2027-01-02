@@ -18,11 +18,10 @@ export default function AddGrid({ onAdd, hide }: { onAdd: (make: (count: number)
           <div className={styles.addCards} data-writing={group.title === '書いてもらう' || undefined}>
             {group.cards.map((card) => {
               const Icon = formKindIcon(card.key)
-              return <button key={card.key} type="button" className={styles.addCard} data-fresh={card.fresh || undefined} onClick={() => onAdd(card.make)}>
+              return <button key={card.key} type="button" className={styles.addCard} onClick={() => onAdd(card.make)}>
                 <span className={styles.addCardTop}>
                   <Icon size={16} aria-hidden="true" />
                   <span className={styles.addCardLabel}>{card.label}</span>
-                  {card.fresh ? <span className={styles.newBadge}>新</span> : null}
                 </span>
                 <span className={styles.addCardHint} title={card.hint}>{card.hint}</span>
               </button>

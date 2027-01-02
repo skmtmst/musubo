@@ -51,6 +51,7 @@ test('タグ編集の未入力は名前欄へ移動し、保存も上の重複�
   fireEvent.click(screen.getByRole('button', { name: 'タグを保存する' }))
   const name = screen.getByLabelText('タグ名')
   expect(name.getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByText(/保存できません。/)).toBeTruthy()
   expect(document.activeElement).toBe(name)
   expect(scroll).toHaveBeenCalledWith({ block: 'center' })
   expect(screen.getAllByText('タグ名を入力してください')).toHaveLength(1)

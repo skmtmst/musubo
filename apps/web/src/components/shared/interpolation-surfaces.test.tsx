@@ -46,7 +46,7 @@ it('質問の前文だけを書き換え、質問文と照合用の選択肢を�
 it('来店フォローは上のボタン列に［差し込む］を並べて本文枠の下には行を置かず、対象のお店と予約用の利用先で候補を取得する', async () => {
   function Host() {
     const [bubbles, setBubbles] = useState<BroadcastBubble[]>([{ id: 'body-a', type: 'text', content: { text: 'ご来店ありがとうございます' } }])
-    return <><FollowupMessageEditor accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
+    return <><FollowupMessageEditor trigger="post_visit" sources={{ reviewUrl: null, couponsOff: false }} featureOff={() => false} onFeatureBlocked={() => {}} accountId="shop-a" storeName="見本のお店" bubbles={bubbles} onChange={setBubbles} /><output data-testid="saved">{JSON.stringify(bubbles)}</output></>
   }
   const { container } = render(<Host />)
   const tplBtn = screen.getByRole('button', { name: 'テンプレートから選択する' })
@@ -67,6 +67,15 @@ it('カードの一行欄は改行の貼り付けを空白にし、変換中のE
   expect(screen.getByTestId('saved').textContent).toBe('前 後')
   expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false)
   expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true)
+})
+
+it('1行の欄では差し込む口を欄の横に置き、複数行の欄だけ下に段を出す', async () => {
+  const view = render(<InterpolationInput singleLine accountId="shop-a" surface="template" aria-label="題" value="" onValueChange={() => {}} />)
+  const single = screen.getByRole('textbox', { name: '題' })
+  expect(view.container.querySelector('[data-button-row]')).toBeNull()
+  expect(single.parentElement?.contains(screen.getByRole('button', { name: '差し込む' }))).toBe(true)
+  view.rerender(<InterpolationInput accountId="shop-a" surface="template" aria-label="題" value="" onValueChange={() => {}} />)
+  expect(view.container.querySelector('[data-button-row]')?.contains(screen.getByRole('button', { name: '差し込む' }))).toBe(true)
 })
 
 it('短いカード欄でも長い参照記法を札1つとして挿入し、貼り付けの上限でも札を切らない', async () => {

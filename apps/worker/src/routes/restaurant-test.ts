@@ -1,4 +1,5 @@
 import { listStorePasses,useStorePass } from './restaurant-store-passes.js';
+import { listUpcomingRestaurantCustomers } from './restaurant-upcoming-customers.js';
 import { getRestaurantReservationForm,putRestaurantReservationForm } from './restaurant-reservation-form.js';
 import { restaurantTableAutomationResponse } from './restaurant-table-automation.js';
 import { stopRestaurantTable } from './restaurant-table-stop.js';
@@ -242,6 +243,8 @@ restaurantTest.post('/api/restaurant-test/reservations/holds', requireRole('owne
 restaurantTest.get('/api/restaurant-test/reservations/day', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_reservations_day_24);
 
 restaurantTest.get('/api/restaurant-test/customers/history', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_customers_history_25);
+
+restaurantTest.get('/api/restaurant-test/customers/upcoming', requireRole('owner', 'admin', 'staff'), requirePermission('/restaurant-test/reservations'), listUpcomingRestaurantCustomers);
 
 restaurantTest.get('/api/restaurant-test/customers/search', requireRole('owner', 'admin', 'staff'), get__api_restaurant_test_customers_search_26);
 

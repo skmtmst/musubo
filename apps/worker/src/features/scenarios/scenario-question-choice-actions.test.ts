@@ -139,3 +139,32 @@ it('送るテンプレートの本文を保存時に固定し、後の公開版�
   expect(await prepareQuestionActions(store.db, q, 'a', false)).toBeNull()
   expect(JSON.parse(questionRuntimeRow(q.choices[0].actions![0], 'one', 'scenario').config_json)).toEqual({ messageType: 'text', content: '保存した時の案内' })
 })
+
+it.each([
+  ['from_read', false], ['from_start', true], ['from_read', true],
+] as const)('選択肢からシナリオを%sで開始し、控え=%sでも二重配信にしない', async (restart, rememberPrevious) => {
+  const { scenario, step } = await seed();
+  const next = await createScenario(store.db, { name: '移動先', triggerType: 'manual' });
+  store.raw.prepare('UPDATE scenarios SET line_account_id=?,allow_concurrent=1 WHERE id IN (?,?)').run('a', scenario.id, next.id);
+  await createScenarioStep(store.db, { scenarioId: next.id, stepOrder: 0, messageType: 'text', messageContent: '次の案内', delayMinutes: 10 });
+  await publishScenarioVersion(store.db, next.id, { staffId: null, idempotencyKey: 'target' });
+  const question: ScenarioQuestion = { text: '移動しますか', tapMode: 'single', choices: [{ label: 'はい', behavior: 'action', actions: [
+    { actionType: 'scenario', config: { op: 'start', scenarioId: next.id, restart, rememberPrevious }, onFailure: 'stop' },
+  ] }] };
+  expect(await prepareQuestionActions(store.db, question, 'a')).toBeNull();
+  store.raw.prepare('UPDATE scenario_steps SET question_json=? WHERE id=?').run(JSON.stringify(question), step.id);
+  await publishScenarioVersion(store.db, scenario.id, { staffId: null, idempotencyKey: 'source' });
+  await enrollFriendInScenario(store.db, 'f', scenario.id);
+  if (restart === 'from_read') {
+    await enrollFriendInScenario(store.db, 'f', next.id);
+    store.raw.prepare("UPDATE friend_scenarios SET status='paused' WHERE scenario_id=?").run(next.id);
+  }
+  const version = (await getScenarioPublishedVersion(store.db, scenario.id))!;
+  const input = { kind: 'version' as const, stepId: `${version.id}:0`, choiceIndex: 0, lineAccountId: 'a' };
+  expect(await handleQuestionAnswer(store.db, client as never, friend, input, 'reply')).toMatchObject({ handled: true });
+  expect(store.raw.prepare('SELECT status FROM friend_scenarios WHERE scenario_id=?').get(next.id)).toEqual({ status: 'active' });
+  if (rememberPrevious) expect(store.raw.prepare('SELECT status FROM friend_scenarios WHERE scenario_id=?').get(scenario.id)).toEqual({ status: 'paused' });
+  const before = store.raw.prepare('SELECT id,status FROM friend_scenarios ORDER BY id').all();
+  expect(await handleQuestionAnswer(store.db, client as never, friend, input, 'reply2')).toMatchObject({ repeat: true });
+  expect(store.raw.prepare('SELECT id,status FROM friend_scenarios ORDER BY id').all()).toEqual(before);
+});

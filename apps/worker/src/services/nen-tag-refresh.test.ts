@@ -174,6 +174,19 @@ describe('タグをそろえるだけで、案内は動かさない', () => {
     expect([position(), kept('a')]).toEqual(before);
   });
 
+  test.each([['付け直し', false], ['ECの会員情報更新', true]] as const)('ランクのタグ：%sでは案内の起動を区別する', async (_source, fromEc) => {
+    shop('a');
+    const id = friend('f1');
+    run("INSERT INTO nen_rank_settings(id,line_account_id,rank_key,name,tag_id,created_at,updated_at) VALUES('rank','a','gold','ゴールド',?,'x','x')", NEN_TAG.rankGold);
+    run("INSERT INTO nen_ec_member_snapshots(friend_id,synced_at,member_rank_key) VALUES(?,'x','gold')", id);
+    automation(NEN_TAG.rankGold);
+    if (fromEc) await syncNenEcTags(db.db, id, at(0));
+    else await refreshAllNenTags(db.db, ['a'], 200, at(0));
+    expect(has(id, NEN_TAG.rankGold)).toBe(true);
+    expect(fired(NEN_TAG.rankGold)).toBe(Number(fromEc));
+    expect((await happened()).sent).toBe(Number(fromEc));
+  });
+
   test('対照：本人の出来事と手の操作では、同じきっかけが全部動く', async () => {
     shop('a');
     const id = friend('f1');

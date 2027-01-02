@@ -768,7 +768,7 @@ function InsertPieces({ pieces }: { pieces: InsertPiece[] }) {
   return <>{pieces.map((piece, index) => {
     if (piece.kind === 'text') return piece.text
     if (piece.kind === 'missing') return (
-      <span key={index} className={styles.missing} title={`「${piece.spec.label}」の値が入りません`} data-missing-token={piece.spec.token}>{missingInsertText(piece.spec.label)}</span>
+      <span key={index} className={styles.missing} title={piece.empty ? `「${piece.spec.label}」が登録されていないため、ここは空欄のまま届きます` : `「${piece.spec.label}」の値が入りません`} data-missing-token={piece.spec.token}>{missingInsertText(piece.spec.label, piece.empty)}</span>
     )
     return (
       <span key={index} className={styles.chip} title={piece.spec.hint} data-token={piece.spec.token} data-unknown={piece.spec.unknown ? '' : undefined} data-resolved={piece.resolved ? '' : undefined}>

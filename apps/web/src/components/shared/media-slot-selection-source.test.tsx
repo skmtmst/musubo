@@ -28,7 +28,7 @@ it('登録メディアの選択は端末の選択を開かず、ドロップも�
   const onFile = vi.fn(), library = vi.fn(), opened = vi.fn()
   render(<MediaSlot {...props} selectionSource="library" onMediaPick={library} onFile={onFile} />)
   document.querySelector('input')!.addEventListener('click', opened)
-  fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
+  fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' }))
   expect(library).toHaveBeenCalledOnce()
   expect(opened).not.toHaveBeenCalled()
   fireEvent.drop(screen.getByRole('group', { name: props.title }), { dataTransfer: { files: [file()] } })

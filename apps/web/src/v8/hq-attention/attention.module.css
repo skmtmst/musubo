@@ -5,6 +5,9 @@
   flex: none;
 }
 
+.otherConnection { display: flex; flex-wrap: wrap; align-items: center; gap: var(--polish-space-row) var(--space-16); }
+.otherConnection + .otherConnection { margin-top: var(--polish-space-row); }
+
 .table {
   --polish-table-row: 60px;
   --hqa-col-wide: 120px;

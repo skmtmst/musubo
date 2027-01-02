@@ -55,6 +55,7 @@ import { TemplateEditFrame, TemplatePublishNote } from './frame'
 import ChoiceExtrasRows from './choice-extras'
 import { FormPhone } from '@/v8/form-edit/public/phone/index'
 import type { TemplateEditHost } from './host'
+import HqMediaPickerDialog from '@/components/shared/hq-media-picker-dialog'
 import MediaPickerDialog from '@/components/shared/media-picker-dialog'
 import MediaSlot from '@/components/shared/media-slot'
 import { FieldError, Field } from '@/components/shared/form-controls'
@@ -901,8 +902,8 @@ function TemplateAssetForm({ kind, visual = false, initialFolder = null, initial
       return result.url
     } : undefined,
     onChange: (url: string | null) => { if ((url ?? '') === imageUrl) return; setImageUrl(url ?? ''); setPickedMedia(null) },
-    onMediaPick: host ? undefined : () => setPickerOpen(true),
-    dropsToLibrary: Boolean(selectedAccountId),
+    onMediaPick: () => setPickerOpen(true),
+    dropsToLibrary: !host && Boolean(selectedAccountId),
   }
 
   return (
@@ -1159,7 +1160,13 @@ function TemplateAssetForm({ kind, visual = false, initialFolder = null, initial
       />
 
 
-      <MediaPickerDialog
+      {/* 統括は店の登録メディアを使えないため、統括の登録メディアから選ぶ。店の画像の番号は残さず、画像の URL だけを持つ。 */}
+      {host ? <HqMediaPickerDialog
+        open={pickerOpen}
+        disabled={!canMutate || busy}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(item) => { setPickerOpen(false); setImageUrl(item.url); setPickedMedia(null) }}
+      /> : <MediaPickerDialog
         open={pickerOpen}
         accountId={selectedAccountId}
         kind="image"
@@ -1179,7 +1186,7 @@ function TemplateAssetForm({ kind, visual = false, initialFolder = null, initial
             }
           })
         }}
-      />
+      />}
       {publishedCoupon && existing ? <CouponHistoryDrawer coupon={historyOpen ? { id: existing.id, name: couponTitle || name } : null} canMutate={canMutate}
         lockedReason={permissionReason ?? undefined} onClose={() => setHistoryOpen(false)} onChanged={() => setStatsVersion(value => value + 1)} /> : null}
       <Dialog key={`${selectedAccountId ?? ''}:${existingId ?? 'new'}`} open={confirmPublish} busy={publishWaiting} busyLabel="保存中…"

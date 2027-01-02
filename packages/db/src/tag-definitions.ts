@@ -678,7 +678,7 @@ const REFERENCE_META: Record<keyof TagDeleteImpactReferences, { kind: string; na
   affiliateOffers: { kind: 'affiliate', name: 'アフィリエイト', href: '/affiliates' },
   events: { kind: 'event', name: 'イベント', href: '/events' },
   analyticsFunnels: { kind: 'analytics', name: '分析', href: '/analytics' },
-  friendAddSettings: { kind: 'friend_add', name: '友だち追加時の配信', href: '/friend-add' },
+  friendAddSettings: { kind: 'friend_add', name: '友だち追加URLの決まり', href: '/inflow-links/common/rules' },
 };
 
 export type ScopedTagDeleteImpact = Awaited<ReturnType<typeof getScopedTagDeleteImpact>>;

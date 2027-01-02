@@ -4,6 +4,7 @@ import { knownValue } from '@/lib/known-value'
 import Card, { CardHeader } from '@/components/shared/card'
 import IconButton from '@/components/shared/icon-button'
 import { markNameRequirement } from '@/v8/tags/mark-requirement'
+import { supportMarkNameToSave, withSupportMarkLabel } from '@/lib/support-mark-name'
 import { createPageReturnHref } from '@/components/shared/create-page';
 import { SaveConflictBand, SaveConflictCompareDialog, useSaveConflict } from '@/components/shared/save-conflict';
 import { notifySaved } from '@/components/shared/toast';
@@ -144,7 +145,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
     return key
   }
   /* ほかの担当者が先に変えていたときの最新の内容。 */
-  const [conflict, setConflict] = useState<{ name: string; color: string; displayOrder: number; version: number } | null>(null)
+  const [conflict, setConflict] = useState<{ name: string; storedName?: string; color: string; displayOrder: number; version: number } | null>(null)
   const [baseline, setBaseline] = useState<{ name: string; color: string; displayOrder: number; isDefault: boolean } | null>(null)
   const [archiveOpen, setArchiveOpen] = useState(false)
   const [archiveImpact, setArchiveImpact] = useState<SupportMarkArchiveImpact | null>(null)
@@ -328,7 +329,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
     try {
       const result = editing && markId
         ? await api.supportMarks.update(markId, selectedAccountId, {
-          name: name.trim(), color, displayOrder, isDefault,
+          name: supportMarkNameToSave(selected, name), color, displayOrder, isDefault,
           autoOnInbound: selected?.autoOnInbound ?? false,
           // 読んだときの版を送る。ほかの担当者が先に変えていたら 409 で止める。
           ...(selected ? { expectedVersion: selected.version } : {}),
@@ -340,7 +341,7 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       if (!result.success) throw new Error(result.error)
       notifySaved()
       if (editing && markId) {
-        setItems((rows) => rows.map((row) => row.id === markId ? { ...row, ...result.data } : row))
+        setItems((rows) => rows.map((row) => row.id === markId ? { ...row, storedName: undefined, ...result.data } : row))
         setBaseline({ name, color, displayOrder, isDefault })
       } else { disarm(); router.push(createPageReturnHref('/tags?tab=marks', result.data.id)) }
     } catch (reason) {
@@ -357,8 +358,10 @@ function MarkEditorBody({ markId }: { markId?: string }) {
       if (status === 409 && code === 'SUPPORT_MARK_VERSION_CONFLICT') {
         const latest = (reason as { data?: { latest?: { name?: string; color?: string; displayOrder?: number; version?: number } } }).data?.latest
         if (latest && typeof latest.name === 'string') {
+          const shown = withSupportMarkLabel({ id: markId ?? '', name: latest.name, createdAt: selected?.createdAt })
           const next = {
-            name: latest.name,
+            name: shown.name,
+            storedName: shown.storedName,
             color: typeof latest.color === 'string' ? latest.color : color,
             displayOrder: typeof latest.displayOrder === 'number' ? latest.displayOrder : displayOrder,
             version: typeof latest.version === 'number' ? latest.version : (selected?.version ?? 1),

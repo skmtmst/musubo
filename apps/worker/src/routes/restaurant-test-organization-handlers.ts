@@ -298,6 +298,13 @@ export const get__api_restaurant_test_snapshot_13 = async (c: Context<Env, "/api
       WHERE s.organization_id = ? AND (? IS NULL OR s.id = ?)
       ORDER BY s.code`).bind(orgId, scopedStoreId, scopedStoreId).all<RestaurantStoreRow>(),
     dbFor(c.env).prepare(`SELECT m.*, sm.name AS loginName, sm.role AS loginRole, sm.access_level AS loginAccessLevel,
+      CASE WHEN sm.id IS NOT NULL AND sm.is_active<>1 THEN '停止中の人にはメールが届きません'
+      WHEN sm.id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rt_stores ms JOIN line_accounts la ON la.id=ms.line_account_id WHERE ms.organization_id=m.organization_id AND (m.store_id IS NULL OR m.store_id=ms.id) AND COALESCE(sm.tenant_id,'default')=COALESCE(la.tenant_id,'default') AND (COALESCE(sm.account_scope,'all')='all' OR sm.assigned_line_account_id=la.id OR EXISTS(SELECT 1 FROM staff_account_scopes es WHERE es.staff_id=sm.id AND es.line_account_id=la.id))) THEN '担当する店の範囲外のためメールが届きません'
+      WHEN sm.id IS NULL THEN 'ログインユーザーとつながっていないためメールが届きません'
+      WHEN sm.email IS NULL OR trim(sm.email)='' THEN 'メールが無いため届きません'
+      WHEN sm.email_verified_at IS NULL THEN 'メールが未確認のため届きません'
+      WHEN json_extract(CASE WHEN json_valid(sm.notification_preferences) THEN sm.notification_preferences ELSE '{}' END,'$.operator.email')=0 THEN 'メールの受信を止めているため届きません'
+      ELSE NULL END AS emailUnavailableReason,
       sm.is_active AS loginActive, sm.policy_version AS loginPolicyVersion, sm.account_scope AS loginAccountScope,
       (SELECT json_group_array(line_account_id) FROM staff_account_scopes
         WHERE staff_id=m.staff_id AND (? IS NULL OR line_account_id=?)) AS loginAccountIdsJson

@@ -1,3 +1,5 @@
+import {markMailNotSent} from './mail-not-sent.js';
+const refused=(error:Error)=>{markMailNotSent(error);return error;};
 //  公開ルールの自動発火・冪等・回復・版固定・境界の契約試験。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -73,8 +75,8 @@ describe('運用者通知の自動発火と登録簿', () => {
   let testDb: SqliteD1;
 
   beforeEach(() => {
-    pushMessageWithRequestId.mockReset();
-    pushMessageWithRequestId.mockResolvedValue({ data: {}, requestId: 'line-request-1' });
+    sendOperationEmail.mockReset();
+    sendOperationEmail.mockResolvedValue({ data: {}, requestId: 'line-request-1' });
     sendOperationEmail.mockReset();
     sendOperationEmail.mockResolvedValue(undefined);
     testDb = createTestD1();
@@ -88,12 +90,12 @@ describe('運用者通知の自動発火と登録簿', () => {
       await publishRule(testDb, {conditions:{recipientIds:['owner-1'],message:'営業時間: {{var.hours}}'},channels:['line']});
       const send = (sourceEventId: string) => dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'booking_created',sourceEventId,executionMode:'automatic'});
       await send('booking-1');
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       expect(testDb.raw.prepare('SELECT var_key,reason FROM common_var_resolution_failures').all()).toEqual([{var_key:'hours',reason:'missing'}]);
       testDb.raw.prepare("INSERT INTO common_vars(id,line_account_id,name,var_key,type,value) VALUES('var','account-1','営業時間','hours','text','10時')").run();
       await send('booking-2');
-      expect(pushMessageWithRequestId).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(pushMessageWithRequestId.mock.calls)).toContain('営業時間: 10時');
+      expect(sendOperationEmail).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(sendOperationEmail.mock.calls)).toContain('営業時間: 10時');
     } finally { vi.useRealTimers(); }
   });
 
@@ -141,14 +143,14 @@ describe('運用者通知の自動発火と登録簿', () => {
     await publishRule(testDb, { conditions: { teamId: team.id }, channels: ['line'] });
     await saveOperatorNotificationTeam(testDb.db, { id: team.id, lineAccountId: 'account-1', name: 'Team', staffIds: ['staff-2'], expectedVersion: 1 });
     await dispatchOperatorEvent(testDb.db, env, { lineAccountId: 'account-1', eventType: 'booking_created', sourceEventId: 'team-booking-1', executionMode: 'automatic' });
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(1);
-    expect(testDb.raw.prepare('SELECT recipient_id FROM notification_deliveries').all()).toEqual([{ recipient_id: 'staff-2' }]);
+    expect(sendOperationEmail).toHaveBeenCalledTimes(1);
+    expect(testDb.raw.prepare("SELECT recipient_id FROM notification_deliveries WHERE channel='email'").all()).toEqual([{ recipient_id: 'staff-2' }]);
     await archiveOperatorNotificationTeam(testDb.db, team.id, 'account-1', 2);
     await dispatchOperatorEvent(testDb.db, env, { lineAccountId: 'account-1', eventType: 'booking_created', sourceEventId: 'team-booking-2', executionMode: 'automatic' });
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(1);
+    expect(sendOperationEmail).toHaveBeenCalledTimes(1);
   });
 
-  it('旧担当の会話はルールに指定された宛先へメールとLINEを届ける', async () => {
+  it('旧担当の会話はルールに指定された宛先へメールと管理画面へ届ける', async () => {
     testDb.raw.exec(`
       UPDATE staff_members SET permission_keys='["/chats"]' WHERE id='staff-2';
       INSERT INTO staff_account_scopes(staff_id,line_account_id,created_at) VALUES ('owner-1','account-1','2026'),('staff-2','account-1','2026');
@@ -161,14 +163,14 @@ describe('運用者通知の自動発火と登録簿', () => {
     await updateNotificationRule(testDb.db, rule.id, 'account-1', { isActive:true });
     await dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'inbox_assigned_reply',sourceEventId:'msg',executionMode:'automatic'});
     expect(testDb.raw.prepare('SELECT recipient_id,channel,status FROM notification_deliveries ORDER BY recipient_id,channel').all()).toEqual([
-      {recipient_id:'owner-1',channel:'email',status:'provider_accepted'}, {recipient_id:'owner-1',channel:'line',status:'provider_accepted'},
-      {recipient_id:'staff-2',channel:'email',status:'provider_accepted'}, {recipient_id:'staff-2',channel:'line',status:'provider_accepted'},
+      {recipient_id:'owner-1',channel:'email',status:'provider_accepted'}, {recipient_id:'owner-1',channel:'in_app',status:'provider_accepted'},
+      {recipient_id:'staff-2',channel:'email',status:'provider_accepted'}, {recipient_id:'staff-2',channel:'in_app',status:'provider_accepted'},
     ]);
     expect(sendOperationEmail).toHaveBeenCalledTimes(2);
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+    expect(sendOperationEmail).toHaveBeenCalledTimes(2);
     expect(sendOperationEmail).toHaveBeenCalledWith(env, expect.objectContaining({to:'owner@example.test'}));
     expect(sendOperationEmail).toHaveBeenCalledWith(env, expect.objectContaining({to:'staff@example.test'}));
-    expect(pushMessageWithRequestId.mock.calls.map(call => call[0]).sort()).toEqual(['U-owner','U-staff']);
+    expect(sendOperationEmail.mock.calls.map(call => call[1].to).sort()).toEqual(['owner@example.test','staff@example.test']);
   });
 
   it('宛先指定があれば担当本人以外にも送り、権限のない宛先は除く', async () => {
@@ -185,12 +187,12 @@ describe('運用者通知の自動発火と登録簿', () => {
     await updateNotificationRule(testDb.db, rule.id, 'account-1', { isActive:true });
     await dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'inbox_assigned_reply',sourceEventId:'msg',executionMode:'automatic'});
     expect(testDb.raw.prepare('SELECT recipient_id,channel,status FROM notification_deliveries ORDER BY recipient_id,channel').all()).toEqual([
-      {recipient_id:'owner-1',channel:'email',status:'provider_accepted'}, {recipient_id:'owner-1',channel:'line',status:'provider_accepted'},
+      {recipient_id:'owner-1',channel:'email',status:'provider_accepted'}, {recipient_id:'owner-1',channel:'in_app',status:'provider_accepted'},
     ]);
     expect(sendOperationEmail).toHaveBeenCalledTimes(1);
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(1);
+    expect(sendOperationEmail).toHaveBeenCalledTimes(1);
     expect(sendOperationEmail).toHaveBeenCalledWith(env, expect.objectContaining({to:'owner@example.test'}));
-    expect(pushMessageWithRequestId.mock.calls[0]?.[0]).toBe('U-owner');
+    expect(sendOperationEmail.mock.calls[0]?.[1].to).toBe('owner@example.test');
   });
 
   it.each(['legacy', 'specified'] as const)('%s の指定宛先は再送時も届き、記録が更新される', async (kind) => {
@@ -205,14 +207,14 @@ describe('運用者通知の自動発火と登録簿', () => {
     `);
     const rule = await createNotificationRule(testDb.db, { lineAccountId:'account-1', name:'担当への返事', eventType:'inbox_assigned_reply', conditions:{recipientIds:['owner-1']}, channels:['line'] });
     await updateNotificationRule(testDb.db, rule.id, 'account-1', { isActive:true });
-    pushMessageWithRequestId.mockResolvedValueOnce({data:{}});
+    sendOperationEmail.mockRejectedValueOnce(refused(new Error('mail refused')));
     await dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'inbox_assigned_reply',sourceEventId:'msg',executionMode:'automatic'});
-    expect(testDb.raw.prepare('SELECT recipient_id,status FROM notification_deliveries').get()).toEqual({recipient_id:'owner-1',status:'retry_wait'});
+    expect(testDb.raw.prepare("SELECT recipient_id,status FROM notification_deliveries WHERE channel='email'").get()).toEqual({recipient_id:'owner-1',status:'retry_wait'});
     testDb.raw.exec("UPDATE notification_deliveries SET next_retry_at='2000-01-01T00:00:00Z'");
-    pushMessageWithRequestId.mockResolvedValueOnce({data:{},requestId:'recovered'});
+    sendOperationEmail.mockResolvedValueOnce({data:{},requestId:'recovered'});
     expect(await sweepOperatorNotifications(testDb.db, env, {lineAccountId:'account-1'})).toMatchObject({accepted:1,excluded:0});
-    expect(testDb.raw.prepare('SELECT recipient_id,status FROM notification_deliveries').get()).toEqual({recipient_id:'owner-1',status:'provider_accepted'});
-    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM notification_delivery_attempts').get()).toEqual({n:2});
+    expect(testDb.raw.prepare("SELECT recipient_id,status FROM notification_deliveries WHERE channel='email'").get()).toEqual({recipient_id:'owner-1',status:'provider_accepted'});
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM notification_delivery_attempts').get()).toEqual({n:3});
   });
 
   it('担当への返事は担当本人だけへ送り、権限を失ったら送らない', async () => {
@@ -231,13 +233,13 @@ describe('運用者通知の自動発火と登録簿', () => {
     await dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'inbox_assigned_reply',sourceEventId:'msg2',executionMode:'automatic'});
     expect(testDb.raw.prepare('SELECT COUNT(*) AS n FROM notification_deliveries').get()).toEqual({n:2});
     testDb.raw.exec("UPDATE staff_members SET access_level='full' WHERE id='staff-2'; INSERT INTO messages_log(id,friend_id,direction,message_type,content,line_account_id) VALUES ('msg3','friend','incoming','text','本文','account-1')");
-    pushMessageWithRequestId.mockResolvedValueOnce({data:{}});
+    sendOperationEmail.mockRejectedValueOnce(refused(new Error('mail refused')));
     await dispatchOperatorEvent(testDb.db, env, {lineAccountId:'account-1',eventType:'inbox_assigned_reply',sourceEventId:'msg3',executionMode:'automatic'});
     testDb.raw.exec("UPDATE staff_members SET access_level='read_only' WHERE id='staff-2'; UPDATE notification_deliveries SET next_retry_at='2000-01-01T00:00:00Z' WHERE status='retry_wait'");
-    pushMessageWithRequestId.mockClear();
+    sendOperationEmail.mockClear();
     const swept = await sweepOperatorNotifications(testDb.db, env, {lineAccountId:'account-1'});
     expect(swept.excluded).toBeGreaterThan(0);
-    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
   });
 
   it('未登録のきっかけは発火しない', async () => {
@@ -245,7 +247,7 @@ describe('運用者通知の自動発火と登録簿', () => {
       lineAccountId: 'account-1', eventType: 'not_registered',
       sourceEventId: 'x-1', executionMode: 'automatic',
     })).rejects.toMatchObject({ code: 'unknown_event_type' });
-    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
   });
 
   it('公開済みだけが一致して発火し、下書き・別種別は送らない', async () => {
@@ -323,8 +325,8 @@ describe('運用者通知の自動発火と登録簿', () => {
 
   it('部分失敗: 壊れた宛先があっても届く分は届き、全体は失敗で残る', async () => {
     await publishRule(testDb);
-    pushMessageWithRequestId.mockImplementation(async (to: string) => {
-      if (to === 'U-staff') throw new Error('provider down');
+    sendOperationEmail.mockImplementation(async (_env:unknown,{to}:{to:string}) => {
+      if (to === 'staff@example.test') throw refused(new Error('provider down'));
       return { data: {}, requestId: 'line-ok' };
     });
     const [result] = await dispatchOperatorEvent(testDb.db, env, {
@@ -340,94 +342,36 @@ describe('運用者通知の自動発火と登録簿', () => {
     expect(retry).toMatchObject({ status: 'retry_wait', retryable: 1 });
   });
 
-  it('provider応答消失は送達不明で追跡し、回収で届く', async () => {
-    await publishRule(testDb, { channels: ['line'] });
-    pushMessageWithRequestId.mockResolvedValue({ data: {} });
-    const [result] = await dispatchOperatorEvent(testDb.db, env, {
-      lineAccountId: 'account-1', eventType: 'booking_created',
-      sourceEventId: 'booking-lost', executionMode: 'automatic',
-    });
-    expect(result).toMatchObject({ accepted: 0, pending: 2 });
-    const unknown = testDb.raw.prepare(
-      `SELECT error_code, provider_status FROM notification_deliveries LIMIT 1`,
-    ).get();
-    expect(unknown).toEqual({ error_code: 'provider_response_unknown', provider_status: 'unknown' });
-    expect(testDb.raw.prepare(`SELECT COUNT(*) AS count FROM notification_delivery_attempts`).get())
-      .toEqual({ count: 2 });
-    // 再送時刻を過ぎたことにする
-    testDb.raw.prepare(
-      `UPDATE notification_deliveries SET next_retry_at = '2000-01-01T00:00:00+09:00'`,
-    ).run();
-    pushMessageWithRequestId.mockResolvedValue({ data: {}, requestId: 'line-recovered' });
-    const swept = await sweepOperatorNotifications(testDb.db, env, { lineAccountId: 'account-1' });
-    expect(swept).toMatchObject({ swept: 2, accepted: 2 });
-    expect(testDb.raw.prepare(`SELECT status FROM notification_instances`).get())
-      .toEqual({ status: 'completed' });
+  it('メールの応答消失は管理画面に残して自動再送しない', async()=>{
+    await publishRule(testDb,{channels:['line']});sendOperationEmail.mockRejectedValue(new Error('timeout'));
+    const [result]=await dispatchOperatorEvent(testDb.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'lost',executionMode:'automatic'});
+    expect(result).toMatchObject({accepted:2,failed:2,pending:0});
+    await sweepOperatorNotifications(testDb.db,env,{now:new Date(Date.now()+3600000)});
+    expect(sendOperationEmail).toHaveBeenCalledTimes(2);
+    expect(testDb.raw.prepare('SELECT COUNT(*) n FROM notifications').get()).toEqual({n:1});
   });
 
-  it('LINEの認証拒否は再試行せず恒久失敗として安全な理由を残す', async () => {
-    await publishRule(testDb, {
-      channels: ['line'],
-      conditions: { recipientIds: ['owner-1'] },
-    });
-    pushMessageWithRequestId.mockRejectedValue(Object.assign(
-      new Error('LINE API error: 401 token=secret'),
-      { status: 401 },
-    ));
-
-    const [result] = await dispatchOperatorEvent(testDb.db, env, {
-      lineAccountId: 'account-1', eventType: 'booking_created',
-      sourceEventId: 'booking-auth-failed', executionMode: 'automatic',
-    });
-
-    expect(result).toMatchObject({ failed: 1, pending: 0 });
-    expect(testDb.raw.prepare(`
-      SELECT status, retryable, error_code, error_message_safe
-        FROM notification_deliveries
-    `).get()).toEqual({
-      status: 'failed',
-      retryable: 0,
-      error_code: 'line_authentication_failed',
-      error_message_safe: 'LINE連携の認証を確認してください。',
-    });
+  it('メールの明確な拒否は安全な理由だけを記録して待つ', async()=>{
+    await publishRule(testDb,{channels:['line'],conditions:{recipientIds:['owner-1']}});
+    sendOperationEmail.mockRejectedValue(refused(new Error('private provider details')));
+    await dispatchOperatorEvent(testDb.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'refused',executionMode:'automatic'});
+    expect(testDb.raw.prepare("SELECT status,retryable,error_code FROM notification_deliveries WHERE channel='email'").get()).toEqual({status:'retry_wait',retryable:1,error_code:'email_provider_error'});
+    expect(JSON.stringify(testDb.raw.prepare('SELECT error_message_safe FROM notification_deliveries').all())).not.toContain('private');
   });
 
-  it('LINEの429はRetry-Afterを共通の1分既定より優先する', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.setSystemTime(new Date('2026-09-09T09:00:00.000Z'));
-      await publishRule(testDb, {
-        channels: ['line'],
-        conditions: { recipientIds: ['owner-1'] },
-      });
-      pushMessageWithRequestId.mockRejectedValue(Object.assign(
-        new Error('LINE API error: 429 body=secret'),
-        { status: 429, retryAfter: '120' },
-      ));
-
-      const [result] = await dispatchOperatorEvent(testDb.db, env, {
-        lineAccountId: 'account-1', eventType: 'booking_created',
-        sourceEventId: 'booking-rate-limited', executionMode: 'automatic',
-      });
-
-      expect(result).toMatchObject({ pending: 1, failed: 0 });
-      expect(testDb.raw.prepare(`
-        SELECT status, next_retry_at, error_code, error_message_safe
-          FROM notification_deliveries
-      `).get()).toEqual({
-        status: 'retry_wait',
-        next_retry_at: '2026-09-09T09:02:00.000Z',
-        error_code: 'line_rate_limited',
-        error_message_safe: 'LINE側の送信上限に達しました。時間を置いて再試行します。',
-      });
-    } finally {
-      vi.useRealTimers();
-    }
+  it('メールの429はRetry-Afterを優先する', async()=>{
+    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-09T09:00:00Z'));
+    try{
+      await publishRule(testDb,{channels:['line'],conditions:{recipientIds:['owner-1']}});
+      sendOperationEmail.mockRejectedValue(refused(Object.assign(new Error('rate limit'),{status:429,retryAfter:'120'})));
+      await dispatchOperatorEvent(testDb.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'rate',executionMode:'automatic'});
+      expect(testDb.raw.prepare("SELECT next_retry_at FROM notification_deliveries WHERE channel='email'").get()).toEqual({next_retry_at:'2026-09-09T09:02:00.000Z'});
+    }finally{vi.useRealTimers();}
   });
 
   it('試行上限を超えたら恒久失敗で閉じる', async () => {
     await publishRule(testDb, { channels: ['line'] });
-    pushMessageWithRequestId.mockRejectedValue(new Error('provider down'));
+    sendOperationEmail.mockRejectedValue(refused(new Error('provider down')));
     await dispatchOperatorEvent(testDb.db, env, {
       lineAccountId: 'account-1', eventType: 'booking_created',
       sourceEventId: 'booking-doomed', executionMode: 'automatic',
@@ -437,7 +381,7 @@ describe('運用者通知の自動発火と登録簿', () => {
     ).run();
     const swept = await sweepOperatorNotifications(testDb.db, env, { lineAccountId: 'account-1' });
     expect(swept).toMatchObject({ failed: 2 });
-    expect(testDb.raw.prepare(`SELECT DISTINCT status FROM notification_deliveries`).all())
+    expect(testDb.raw.prepare(`SELECT DISTINCT status FROM notification_deliveries WHERE channel='email'`).all())
       .toEqual([{ status: 'failed' }]);
     expect(testDb.raw.prepare(`SELECT status FROM notification_instances`).get())
       .toEqual({ status: 'failed' });
@@ -491,11 +435,11 @@ describe('運用者通知の自動発火と登録簿', () => {
       sourceEventId: 'booking-email-unavailable', executionMode: 'automatic',
     });
 
-    expect(result).toMatchObject({ excluded: 1, accepted: 0, pending: 0 });
-    expect(testDb.raw.prepare(`SELECT status, attempts FROM notification_deliveries`).get())
+    expect(result).toMatchObject({ excluded: 1, accepted: 1, pending: 0 });
+    expect(testDb.raw.prepare(`SELECT status, attempts FROM notification_deliveries WHERE channel='email'`).get())
       .toEqual({ status: 'excluded', attempts: 0 });
     expect(testDb.raw.prepare(`SELECT COUNT(*) AS count FROM notification_delivery_attempts`).get())
-      .toEqual({ count: 0 });
+      .toEqual({ count: 1 });
   });
 
   it('ルール更新中の版固定: 発火済みは旧版のまま、新規は新版で送る', async () => {
@@ -531,7 +475,7 @@ describe('運用者通知の自動発火と登録簿', () => {
       channels: ['line'],
       conditions: { recipientIds: ['owner-1'], message: '公開時の文面' },
     });
-    pushMessageWithRequestId.mockRejectedValueOnce(new Error('temporary'));
+    sendOperationEmail.mockRejectedValueOnce(refused(new Error('temporary')));
     await dispatchOperatorEvent(testDb.db, env, {
       lineAccountId: 'account-1', eventType: 'booking_created',
       sourceEventId: 'booking-version-retry', executionMode: 'automatic',
@@ -543,16 +487,14 @@ describe('運用者通知の自動発火と登録簿', () => {
     testDb.raw.prepare(`
       UPDATE notification_deliveries SET next_retry_at = '2000-01-01T00:00:00.000Z'
     `).run();
-    pushMessageWithRequestId.mockReset();
-    pushMessageWithRequestId.mockResolvedValue({ data: {}, requestId: 'line-retry-ok' });
+    sendOperationEmail.mockReset();
+    sendOperationEmail.mockResolvedValue({ data: {}, requestId: 'line-retry-ok' });
 
     const swept = await sweepOperatorNotifications(testDb.db, env, { lineAccountId: 'account-1' });
 
     expect(swept).toMatchObject({ swept: 1, accepted: 1 });
-    expect(pushMessageWithRequestId).toHaveBeenCalledOnce();
-    expect(pushMessageWithRequestId.mock.calls[0]?.[1]).toEqual([
-      { type: 'text', text: '公開時の文面' },
-    ]);
+    expect(sendOperationEmail).toHaveBeenCalledOnce();
+    expect(sendOperationEmail.mock.calls[0]?.[1]).toMatchObject({body:'公開時の文面'});
   });
 
   it('2つの回収処理が同時に走っても同じ送達を1回だけ送る', async () => {
@@ -560,7 +502,7 @@ describe('運用者通知の自動発火と登録簿', () => {
       channels: ['line'],
       conditions: { recipientIds: ['owner-1'] },
     });
-    pushMessageWithRequestId.mockRejectedValueOnce(new Error('temporary'));
+    sendOperationEmail.mockRejectedValueOnce(refused(new Error('temporary')));
     await dispatchOperatorEvent(testDb.db, env, {
       lineAccountId: 'account-1', eventType: 'booking_created',
       sourceEventId: 'booking-concurrent-sweep', executionMode: 'automatic',
@@ -568,19 +510,19 @@ describe('運用者通知の自動発火と登録簿', () => {
     testDb.raw.prepare(`
       UPDATE notification_deliveries SET next_retry_at = '2000-01-01T00:00:00.000Z'
     `).run();
-    pushMessageWithRequestId.mockReset();
+    sendOperationEmail.mockReset();
     let release!: (value: { data: Record<string, never>; requestId: string }) => void;
-    pushMessageWithRequestId.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    sendOperationEmail.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
 
     const firstSweep = sweepOperatorNotifications(testDb.db, env, { lineAccountId: 'account-1' });
-    await vi.waitFor(() => expect(pushMessageWithRequestId).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(sendOperationEmail).toHaveBeenCalledOnce());
     const secondSweep = sweepOperatorNotifications(testDb.db, env, { lineAccountId: 'account-1' });
     release({ data: {}, requestId: 'line-once' });
     const [first, second] = await Promise.all([firstSweep, secondSweep]);
 
     expect(first.swept + second.swept).toBe(1);
-    expect(pushMessageWithRequestId).toHaveBeenCalledOnce();
-    expect(testDb.raw.prepare(`SELECT attempts FROM notification_deliveries`).get())
+    expect(sendOperationEmail).toHaveBeenCalledOnce();
+    expect(testDb.raw.prepare(`SELECT attempts FROM notification_deliveries WHERE channel='email'`).get())
       .toEqual({ attempts: 2 });
   });
 
@@ -591,7 +533,7 @@ describe('運用者通知の自動発火と登録簿', () => {
       sourceEventId: 'booking-other', executionMode: 'automatic',
     });
     expect(results).toEqual([]);
-    expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
     expect(testDb.raw.prepare(`SELECT COUNT(*) AS count FROM notification_instances`).get())
       .toEqual({ count: 0 });
   });
@@ -622,21 +564,21 @@ describe('運用者通知の送る条件',()=>{
     try {
       await publishRule(t,{conditions:{threshold:'three'}});
       const input={lineAccountId:'account-1',eventType:'booking_created',executionMode:'automatic' as const};
-      pushMessageWithRequestId.mockClear();pushMessageWithRequestId.mockResolvedValue({requestId:'ok'});
+      sendOperationEmail.mockClear();sendOperationEmail.mockResolvedValue({requestId:'ok'});
       await dispatchOperatorEvent(t.db,env,{...input,sourceEventId:'e1'});
       await dispatchOperatorEvent(t.db,env,{...input,sourceEventId:'e1'});
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       expect(t.raw.prepare('SELECT occurrence_count FROM notification_instances').get()).toEqual({occurrence_count:1});
       await dispatchOperatorEvent(t.db,env,{...input,sourceEventId:'e2'});
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       await dispatchOperatorEvent(t.db,env,{...input,sourceEventId:'e3'});
       const result=await sweepOperatorNotifications(t.db,env,{now:new Date(Date.now()+120_000)});
-      expect(result.accepted).toBeGreaterThan(0);expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+      expect(result.accepted).toBeGreaterThan(0);expect(sendOperationEmail).toHaveBeenCalledTimes(2);
       // まとめた元イベントは、最初のバッチ完了後も重複登録しない。
       t.raw.prepare("UPDATE notification_instances SET created_at='2000-01-01T00:00:00.000Z'").run();
       await dispatchOperatorEvent(t.db,env,{...input,sourceEventId:'e2'});
       expect(t.raw.prepare('SELECT COUNT(*) count FROM notification_instances').get()).toEqual({count:1});
-      expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+      expect(sendOperationEmail).toHaveBeenCalledTimes(2);
     } finally {t.raw.close();}
   });
   it('翌朝のまとめは初期9時まで待ち、回収で届く',async()=>{
@@ -644,12 +586,12 @@ describe('運用者通知の送る条件',()=>{
     const t=createTestD1();seedBase(t);
     try {
       await publishRule(t,{conditions:{schedule:'morning_digest'}});
-      pushMessageWithRequestId.mockClear();pushMessageWithRequestId.mockResolvedValue({requestId:'ok'});
+      sendOperationEmail.mockClear();sendOperationEmail.mockResolvedValue({requestId:'ok'});
       await dispatchOperatorEvent(t.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'digest1',executionMode:'automatic'});
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       expect(t.raw.prepare('SELECT DISTINCT next_retry_at FROM notification_deliveries').all()).toEqual([{next_retry_at:'2026-10-17T00:00:00.000Z'}]);
       await sweepOperatorNotifications(t.db,env,{now:new Date('2026-10-17T00:00:01Z')});
-      expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+      expect(sendOperationEmail).toHaveBeenCalledTimes(2);
     } finally {t.raw.close();vi.useRealTimers();}
   });
   it('営業時間外の翌朝まとめは設定時刻まで待ってから送る',async()=>{
@@ -657,22 +599,22 @@ describe('運用者通知の送る条件',()=>{
     const t=createTestD1();seedBase(t);
     try {
       await publishRule(t,{conditions:{schedule:'morning_digest'}});
-      pushMessageWithRequestId.mockClear();pushMessageWithRequestId.mockResolvedValue({requestId:'ok'});
+      sendOperationEmail.mockClear();sendOperationEmail.mockResolvedValue({requestId:'ok'});
       await dispatchOperatorEvent(t.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'digest-night',executionMode:'automatic'});
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       await sweepOperatorNotifications(t.db,env,{now:new Date('2026-10-17T08:59:00+09:00')});
-      expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+      expect(sendOperationEmail).not.toHaveBeenCalled();
       await sweepOperatorNotifications(t.db,env,{now:new Date('2026-10-17T09:00:01+09:00')});
-      expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+      expect(sendOperationEmail).toHaveBeenCalledTimes(2);
     } finally {t.raw.close();vi.useRealTimers();}
   });
   it('勤務中だけの条件では勤務表にない人へ送らない',async()=>{
     const t=createTestD1();seedBase(t);
     try {
-      await publishRule(t,{conditions:{onlyAvailable:true}});pushMessageWithRequestId.mockClear();
+      await publishRule(t,{conditions:{onlyAvailable:true}});sendOperationEmail.mockClear();
       const result=await dispatchOperatorEvent(t.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'shift1',executionMode:'automatic'});
-      expect(result[0].excluded).toBe(4);expect(pushMessageWithRequestId).not.toHaveBeenCalled();
-      expect(t.raw.prepare("SELECT DISTINCT error_code FROM notification_deliveries").all()).toEqual([{error_code:'staff_off_shift'}]);
+      expect(result[0].excluded).toBe(2);expect(result[0].accepted).toBe(2);expect(sendOperationEmail).not.toHaveBeenCalled();
+      expect(t.raw.prepare("SELECT DISTINCT error_code FROM notification_deliveries WHERE channel='email'").all()).toEqual([{error_code:'staff_off_shift'}]);
     } finally {t.raw.close();}
   });
 });
@@ -683,10 +625,10 @@ it('営業時間は予約の受付枠とその時刻帯で決める',async()=>{
   try {
     t.raw.prepare("INSERT INTO booking_settings(id,line_account_id,timezone,business_hours_configured) VALUES('hours','account-1','UTC',1)").run();
     t.raw.prepare("INSERT INTO booking_business_hours(id,booking_settings_id,weekday,start_time,end_time) VALUES('h','hours',5,'10:00','18:00')").run();
-    await publishRule(t,{conditions:{schedule:'business_hours'}});pushMessageWithRequestId.mockClear();pushMessageWithRequestId.mockResolvedValue({requestId:'ok'});
+    await publishRule(t,{conditions:{schedule:'business_hours'}});sendOperationEmail.mockClear();sendOperationEmail.mockResolvedValue({requestId:'ok'});
     await dispatchOperatorEvent(t.db,env,{lineAccountId:'account-1',eventType:'booking_created',sourceEventId:'hours1',executionMode:'automatic'});
-    expect(pushMessageWithRequestId).not.toHaveBeenCalled(); // JSTは10時でも、受付枠のUTCは1時。
+    expect(sendOperationEmail).not.toHaveBeenCalled(); // JSTは10時でも、受付枠のUTCは1時。
     await sweepOperatorNotifications(t.db,env,{now:new Date('2026-10-16T10:05:00Z')});
-    expect(pushMessageWithRequestId).toHaveBeenCalledTimes(2);
+    expect(sendOperationEmail).toHaveBeenCalledTimes(2);
   } finally {t.raw.close();vi.useRealTimers();}
 });

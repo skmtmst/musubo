@@ -35,6 +35,7 @@ import { ListPage } from '@/components/templates';
 import { useStaffRole, canManageRole } from '@/lib/staff-role';
 import { useNarrowViewport } from '@/lib/use-narrow-viewport';
 import { formatNumber } from '@/lib/format';
+import { ENTRY_RULES_LIST_CRUMBS, ENTRY_RULES_NAME } from '@/lib/entry-rule-paths';
 import Button from '@/components/shared/button'
 import EmptyList from '@/components/shared/empty-list'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
@@ -69,14 +70,14 @@ import ListToolbar from '@/components/shared/list-toolbar';
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 
 /*
- * ★V8 友だち追加時の配信の一覧（Pencil：一覧 ・閲覧のみ ・1152 ・
+ * ★V8 友だち追加URLの決まりの一覧（Pencil：一覧 ・閲覧のみ ・1152 ・
  * 受け皿の「…」・受け皿は止められない ・状態 ）。
  *
  * 型（ListPage）に、閲覧のみの帯＋区分のタブ・数の帯・左のフォルダの列（上に「初回案内を作る」）・
  * 案内の帯・道具の段・表（順・設定・最初に送るもの・状態・直近7日・…）を渡す。
  * 受け皿（経路が分からなかった人）はいちばん下に固定で鍵の印・薄い地。
  *
- * データの口・保存の口・権限・失敗の扱いは app/friend-add-settings/list-v8.tsx と同じ
+ * データの口・保存の口・権限・失敗の扱いは app/inflow-links/common/rules/list-v8.tsx と同じ
  * （BEHAVIOR.md）。違うのは見せ方だけ。
  */
 
@@ -185,8 +186,8 @@ export default function FriendAddListV8() {
 
 function FriendAddList() {
   const saveErrors = useSaveFormErrors()
-  usePageTitle('友だち追加時の配信')
-  usePageCrumbs([{ label: 'ホーム', href: '/' }])
+  usePageTitle(ENTRY_RULES_NAME)
+  usePageCrumbs(ENTRY_RULES_LIST_CRUMBS)
   const router = useRouter()
   const samePageUrl = useSamePageUrl()
   const narrow = useNarrowViewport()
@@ -295,7 +296,7 @@ function FriendAddList() {
       if (requestId !== requestSequence.current || generation !== accountScope.current.generation) return
       const fieldFailure = saveErrors.capture(caught)
       // 権限・対象なし・重複を「通信を確認して」にまとめない。
-      const failure = describeFriendAddFailure(caught, '友だち追加時の配信', 'load')
+      const failure = describeFriendAddFailure(caught, '友だち追加URLの決まり', 'load')
       { if (!fieldFailure)
 
 
@@ -458,7 +459,7 @@ function FriendAddList() {
     items: liveOrder.shown,
     getId: (rule) => rule.id,
     getName: (rule) => rule.name,
-    noun: '友だち追加時の設定',
+    noun: '友だち追加URLの決まり',
     accountId: selectedAccountId,
     resetKey: [kind, search, appliedSearch, statusFilter, folder, perPage, page, cursor ?? '', highlightedId ?? ''].join('|'),
     canEdit,
@@ -559,7 +560,7 @@ function FriendAddList() {
     if (deleteBusy) return
     deleteTicket.current = null; setDeleteTarget(null)
     setDeleteConflict(false); setDeleteError('')
-    if (requestedDeleteId) samePageUrl.replace(`/friend-add-settings?kind=${kind}`)
+    if (requestedDeleteId) samePageUrl.replace(`/inflow-links/common/rules?kind=${kind}`)
   }
   const runDelete = async () => {
     if (!deleteScope || deleteScope.ticket !== deleteTicket.current || deleteScope.generation !== accountScope.current.generation || !canEditRef.current || !deleteTarget || deleteTarget.status === 'archived' || !Number.isSafeInteger(deleteTarget.version) || deleteTarget.version < 1 || deleteConflict || deleteBusy || deleteLock.current) return
@@ -574,7 +575,7 @@ function FriendAddList() {
         return
       }
       deleteTicket.current = null; setDeleteTarget(null)
-      if (requestedDeleteId) samePageUrl.replace(`/friend-add-settings?kind=${kind}`)
+      if (requestedDeleteId) samePageUrl.replace(`/inflow-links/common/rules?kind=${kind}`)
       await load()
     } catch (caught) {
       if (!current()) return
@@ -613,9 +614,9 @@ function FriendAddList() {
   }
 
   /* ===== 行の「…」 ===== */
-  const editHref = (id: string) => `/friend-add-settings?view=edit&id=${encodeURIComponent(id)}`
-  const runsHref = (id: string) => `/friend-add-settings/runs?rule_id=${encodeURIComponent(id)}`
-  const testHref = (id: string) => `/friend-add-settings?view=edit&id=${encodeURIComponent(id)}&step=preview`
+  const editHref = (id: string) => `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(id)}`
+  const runsHref = (id: string) => `/inflow-links/common/runs?rule_id=${encodeURIComponent(id)}`
+  const testHref = (id: string) => `/inflow-links/common/rules?view=edit&id=${encodeURIComponent(id)}&step=preview`
   /* 閲覧のみの人には変える操作を出さない（見るだけの「実行結果を見る」は残す）。 */
   const locked = (item: ActionMenuItem): ActionMenuItem[] => (canEdit ? [item] : [])
 
@@ -647,7 +648,7 @@ function FriendAddList() {
                   id: 'publish',
                   label: '最終確認・有効化へ進む',
                   icon: <CircleCheck size={16} />,
-                  onSelect: () => router.push(`/friend-add-settings/publish?id=${encodeURIComponent(rule.id)}`),
+                  onSelect: () => router.push(`/inflow-links/common/publish?id=${encodeURIComponent(rule.id)}`),
                 })
               : []),
           ...locked({
@@ -701,7 +702,7 @@ function FriendAddList() {
       onEdit: canEdit && entry.id && entry.key !== UNFILED ? () => { setFolderName(entry.name); setFolderColor((entry.color ?? null)); setEditingFolder({ id: entry.id!, name: entry.name, color: entry.color }); setFolderError(''); setFolderNameError(''); setFolderDialogOpen(true) } : undefined })),
   ]
   const createButton = (
-    <PermissionGatedButton allowed={canEdit} variant="primary" href="/friend-add-settings?view=new" className={styles.createButton}>
+    <PermissionGatedButton allowed={canEdit} variant="primary" href="/inflow-links/common/rules?view=new" className={styles.createButton}>
       <Plus size={16} aria-hidden="true" />初回案内を作る
     </PermissionGatedButton>
   )
@@ -771,7 +772,7 @@ function FriendAddList() {
      */
     listBody = (
       <div role="status" aria-busy="true" className={styles.loadingRows}>
-        <span className="sr-only">友だち追加時の配信を読み込んでいます</span>
+        <span className="sr-only">友だち追加URLの決まりを読み込んでいます</span>
         <DelayedSkeleton
           loading
           skeleton={
@@ -801,9 +802,9 @@ function FriendAddList() {
     listBody = (
       <EmptyList
         icon={<UserPlus aria-hidden="true" />}
-        title="まだ友だち追加時の配信がありません"
+        title="まだ決まりがありません"
         description="友だちになった直後のあいさつを、流入経路ごとに分けて送ります。"
-        create={{ label: '最初の配信を作る', href: '/friend-add-settings?view=new' }}
+        create={{ label: '最初の決まりを作る', href: '/inflow-links/common/rules?view=new' }}
         canCreate={canEdit}
         filtered={filterActive}
         onClearFilters={() => {
@@ -909,10 +910,10 @@ function FriendAddList() {
       explanation="友だち追加された直後に、公開中のルールからあいさつやタグ付け、シナリオ開始を行います。数日後に順に送る内容はシナリオ配信で設定します。同じ友だち追加をきっかけにオートメーションも動かすと、それぞれから送られる場合があります。二重送信にならないか確認してください。経路が分かるのは「友だち追加URL」から来た人だけです。素のQR・検索から来た人には、いちばん下の「経路が分からなかった人」が動きます。"
       boardId={canEdit ? 'MRhef' : 'LEwkJ'}
       headingSize="regular"
-      title="友だち追加時の配信"
+      title={ENTRY_RULES_NAME}
 
       actions={
-        <Button href="/friend-add-settings/runs">
+        <Button href="/inflow-links/common/runs">
           <Activity size={16} aria-hidden="true" />実行結果を見る
         </Button>
       }
@@ -930,7 +931,7 @@ function FriendAddList() {
               current: kind === tab,
               onClick: () => {
                 resetCursor()
-                samePageUrl.replace(`/friend-add-settings?kind=${tab}`)
+                samePageUrl.replace(`/inflow-links/common/rules?kind=${tab}`)
               },
             }))}
           />

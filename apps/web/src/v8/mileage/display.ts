@@ -8,20 +8,8 @@ import type { MileageAdminHistoryItem, MileageConnectedAccount, MileageFriendsV6
 import { formatDateTime, formatNumber } from '@/lib/format'
 import { formatDate as polishFormatDate } from '@/lib/format'
 
+export { formatMileageChange, mileageEntryTypeLabel, mileageStatusLabel } from '@/lib/mileage-words'
 
-const ENTRY_TYPE_LABELS: Record<MileageHistoryItem['entryType'], string> = {
-  grant: '付与',
-  reversal: '取消',
-  spend: '使用',
-  expiration: '失効',
-  adjustment: '手動調整',
-}
-
-const STATUS_LABELS: Record<MileageHistoryItem['status'], string> = {
-  pending: '確定待ち',
-  available: '利用可能',
-  void: '取消済み',
-}
 
 const SOURCE_LABELS: Record<string, string> = {
   line: 'LINE',
@@ -41,14 +29,6 @@ const SOURCE_LABELS: Record<string, string> = {
   event_booking: 'イベント予約',
   manual: '手動調整',
   admin_adjustment: '手動調整',
-}
-
-export function mileageEntryTypeLabel(value: MileageHistoryItem['entryType']): string {
-  return ENTRY_TYPE_LABELS[value]
-}
-
-export function mileageStatusLabel(value: MileageHistoryItem['status']): string {
-  return STATUS_LABELS[value]
 }
 
 /** 内部のイベント名をそのまま画面へ出さない。 */
@@ -132,13 +112,6 @@ export function actionScoreReasonLabel(reason: string | null) {
   if (labels[source]) return detail || labels[source]
   if (/^[a-z0-9_.-]+$/i.test(reason)) return '反応の記録'
   return reason
-}
-
-export function formatMileageChange(value: number): string {
-  const number = formatNumber(Math.abs(value))
-  if (value > 0) return `+${number}`
-  if (value < 0) return `−${number}`
-  return '0'
 }
 
 /** 数を日本語の桁区切りで出す。取れていない数・壊れた数は「—」にする。 */

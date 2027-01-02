@@ -22,45 +22,36 @@ export interface FollowupTriggerRow {
   units: OffsetUnit[]
   /** 既定の単位。 */
   defaultUnit: OffsetUnit
-  /** まだ無い店舗に見せる初期の文（見本。保存はしない）。 */
-  sampleText: string
 }
 
 export const RESTAURANT_TRIGGER_ROWS: FollowupTriggerRow[] = [
   {
     trigger: 'reservation_created', name: '予約完了時', note: '予約が入ったらすぐ送る',
     direction: 'at', defaultOffsetMinutes: 0, units: ['minutes', 'hours', 'days'], defaultUnit: 'minutes',
-    sampleText: 'ご予約ありがとうございます。当日のご来店をお待ちしています。',
   },
   {
     trigger: 'reservation_24h', name: '予約の前日', note: '予約の前の日に送る',
     direction: 'before', defaultOffsetMinutes: -1440, units: ['minutes', 'hours', 'days'], defaultUnit: 'hours',
-    sampleText: '明日はご予約の日です。お気をつけてお越しください。',
   },
   {
     trigger: 'reservation_2h', name: '予約の2時間前', note: '予約の2時間前に送る',
     direction: 'before', defaultOffsetMinutes: -120, units: ['minutes', 'hours'], defaultUnit: 'hours',
-    sampleText: '本日はご予約ありがとうございます。お待ちしています。',
   },
   {
     trigger: 'post_visit', name: '来店後', note: '退店がきっかけで送る',
     direction: 'after', defaultOffsetMinutes: 180, units: ['minutes', 'hours', 'days'], defaultUnit: 'hours',
-    sampleText: '本日はご来店ありがとうございました。またのお越しをお待ちしています。',
   },
   {
     trigger: 'review_request', name: '口コミ依頼', note: '来店後に口コミをお願いする',
     direction: 'after', defaultOffsetMinutes: 1440, units: ['minutes', 'hours', 'days'], defaultUnit: 'days',
-    sampleText: 'よろしければ口コミの投稿をお願いします。',
   },
   {
     trigger: 'waitlist_invited', name: '順番案内', note: '空きが出たらすぐ送る',
     direction: 'at', defaultOffsetMinutes: 0, units: ['minutes', 'hours'], defaultUnit: 'minutes',
-    sampleText: 'お席のご用意ができました。ご案内します。',
   },
   {
     trigger: 'anniversary_before', name: '誕生日前', note: '誕生日の前にお祝いを送る',
     direction: 'before', defaultOffsetMinutes: -10080, units: ['minutes', 'hours', 'days'], defaultUnit: 'days',
-    sampleText: 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。',
   },
 ]
 

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { useState } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import TapAreaEditor, { type TapAreaItem } from './tap-area-editor'
 
 const CSS = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'tap-area-editor.module.css'), 'utf8')
@@ -54,6 +54,21 @@ describe('画像の上で面を選ぶ（共通部品 TapAreaEditor・採用案 W
     fireEvent.click(rows[0])
     expect(screen.getByText('選んだ面：a')).toBeTruthy()
     expect(screen.getByRole('button', { name: '面 A「予約する」を選択する' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('画像を入れる欄を渡すと、画像が無い間も面を重ね、面を押しても欄の「選ぶ」は開かない', () => {
+    const openPicker = vi.fn()
+    const onSelect = vi.fn()
+    render(<TapAreaEditor items={ITEMS} selectedId="a" onSelect={onSelect} detailBeside detail={<p>選んだ面の動き</p>}
+      media={(areas) => <div data-testid="slot" onClick={openPicker}>{areas}</div>} />)
+    const area = within(screen.getByTestId('slot')).getByRole('button', { name: '面 B「お知らせ」を選択する' })
+    expect(area.textContent).toBe('B')
+    fireEvent.click(area)
+    expect(onSelect).toHaveBeenCalledWith('b')
+    expect(openPicker).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('slot'))
+    expect(openPicker).toHaveBeenCalledOnce()
+    expect(screen.getByRole('list', { name: '面の一覧' }).parentElement?.textContent).toContain('選んだ面の動き')
   })
 
   it('canvas を渡すと部品の画像の代わりにそれを左に置く（面を足す・区切り直す画像）', () => {

@@ -1,7 +1,9 @@
 'use client'
 import { FRIEND_PASSES_TAB_LABEL } from '@/lib/friend-detail-labels'
 
-import ListToolbar from '@/components/shared/list-toolbar'
+import ListToolbar, { ListToolbarLeading } from '@/components/shared/list-toolbar'
+import { ListPage, type ListPageProps } from '@/components/templates/list-page'
+import PermissionGatedButton from '@/components/shared/permission-gated-button'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Gift } from 'lucide-react'
@@ -52,7 +54,12 @@ const KIND_OPTIONS = [
 ]
 const md = (value?: string | null) => (value ? `${value.slice(0, 4)}/${Number(value.slice(5, 7))}/${Number(value.slice(8, 10))}` : '—')
 
-export default function PassesTabV8({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
+export default function PassesTabV8({ accountId, canEdit, heading = { title: '回数券・月謝' } }: {
+  accountId: string
+  canEdit: boolean
+  /** 題・説明・タブ・閲覧の帯。予約設定のタブの中と、飲食店の単独の画面で頭だけが違う。 */
+  heading?: Pick<ListPageProps, 'title' | 'help' | 'tabs' | 'readOnly' | 'boardId'>
+}) {
   const router = useRouter()
   const [status, setStatus] = useState<Status>('loading')
   const [error, setError] = useState<unknown>(null)
@@ -92,7 +99,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       const counts = await Promise.allSettled(items.map((plan) => bookingPassPlansApi.holders(accountId, plan.id, 0, 10)))
       if (current.current !== accountId || requestSequence.current !== requestId) return
       const next: Record<string, number> = {}
-      counts.forEach((item, index) => { if (item.status === 'fulfilled' && item.value.success) next[items[index].id] = item.value.data.total })
+      counts.forEach((item, index) => { if (item.status === 'fulfilled' && item.value.success) next[items[index].id] = item.value.data.people ?? item.value.data.total })
       setHoldersCount(next)
     } catch (reason) {
       if (current.current !== accountId || requestSequence.current !== requestId) return
@@ -185,7 +192,7 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       <KpiCard loading={status === 'loading'} presentation="band" title="期限が近い" value={summary?.expiringIn30d ?? null} unit="枚" detail="30 日以内" />
       <KpiCard loading={status === 'loading'}
         presentation="band" title="引き落としの失敗" value={summary?.billingFailed ?? null} unit="件"
-        detail={summary ? '自動の引き落としは未開始です' : status === 'error' ? '読み込めませんでした' : null}
+        detail={summary ? '自動引き落としは未開始' : status === 'error' ? '読み込めませんでした' : null}
         detailLayout="qualifier"
         help="月謝の自動の引き落としはまだ始まっていないため、件数は「—」と出します。使えるようになると、お金を受け取れなかった件数が出ます。お客さまの解約は数えません。"
         helpDisplay="question"
@@ -193,10 +200,16 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     </KpiBand>
   )
 
+  const hasStoreCheckoutPlan = plans.some((plan) => plan.targetKind === 'store_checkout')
+
+  /* フォルダの無い一覧なので、作る・使うの2つを探す欄の左へいつも並べる。 */
   const toolbar = (
-    <ListToolbar search={{ placeholder: '名前で探す', label: '名前で探す', value: query, onChange: (value) => { setPage(1); setQuery(value) } }}
+    <ListToolbarLeading persistent leading={<>
+      <PermissionGatedButton allowed={canEdit} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton>
+      {hasStoreCheckoutPlan ? <Button href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button> : null}
+    </>}><ListToolbar search={{ placeholder: '名前で探す', label: '名前で探す', value: query, onChange: (value) => { setPage(1); setQuery(value) } }}
       filters={<Select aria-label="種類で絞り込む" value={kind} options={KIND_OPTIONS} onChange={(value) => { setPage(1); setKind(value as Kind) }} />}
-      trailing={<PageSizeSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next as 10 | 20 | 50) }} />} />
+      trailing={<PageSizeSelect value={pageSize} onChange={(next) => { setPage(1); setPageSize(next as 10 | 20 | 50) }} />} /></ListToolbarLeading>
   )
 
   const body = status === 'loading' && plans.length === 0 ? (
@@ -274,28 +287,16 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
     </DataTable>
   )
 
-  const hasStoreCheckoutPlan = plans.some((plan) => plan.targetKind === 'store_checkout')
-
   return (
-    <SaveErrorScope errors={errors}><section className={styles.panel} aria-label="回数券・月謝">
-      <div className={styles.noticeRow}>
-        <div className={styles.noticeGrow}>
-          <Notice tone="info" compact message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
-        </div>
-        {hasStoreCheckoutPlan ? (
-          <Button variant="secondary" href="/restaurant-test/reservations/passes">店頭で回数券を使う</Button>
-        ) : null}
-      </div>
-      {stats}
-      {notice ? <Notice tone="danger" message={notice} /> : null}
-      {toolbar}
-      {body}
-      {status === 'ready' && total > 0 ? (
-        <div className={styles.pager}>
-          <span className={styles.pagerCount}>{`${formatNumber(total)} 件中 ${first}〜${last} 件`}</span>
-          <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-        </div>
-      ) : null}
+    <SaveErrorScope errors={errors}><ListPage skeleton {...heading}
+      stats={<>
+        <Notice tone="info" message={`回数券・月謝は、お客さまごとに入れます（店頭で売った物・紙の回数券の引き継ぎは、友だちの詳細の「${FRIEND_PASSES_TAB_LABEL}」タブから）。`} />
+        {notice ? <Notice tone="danger" message={notice} /> : null}
+        {stats}
+      </>}
+      toolbar={toolbar}
+      pagination={status === 'ready' && total > 0 ? <Pagination page={page} pageCount={pageCount} onPageChange={setPage} range={{ total, first, last }} /> : null}
+      overlays={<>
       <ConfirmDialog
         open={pending !== null}
         title={pending ? (pending.action === 'start' ? `「${pending.plan.name}」の販売を始めますか？` : `「${pending.plan.name}」の販売をやめますか？`) : ''}
@@ -309,7 +310,9 @@ export default function PassesTabV8({ accountId, canEdit }: { accountId: string;
       />
       {noticeOf ? <NoticeDialog accountId={accountId} plan={noticeOf} onClose={() => setNoticeOf(null)} /> : null}
       {holdersOf ? <HoldersDialog accountId={accountId} plan={holdersOf} onClose={() => setHoldersOf(null)} /> : null}
-    </section></SaveErrorScope>
+      </>}>
+      {body}
+    </ListPage></SaveErrorScope>
   )
 }
 
@@ -317,6 +320,7 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
   const [status, setStatus] = useState<Status>('loading')
   const [items, setItems] = useState<Holder[]>([])
   const [total, setTotal] = useState(0)
+  const [people, setPeople] = useState<number | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -326,6 +330,7 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
         if (!response.success) throw new Error('holders_failed')
         setItems(response.data.items as Holder[])
         setTotal(response.data.total)
+        setPeople(response.data.people ?? null)
         setStatus('ready')
       })
       .catch(() => { if (alive) setStatus('error') })
@@ -340,13 +345,14 @@ function HoldersDialog({ accountId, plan, onClose }: { accountId: string; plan: 
         {status === 'ready' && items.length === 0 ? <p className={styles.note}>まだ持っている人はいません。</p> : null}
         {status === 'ready' && items.length > 0 ? (
           <div>
+            {people !== null && people !== total ? <p className={styles.sub}>{`${formatNumber(people)} 人が ${formatNumber(total)} 枚を持っています`}</p> : null}
             {items.map((item) => (
               <div key={item.id} className={styles.holderRow}>
                 <span className={styles.name}>{item.display_name || '（名前なし）'}</span>
                 <span className={styles.sub}>{`${plan.kind === 'ticket' ? `残り ${item.remaining ?? '—'} 回` : '月謝'}・${md(item.expires_at)} まで`}</span>
               </div>
             ))}
-            {total > items.length ? <p className={styles.sub}>{`ほか ${formatNumber(total - items.length)} 人`}</p> : null}
+            {total > items.length ? <p className={styles.sub}>{`ほか ${formatNumber(total - items.length)} 枚`}</p> : null}
           </div>
         ) : null}
       </div>

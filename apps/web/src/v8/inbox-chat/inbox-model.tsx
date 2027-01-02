@@ -37,6 +37,8 @@ export interface EmailInboxItem {
   lastMessageAt?: string | null
   lastIncomingAt: string
   isUnread: boolean
+  /** 自分がまだ読んでいない受信の数。口が数えられない時は無い。 */
+  unreadCount?: number
 }
 
 /** 受信箱一覧の続きを読む位置。口の並び（未読が先・新しい順）と同じ3点。 */

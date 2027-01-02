@@ -93,7 +93,7 @@ test('v8 の下では Pencil KMaMk の作る画面に切り替わる', async () 
   // 入る先は画面上部で選んだLINEアカウント。アカウントも転送先も聞かない
   expect(host.textContent).not.toContain('どの LINE アカウントに入れますか')
   expect(host.textContent).not.toContain('転送先')
-  expect(host.textContent).toContain('友だちになったときにすること')
+  expect(host.textContent).toContain('この入口から来た人に届くもの')
   expect(host.textContent).toContain('発行される URL')
   expect(host.textContent).toContain('お客さまはこの順に進みます')
   expect(host.textContent).toContain('発行して URL を受け取る')

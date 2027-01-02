@@ -170,7 +170,7 @@ describe.each(['line', 'email'] as const)('%s 一覧の条件変更', channel =>
 
   test.each([
     ['initial', false], ['append', false], ['initial', true], ['append', true],
-  ] as const)('%s の旧条件の遅い応答を破棄する（失敗=%s）', async (mode, failed) => {
+  ] as const)('%s の旧条件の遅い応答を保存せずに閉じる（失敗=%s）', async (mode, failed) => {
     const old = hold()
     const ids = Array.from({ length: 200 }, (_, i) => `seed-${i}`)
     handler = url => {

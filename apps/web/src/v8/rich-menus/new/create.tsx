@@ -1304,7 +1304,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           </div>
         ) : null} noticeSpacing="band" identity={undefined} steps={<Steps label="リッチメニューを作る手順" steps={stepperSteps} currentKey={step} readOnly={!host && !canOperate} summaries={{ shape: `${name}・${tabCount > 0 ? `切替タブ ${tabCount}つ` : '切替タブなし'}`, buttons: `${pages.reduce((total, page) => total + page.areas.length, 0)}個のボタン`, audience: describeMenuAudience(audience, Boolean(host)) }} />}  preview={(inDialog) => renderRail(inDialog)} previewCompactWhenNarrow footerActions={
           !host && !canOperate ? <Button href="/rich-menus">一覧へ戻る</Button> : host ? (
-            <HqRichMenuFooterActions host={{ ...host, busy: host.busy || hostSavingMode !== null, savingMode: hostSavingMode ?? host.savingMode, onCancel: () => guarded(host.onCancel) }} publishStep={step === 'publish'} busy={busy} cropPending={Boolean(imageCrop.open)} saving={saving && hostSavingMode === null} sizeKnown={publishSizeKnown}
+            <HqRichMenuFooterActions host={{ ...host, busy: host.busy || hostSavingMode !== null, savingMode: hostSavingMode ?? host.savingMode, onCancel: () => guarded(host.onCancel, 'close') }} publishStep={step === 'publish'} busy={busy} cropPending={Boolean(imageCrop.open)} saving={saving && hostSavingMode === null} sizeKnown={publishSizeKnown}
               nextText={step === 'publish' ? '' : nextLabel(step)} onSave={(distribute) => void hostSave(distribute)} onNext={() => void goNext()} />
           ) : <>
             <Button href="/rich-menus">キャンセル</Button>
@@ -1401,8 +1401,7 @@ export default function RichMenuCreateV8({ editGroupId, host, initialStep }: { e
           <p>手順②で画像の上から面を選び、押したときの動きを設定します。公開前に「LINEでの見え方」と実際のスマートフォンで確認してください。</p>
         </div>
       </Dialog>
-      <UnsavedLeaveDialog open={leaveTarget !== null} subject="メニューの入力"
-        title={discardUnknown ? '下書きの確認' : createdDraft ? '下書きをどうしますか？' : undefined}
+      <UnsavedLeaveDialog action={leaveTarget?.kind === 'action' ? leaveTarget.intent : undefined} open={leaveTarget !== null} subject="メニューの入力"
         description={discardUnknown ? discardDraftError : createdDraft ? '保存された下書きがあります。残すか、削除して移るか選んでください。' : undefined}
         saveLabel={discardUnknown ? '一覧で確認する' : createdDraft ? '下書きを残して移る' : undefined}
         discardLabel={createdDraft ? '下書きを削除して移る' : undefined}

@@ -78,6 +78,21 @@ describe('用意した回答', () => {
     }
   })
 
+  it('何の話か分からない文には答えを言い切らず、話を選んでもらう。話の分かる文はそのまま答える', () => {
+    const ask = (question: string, feature: string | null = null) => selectReply(question, { finder, buttons: [], feature, style: 'restaurant' }).type
+    for (const question of ['あれがちょっと', 'なんかうまくいかない', 'なんかうまくできない', 'それがだめで', 'ちょっといいですか', 'これどうするの', 'なんか変', '困ったな', 'さっきのやつ']) {
+      for (const feature of [null, 'メニュー管理', '友だち']) expect(ask(question, feature), question).toBe('none')
+    }
+    for (const question of ['タグがうまくいかない', '予約がなんか変', 'クーポンができない', '保存がうまくいかない', '動かない', '消えた', 'ていし', 'カットカラー']) expect(ask(question), question).not.toBe('none')
+    expect(ask('助けて')).toBe('answer')
+    expect(ask('いつもと違う')).toBe('answer')
+  })
+
+  it('用意した質問と言いかえは、どれも話を選ぶ聞き返しに落ちない', () => {
+    const lost = rows.flatMap((row) => [row.question, ...row.alternatives].filter((question) => selectReply(question, { finder, buttons: [], feature: row.feature }).type === 'none'))
+    expect(lost).toEqual([])
+  })
+
   it('いまの画面の名前が分かる', () => {
     expect(featureOfScreen(rows, '/broadcasts')).toBe('一斉配信')
     expect(featureOfScreen(rows, '/broadcasts/new')).toBe('一斉配信')

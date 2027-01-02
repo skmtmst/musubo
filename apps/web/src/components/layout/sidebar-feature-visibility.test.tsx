@@ -336,4 +336,12 @@ describe('Sidebarのstaff向け機能表示read-model', () => {
     expect(view.container.querySelector('a[href="/restaurant-test/reservations"]')).toBeNull()
   })
 
+  it('通常の店舗ログインには運用状態の入口を出さない', async () => {
+    window.localStorage.setItem('lh-sidebar-groups', JSON.stringify(Object.fromEntries(MENU_SECTIONS.map(section => [section.id, true]))))
+    fixture.visibility.mockResolvedValue({success:true,data:{features:{restaurant_test:true},favoriteItemIds:['emergency','restaurant-tables']}})
+    const view = render(<Sidebar />)
+    await waitFor(() => expect(within(view.container).getAllByRole('link', {name:'座席・卓管理'}).length).toBeGreaterThan(0))
+    expect(view.container.querySelector('a[href="/emergency"]')).toBeNull()
+  })
+
 })

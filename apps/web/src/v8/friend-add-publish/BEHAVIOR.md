@@ -1,12 +1,12 @@
-> 文書：友だち追加時の配信 作る⑤ 確認・完了（V8）の動き｜区分：今の説明｜最終確認：2026-10-20（日本時間）
+> 文書：友だち追加URLの決まり 作る⑤ 確認・完了（V8）の動き｜区分：今の説明｜最終確認：2026-10-20（日本時間）
 
-# 友だち追加時の配信 作る⑤ 確認・完了（V8）の動き
+# 友だち追加URLの決まり 作る⑤ 確認・完了（V8）の動き
 
-入口：`app/friend-add-settings/publish/page.tsx`（V8専用で `src/v8/friend-add-publish/publish.tsx`）。
+入口：`app/inflow-links/common/publish/page.tsx`（V8専用で `src/v8/friend-add-publish/publish.tsx`）。
 絵：確認 `U8Xm3X`・有効にした完了 `e0FD1J`。
 
 ## 受け付ける URL と指定（今と同じ）
-- `/friend-add-settings/publish?id=<設定>`：確認の面
+- `/inflow-links/common/publish?id=<設定>`：確認の面
 - `?done=1`：作る⑤（編集画面）の「有効にする」から来たとき。読み込んだ設定で完了の面を出す
 - `id` が無い → 「指定されていません」、404 → 「確認する下書きがありません」、403 → 権限なし、ほか → 読み込めませんでした＋もう一度
 

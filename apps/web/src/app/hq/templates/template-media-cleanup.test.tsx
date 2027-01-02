@@ -40,7 +40,7 @@ async function cancelUploadedCreate(confirmDiscard = false) {
   // busy解除後の離脱guardのeffectも更新してから利用者の操作を行う。
   await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) })
   fireEvent.click(cancel)
-  if (confirmDiscard) fireEvent.click(await screen.findByRole('button', { name: /^(破棄する|保存せずに移る)$/ }))
+  if (confirmDiscard) fireEvent.click(await screen.findByRole('button', { name: /^(保存せずに閉じる|保存せずに移る)$/ }))
 }
 
 describe('R568 cancelled or replaced uploads are reclaimed', () => {

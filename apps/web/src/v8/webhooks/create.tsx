@@ -393,8 +393,8 @@ function WebhooksCreateV8Inner() {
       footerActions={(
         <>
           <Button href="/webhooks">キャンセル</Button>
-          <Button disabled={saving} onClick={() => void save('draft')} busy={saving}>下書きを保存</Button>
-          <Button variant="primary" disabled={saving} onClick={() => void save('active')} busy={saving}>つくって動かす</Button>
+          <Button disabled={saving} missingInput={{ reason: Object.values(validate())[0] ?? null, onPress: () => { void save('draft') } }} onClick={() => void save('draft')} busy={saving}>下書きを保存</Button>
+          <Button variant="primary" disabled={saving} missingInput={{ reason: Object.values(validate())[0] ?? null, onPress: () => { void save('active') } }} onClick={() => void save('active')} busy={saving}>つくって動かす</Button>
         </>
       )} dirty={false}
     >

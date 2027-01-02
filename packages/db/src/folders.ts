@@ -188,21 +188,27 @@ export async function updateFolder(
  * 同じ番号のフォルダが2つ残る。2つの更新を1回のまとめ書き（batch）にする。
  *
  * 一覧は display_order → name の順に並ぶ。番号が同じ2つは名前で並んでいるので、
- * 番号を交換しても並びが変わらない。そのときは「後ろへ行くほう」を +1 する。
- * 全部の兄弟を振り直さないのは、同時に触った人の並びを上書きしないため。
+ * 元の番号を使い、重なった番号だけ増やして交換以外の位置を保つ。
+ * 読んだ全兄弟の版を検査し、読み取った兄弟の編集・削除があれば全体を取り消す。
  */
 export async function swapFolderOrder(db: D1Database, a: Folder, b: Folder): Promise<void> {
-  let aOrder = b.display_order;
-  let bOrder = a.display_order;
-  if (a.display_order === b.display_order) {
-    const aIsFirst = a.name <= b.name;
-    aOrder = aIsFirst ? a.display_order + 1 : a.display_order;
-    bOrder = aIsFirst ? b.display_order : b.display_order + 1;
-  }
+  if (a.id === b.id || a.kind !== b.kind || a.account_id !== b.account_id || a.parent_id !== b.parent_id) throw new FolderConflictError();
+  const { results: siblings } = await db.prepare('SELECT * FROM folders WHERE kind = ? AND account_id IS ? AND parent_id IS ? ORDER BY display_order ASC, name ASC, id ASC')
+    .bind(a.kind, a.account_id, a.parent_id).all<Folder>();
+  const ai = siblings.findIndex(row => row.id === a.id), bi = siblings.findIndex(row => row.id === b.id);
+  if (ai < 0 || bi < 0 || siblings[ai].revision !== a.revision || siblings[bi].revision !== b.revision) throw new FolderConflictError();
+  const ordered = [...siblings];
+  [ordered[ai], ordered[bi]] = [ordered[bi], ordered[ai]];
+  let last = -Infinity;
+  const changes = ordered.flatMap((row, index) => {
+    last = Math.max(siblings[index].display_order, last + 1);
+    return row.display_order !== last || row.id === a.id || row.id === b.id ? [{ id: row.id, order: last }] : [];
+  });
   const now = jstNow();
-  await folderBatch(db, [folderRevisionGuard(db,a.id,a.revision),folderRevisionGuard(db,b.id,b.revision),
-    db.prepare('UPDATE folders SET display_order = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').bind(aOrder, now, a.id),
-    db.prepare('UPDATE folders SET display_order = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').bind(bOrder, now, b.id),
+  // 同じ番号が3つ以上あっても、交換した2枚だけが位置を変える。
+  await folderBatch(db, [
+    ...siblings.map(row => folderRevisionGuard(db, row.id, row.revision)),
+    ...changes.map(row => db.prepare('UPDATE folders SET display_order = ?, updated_at = ?, revision = revision + 1 WHERE id = ?').bind(row.order, now, row.id)),
   ]);
 }
 

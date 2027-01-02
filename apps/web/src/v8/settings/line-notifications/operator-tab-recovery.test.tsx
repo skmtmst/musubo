@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const listMock = vi.hoisted(() => vi.fn())
+const testMock = vi.hoisted(() => vi.fn())
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
@@ -21,6 +22,7 @@ vi.mock('@/lib/api', async (original) => {
         operatorRules: {
           ...actual.api.lineNotifications.operatorRules,
           list: listMock,
+          test: testMock,
         },
       },
     },
@@ -37,6 +39,8 @@ const SAMPLE_RULE = {
   eventType: 'ec.order.paid',
   status: 'published',
   recipientCount: 3,
+  emailRecipientCount: 2,
+  emailUnavailableCount: 1,
   occurredToday: 2,
   conditions: { recipientLabel: '店長・出荷担当', scheduleLabel: 'いつでも', importance: 'important' },
 }
@@ -126,5 +130,25 @@ describe('運用者へのお知らせタブの読み込み・失敗・権限・�
     })
     expect(screen.queryByText('古いアカウントのお知らせ')).toBeNull()
     expect(screen.getByText('新アカウントのお知らせ')).toBeTruthy()
+  })
+})
+
+describe('メールが届かない人とテスト送信の結果', () => {
+  it('メールが届かない人がいるお知らせだけに人数を出す', async () => {
+    listMock.mockResolvedValue({ success: true, data: { items: [SAMPLE_RULE, { ...SAMPLE_RULE, id: 'op-2', name: '全員に届くお知らせ', emailUnavailableCount: 0 }], summary: SAMPLE_SUMMARY } })
+    render(<OperatorTab lineAccountId="acc-1" canManage exportOpen={false} onExportClose={() => {}} />)
+    await screen.findByText('全員に届くお知らせ')
+    expect(screen.getAllByText('メール不可 1 人')).toHaveLength(1)
+  })
+
+  it.each([
+    [{ accepted: 2, excluded: 0, failed: 0, pending: 0 }, '自分へのテスト送信を受け付けました。', 'status'],
+    [{ accepted: 1, excluded: 1, failed: 0, pending: 0 }, '管理画面には出しましたが、メールは届きません。', 'alert'],
+    [{ accepted: 1, excluded: 0, failed: 0, pending: 1 }, '管理画面には出しました。メールはまだ送れておらず', 'alert'],
+  ])('テスト送信の結果 %j を、届いた範囲のとおりに伝える', async (result, text, role) => {
+    testMock.mockResolvedValue({ success: true, data: result })
+    render(<OperatorTab lineAccountId="acc-1" canManage exportOpen={false} onExportClose={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: '自分にテスト' }))
+    expect((await screen.findByText(new RegExp(text))).getAttribute('role')).toBe(role)
   })
 })

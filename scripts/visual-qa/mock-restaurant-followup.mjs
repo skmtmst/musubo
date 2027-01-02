@@ -1,4 +1,5 @@
 import { defaultRestaurantReservationForm } from '../../packages/shared/dist/restaurant-reservation-form.js'
+import { initialRestaurantFollowupParts, restaurantFollowupSampleText } from '../../packages/shared/dist/restaurant-followup-card.js'
 
 export const RESTAURANT_LINE_FLOWS = [
     /* 種別は本物（rt_line_flows の flow_type）と同じ。文は ★V8 LINE来店フォロー（xLpnS）の絵どおり。 */
@@ -12,10 +13,8 @@ export const RESTAURANT_LINE_FLOWS = [
   ]
 
 const initialRows = [
-  ['reservation_created', 0, 'ご予約ありがとうございます。当日のご来店をお待ちしています。'],
-  ['reservation_24h', -1440], ['reservation_2h', -120], ['post_visit', 180], ['review_request', 1440],
-  ['waitlist_invited', 0, 'お席のご用意ができました。ご案内します。'],
-  ['anniversary_before', -10080, 'もうすぐお誕生日ですね。お祝いのご用意はいかがですか。'],
+  ['reservation_created', 0], ['reservation_24h', -1440], ['reservation_2h', -120], ['post_visit', 180],
+  ['review_request', 1440], ['waitlist_invited', 0], ['anniversary_before', -10080],
 ]
 
 export function restaurantFollowupRead(method, pathname) {
@@ -25,16 +24,13 @@ export function restaurantFollowupRead(method, pathname) {
   if (match[2] === '/review-history') return { success: true, data: { invitations: [] } }
   if (match[2] === '/reservation-form') return { success: true, data: { version: 0, definition: defaultRestaurantReservationForm() } }
   const storeId = decodeURIComponent(match[1])
-  const rows = initialRows.map(([trigger, offset, sample]) => {
-    const flow = RESTAURANT_LINE_FLOWS.find(row => row.flow_type === trigger)
-    return { store_id: storeId, trigger, initial_key: trigger, step_id: null, version: 1,
-      default_offset_minutes: offset, initial_message: flow ? `${flow.title}\n${flow.body}` : sample }
-  })
+  const rows = initialRows.map(([trigger, offset]) => ({ store_id: storeId, trigger, initial_key: trigger, step_id: null, version: 1,
+    default_offset_minutes: offset, initial_message: restaurantFollowupSampleText(trigger) }))
   if (match[2] === '/engines') return { success: true, data: {
-    engines: [], testRecipient: null,
+    engines: [], testRecipient: null, reviewUrl: null, couponProblems: [],
     legacyContents: rows.map(row => ({ trigger: row.trigger, content: {
       timing: row.trigger === 'anniversary_before' ? { mode: 'time', offsetDays: -7, sendAtTime: '12:00' } : { mode: 'countdown', offsetMinutes: row.default_offset_minutes },
-      messageParts: [{ messageType: 'text', messageContent: row.initial_message }],
+      messageParts: initialRestaurantFollowupParts(row.trigger),
     } })),
   } }
   return { success: true, data: { setup: { notUsing: false, version: 0, decidedAt: null }, template: null, rows, bindings: [], jobs: [], editor: 'common_scenario' } }

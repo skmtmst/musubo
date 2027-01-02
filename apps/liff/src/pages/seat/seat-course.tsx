@@ -1,8 +1,11 @@
 import type { RestaurantCustomerCourse } from '@line-crm/shared';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import DeferredSheet from '../../components/deferred-sheet.js';
 import { FieldError } from '../../components/forms/controls.js';
 import MenuChoiceCard, { MenuChoiceCardList } from '../../components/menu-choice-card.js';
 import { coursePriceText } from '../../lib/seat-reserve.js';
+
+const loadCourseDetail = () => import('../restaurant-menu/course-detail.js');
 
 /**
  * ② コース (V8)。写真のカード（appearance="course"）で「席のみ」か公開コースを1つ選ぶ。席のみと写真の無いコースは「写真なし」の箱。
@@ -10,6 +13,7 @@ import { coursePriceText } from '../../lib/seat-reserve.js';
  * 選んだ時刻がそのコースでも空いているかを下の帯で知らせる。担当を選ぶ段は飲食には無い。
  */
 export default function SeatCourse({
+  storeId,
   courses,
   value,
   seatOnlyMinutes,
@@ -18,6 +22,7 @@ export default function SeatCourse({
   onChange,
   children,
 }: {
+  storeId: string;
   courses: RestaurantCustomerCourse[];
   /** 選んだコース。null は席のみ。 */
   value: string | null;
@@ -30,6 +35,7 @@ export default function SeatCourse({
   /** 一覧の下に置く操作（メニューを見る）。 */
   children?: ReactNode;
 }) {
+  const [detail, setDetail] = useState<RestaurantCustomerCourse | null>(null);
   return (
     <div className="flex flex-col gap-3.5">
       <h2 className="text-xl font-bold text-ink">コースを選んでください</h2>
@@ -48,12 +54,18 @@ export default function SeatCourse({
               selected={value === course.id}
               disabled={disabled}
               onSelect={() => onChange(course.id)}
+              onShowDetail={course.description?.trim() || course.photoUrl ? () => setDetail(course) : undefined}
             />
           </li>
         ))}
       </MenuChoiceCardList>
       {error && <FieldError>{error}</FieldError>}
       {children}
+      {detail && (
+        <DeferredSheet label={detail.name} load={loadCourseDetail} onClose={() => setDetail(null)}>
+          {(CourseDetail) => <CourseDetail storeId={storeId} course={detail} onClose={() => setDetail(null)} />}
+        </DeferredSheet>
+      )}
     </div>
   );
 }

@@ -846,10 +846,10 @@ describe('R161 予約ルールの未保存変更はタブ移動で確認する',
     expect(cancel.value).toBe('60')
 
     await clickLink(menusTabLink())
-    await screen.findByText('予約のルールへの変更を捨てて移りますか？')
+    await screen.findByText('保存していない変更があります')
 
     // 編集に戻れば60が残る。
-    fireEvent.click(screen.getByRole('button', { name: '編集に戻る' }))
+    fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })

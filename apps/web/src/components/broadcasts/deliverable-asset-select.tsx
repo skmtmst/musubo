@@ -1,11 +1,20 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { couponDate } from '@line-crm/shared'
+import { couponDate, couponPayloadError } from '@line-crm/shared'
 import EntitySelect, { entityOptionMetadata } from '@/components/shared/entity-select'
 import { api, type BroadcastAssetKind, type BroadcastMessageAsset } from '@/lib/api'
 
 export type CandidatesStatus = 'loading' | 'ready' | 'error'
+
+/** 今その店のお客さまへ渡せるクーポンだけを残す。未公開・停止中・期限外・ほかの店は候補にしない。 */
+export function deliverableCoupons(items: BroadcastMessageAsset[], accountId: string, now = Date.now()): BroadcastMessageAsset[] {
+  return items.filter((item) => {
+    const payload = item.publishedPayload ?? item.payload
+    return item.lineAccountId === accountId && !item.couponStoppedAt && (item.publishedVersion ?? 0) > 0
+      && !couponPayloadError(payload) && now >= couponDate(payload.startsAt as string) && now < couponDate(payload.endsAt as string)
+  })
+}
 
 /** 配れる候補から外れた素材の理由。 */
 export function unavailableAssetReason(asset: BroadcastMessageAsset | undefined, now = Date.now()): string {

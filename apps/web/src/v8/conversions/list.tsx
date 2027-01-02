@@ -1337,7 +1337,6 @@ function ConversionList({ accountId, editId, embedded, pendingWrites }: { accoun
 
   return (
     <SaveErrorScope errors={saveErrors}><ListPage
-      createPlacement="narrow-heading"
       skeleton
       help={canEdit
             ? '行の「…」から 編集・使う場所を見る・使う場所を足す・止める・複製。止めると、使っている配信や友だち追加URLでも数えなくなります。'

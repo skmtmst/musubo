@@ -150,7 +150,7 @@ function attributesStep(input: GettingStartedInput): StepResult {
 }
 
 /**
- * 段3 友だち追加時の配信を作る。
+ * 段3 友だちになった人へのあいさつを作る。
  *
  * 「どれにも当たらない人を受ける決まり」＝ 以前からの友だち側の分岐。
  * この仕組みでは、はじめての人と以前からの人の2つで全員を受けるので、
@@ -163,7 +163,7 @@ function friendAddStep(input: GettingStartedInput): StepResult {
   return {
     key: 'friendAdd',
     ordinal: '4',
-    title: '友だち追加時の配信を作る',
+    title: '友だちになった人へのあいさつを作る',
     sub: '友だちになった人へのあいさつ',
     state: done ? 'done' : hasDraft ? 'stalled' : 'todo',
     condition: '公開したルールが1つ以上あり、どれにも当たらない人を受ける決まりがある',
@@ -172,7 +172,7 @@ function friendAddStep(input: GettingStartedInput): StepResult {
       : hasDraft
         ? '下書きがありますが、まだ公開していません。公開すると動きはじめます。'
         : '友だちが増えたときに何をするかを決めて、公開します。',
-    action: { label: '友だち追加時の配信へ', href: '/friend-add-settings' },
+    action: { label: '友だち追加URLへ', href: '/inflow-links/common' },
     blockedReason: null,
   }
 }
@@ -226,7 +226,7 @@ function firstMessageStep(input: GettingStartedInput): StepResult {
     title: '最初の1通を受け取る',
     sub: '自分のLINEで受け取って確かめる',
     state: allowed ? 'unknown' : 'forbidden',
-    condition: '友だち追加時の配信かシナリオの1通目が、実際に1件届いている',
+    condition: '友だちになった人へのあいさつかシナリオの1通目が、実際に1件届いている',
     next: allowed
       ? '届いたかどうかを数える口がまだありません。QRを読んで自分を友だちに追加するか、テスト受信者へ送って、受信箱で確かめてください。'
       : 'QRを読んで自分を友だちに追加するか、テスト受信者へ送ります。',
@@ -305,7 +305,7 @@ export function buildStepsFromApi(serverSteps: ReadonlyArray<GettingStartedStep>
       accounts: state === 'done' ? '接続の確認を見る' : 'LINEアカウントを開く',
       featureSet: '使う機能を選ぶ',
       attributes: '友だちの分け方へ',
-      friendAdd: '友だち追加時の配信へ',
+      friendAdd: '友だち追加URLへ',
       scenario: state === 'todo' ? 'レシピから作る' : 'シナリオ配信へ',
       firstMessage: 'テストを送る',
     }

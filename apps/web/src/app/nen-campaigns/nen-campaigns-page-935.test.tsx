@@ -217,13 +217,13 @@ describe('紹介文の書きかけを守る（#935 N-301）', () => {
 
     await click(columnLink('題名c2'))
 
-    expect(bodyText()).toContain('入力した紹介文が保存されていません')
+    expect(bodyText()).toContain('保存していない変更があります')
     // まだ c1 が選ばれたまま（c2 へ移っていない）。
     expect(new URLSearchParams(window.location.search).get('column')).toBe('c1')
     expect(introTextarea().value).toBe('書きかけの紹介文')
 
     // 「書き続ける」で入力に残る。
-    await click(bodyButton('書き続ける'))
+    await click(bodyButton('編集を続ける'))
     expect(introTextarea().value).toBe('書きかけの紹介文')
   })
 
@@ -233,7 +233,7 @@ describe('紹介文の書きかけを守る（#935 N-301）', () => {
     await typeIntro('書きかけの紹介文')
 
     await click(columnLink('題名c2'))
-    await click(bodyButton('保存せずに移る'))
+    await click(bodyButton('保存せずに切り替える'))
 
     expect(introTextarea().value).toBe('紹介文c2')
   })
@@ -310,11 +310,11 @@ describe('紹介文の書きかけを守る（v8 の見た目）', () => {
     await typeV8Intro('書きかけの紹介文')
 
     await click(v8Column('題名c2'))
-    expect(bodyText()).toContain('入力した紹介文が保存されていません')
+    expect(bodyText()).toContain('保存していない変更があります')
     expect(v8Intro().value).toBe('書きかけの紹介文')
     expect(new URLSearchParams(window.location.search).get('column')).toBe('c1')
 
-    await click(bodyButton('保存せずに移る'))
+    await click(bodyButton('保存せずに切り替える'))
     expect(v8Intro().value).toBe('紹介文c2')
     expect(new URLSearchParams(window.location.search).get('column')).toBe('c2')
   })

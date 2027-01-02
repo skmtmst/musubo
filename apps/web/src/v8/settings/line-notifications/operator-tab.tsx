@@ -30,7 +30,7 @@ import { TextField } from '@/components/shared/text-field'
 import ListRange from '@/components/ui/list-range'
 import { ApiError, api, type OperatorNotificationRule } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
-import { EVENT_OPTIONS } from '@/v8/line-notifications/public/operator-words/index'
+import { EVENT_OPTIONS, testSendResult } from '@/v8/line-notifications/public/operator-words/index'
 import styles from './screen.module.css'
 import TruncatedText from '@/components/shared/truncated-text'
 import { csvFileName } from '@/lib/csv-file-name'
@@ -183,7 +183,8 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
       const result = await api.lineNotifications.operatorRules.test(rule.id, lineAccountId)
       if (scope !== opScopeRef.current) return
       if (!result.success) throw new Error(result.error)
-      setNotice({ text: result.data.accepted > 0 ? '自分へのテスト送信を受け付けました。' : '受け取れる通知方法がありません。受信設定を確認してください。', error: result.data.accepted === 0 })
+      const sent = testSendResult(result.data)
+      setNotice({ text: sent.text, error: !sent.complete })
       await load()
     } catch (error) {
       if (scope === opScopeRef.current) setNotice({ text: japaneseDetailOf(error) || 'テスト送信できませんでした。', error: true })
@@ -240,8 +241,8 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
     <KpiBand presentation="band" data-design="KPIs">
       <KpiCard presentation="band" icon={<Bell size={16} aria-hidden="true" />} title="出しているお知らせ" value={ready ? summary?.published ?? null : null} unit="件" detail={kpiStatusDetail ?? `止めている ${summary?.stopped ?? '—'}`} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
       <KpiCard presentation="band" icon={<Send size={16} aria-hidden="true" />} title="今日届いた数" value={ready ? summary?.acceptedToday ?? null : null} unit="件" detail={kpiStatusDetail ?? 'お店の人へ'} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
-      <KpiCard presentation="band" icon={<Users size={16} aria-hidden="true" />} title="受け取る人" value={ready ? summary?.recipients ?? null : null} unit="人" detail={kpiStatusDetail ?? 'LINEログイン済み'} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
-      <KpiCard presentation="band" icon={<CircleX size={16} aria-hidden="true" />} title="届かなかった" value={ready ? summary?.excludedToday ?? null : null} unit="件" detail={kpiStatusDetail ?? 'LINE未ログインの人'} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
+      <KpiCard presentation="band" icon={<Users size={16} aria-hidden="true" />} title="受け取る人" value={ready ? summary?.recipients ?? null : null} unit="人" detail={kpiStatusDetail ?? '管理画面とメールで'} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
+      <KpiCard presentation="band" icon={<CircleX size={16} aria-hidden="true" />} title="届かなかった" value={ready ? summary?.excludedToday ?? null : null} unit="件" detail={kpiStatusDetail ?? 'メールが届かない人など'} detailLayout={kpiStatusDetail ? 'single' : undefined} loading={kpiLoading} />
     </KpiBand>
 
 
@@ -288,7 +289,10 @@ export default function OperatorTab({ lineAccountId, canManage, exportOpen, onEx
                   <span className={styles.opSub}>{importanceWords(rule)}</span>
                 </Td>
                 <Td className={styles.cell} title={eventWords(rule.eventType)}>{eventWords(rule.eventType)}</Td>
-                <Td className={styles.cell} title={recipients}>{recipients}</Td>
+                <Td className={styles.cell} title={recipients}>
+                  {recipients}
+                  {rule.emailUnavailableCount > 0 ? <TruncatedText className={styles.opSub} value={`メール不可 ${formatNumber(rule.emailUnavailableCount)} 人`} fullText={`メールが届かない人が ${formatNumber(rule.emailUnavailableCount)} 人います。管理画面のお知らせには出ます`} /> : null}
+                </Td>
                 <Td className={`${styles.cell} ${styles.opSchedule}`} title={schedule}>{schedule}</Td>
                 <Td><span className={`${styles.opNum} ${rule.occurredToday > 0 ? styles.numStrong : styles.numFaint}`}>{rule.occurredToday > 0 ? `${rule.occurredToday}` : emptyValue('unknown')}</span></Td>
                 <Td><StatusBadge tone={published ? 'success' : 'neutral'}>{published ? '出している' : '停止中'}</StatusBadge></Td>

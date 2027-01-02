@@ -4,7 +4,7 @@
 .headline { display: flex; width: 100%; min-width: 0; align-items: center; gap: var(--tpl-inbox-head-tools-gap); }
 .headlineTitle { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--space-8); }
 .headline > [data-page-title] { flex: 1; min-width: max-content; }
-.search { padding: var(--tpl-inbox-head-gap) var(--polish-space-section) 0; }
+.search { padding: var(--tpl-inbox-head-gap) var(--polish-space-section); }
 .header > [data-segmented-control] { width: 100%; }
 .filters { display: flex; flex-wrap: nowrap; gap: var(--space-8); margin-top: var(--tpl-inbox-head-gap); }
 .filters > * { flex: 1 1 0; min-width: 0; }
@@ -27,9 +27,12 @@ html:root .olderMessages { padding: var(--space-4) var(--polish-space-field); ba
 
 @layer components {
 .channelContent { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--space-8); align-items: flex-start; }
+.channelContent > [data-inbox-name] { max-width: 100%; }
 .channelPreview { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-faint); font-size: var(--text-caption); }
 .channelAside { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; gap: var(--space-8); color: var(--color-ink-faint); font-size: var(--text-caption); }
-.channelRow { display: flex; align-items: flex-start; gap: var(--space-12); }
+.channelAvatar { position: relative; display: inline-flex; flex: none; }
+.channelUnread { position: absolute; top: -2px; right: -6px; }
+.channelRow { display: flex; align-items: flex-start; gap: var(--space-8); }
 .channelDivider { border-bottom: 1px solid var(--color-hairline); }
 .channelRows { flex: 1; min-height: 0; overflow-y: auto; }
 :global(:root) .channelRows > :global([data-design-part='notice'] + [data-design-part='notice']) { margin-top: var(--polish-space-field); }

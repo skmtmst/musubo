@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
- * V8 友だち追加時の配信の実行結果（src/v8・）の動きの試験。BEHAVIOR.md の主な動きを守る。
+ * V8 友だち追加URLの決まりの実行結果（src/v8・）の動きの試験。BEHAVIOR.md の主な動きを守る。
  * 結果・行ったことの言葉／札で絞ると URL が変わる／失敗の帯で今のページの失敗を順にもう一度実行する／
  * 閲覧のみの操作は理由付きで残し、書き込まない／顧客名が隠された記録はトークへ進ませない。
  */
@@ -17,7 +17,7 @@ vi.hoisted(() => {
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => new URLSearchParams(''),
 }))
 
@@ -275,7 +275,10 @@ describe('実行結果の画面（REIxB）', () => {
     }
     expect(retried).toEqual([])
     expect(document.querySelector('[role="dialog"]')).toBeNull()
-    expect(buttonByText('CSVで書き出す')).toBeTruthy()
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-page-heading-actions] button[aria-haspopup="menu"]')!.click() })
+    const csv = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] button')).find((button) => button.textContent?.includes('CSVで書き出す'))!
+    expect(csv.disabled).toBe(false)
+    expect(csv.getAttribute('aria-disabled')).not.toBe('true')
   })
 
   it('確認窓を開いた後に閲覧のみへ変わった場合は実行ボタンを理由付きでロックし、送信せずキャンセルで閉じられる', async () => {

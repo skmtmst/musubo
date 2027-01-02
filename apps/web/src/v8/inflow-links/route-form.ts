@@ -7,7 +7,14 @@ export interface MessageTemplate {
   name: string
   messageType: string
   messageContent: string
+  /** 公開版の番号。0 はまだ公開していない。 */
+  publishedVersion?: number
+  question?: unknown
 }
+
+/** 「最初のメッセージ」に選べる物だけ。未公開と質問は保存先も断る。 */
+export const firstMessageTemplates = <T extends Pick<MessageTemplate, 'publishedVersion' | 'question'>>(rows: T[]): T[] =>
+  rows.filter((row) => (row.publishedVersion ?? 1) > 0 && !row.question)
 
 export interface RouteCandidates {
   tags: Tag[]
@@ -61,11 +68,16 @@ export const sameRouteSettings = (left: RouteSettings, right: RouteSettings): bo
 /** 友だちになっても何も届かない設定か。クーポンを渡す経路は届くので除く。 */
 export const deliversNothing = (value: { runAccountFriendAddScenarios?: boolean; scenarioId?: string | null; introTemplateId?: string | null; couponEnabled?: boolean }): boolean =>
   !value.runAccountFriendAddScenarios && !value.scenarioId && !value.introTemplateId && !value.couponEnabled
-export const NOTHING_DELIVERED_MESSAGE = '友だち追加時のシナリオを使わず、起動するシナリオと追加直後に送るテンプレートも未設定です。このリンクで友だち追加した人には何も届きません。続行しますか?'
+export const NOTHING_DELIVERED_MESSAGE = '共通のあいさつ・シナリオを届けず、最初のメッセージと始めるシナリオも選んでいません。このURLから友だち追加した人には何も届きません。このまま保存しますか？'
+
+/** 詳細・作る画面・登録する窓で同じ言葉を使う。 */
+export const ENTRY_DELIVERY_TITLE = 'この入口から来た人に届くもの'
+export const RUN_COMMON_LABEL = '共通のあいさつ・シナリオも届ける'
+export const RUN_COMMON_NOTE = '外すと、ここで決めた物だけが届きます。'
 
 const FIELD_LABELS: Record<keyof RouteSettings, string> = {
   name: '名前', genre: 'フォルダ', urlSlug: 'URLの末尾', tagId: '付けるタグ', poolId: '追加先のアカウントグループ',
-  scenarioId: '始めるシナリオ', introTemplateId: '送るメッセージ', runAccountFriendAddScenarios: '友だち追加時のシナリオ',
+  scenarioId: '始めるシナリオ', introTemplateId: '最初のメッセージ', runAccountFriendAddScenarios: '共通のあいさつ・シナリオも届ける',
   couponEnabled: 'クーポンの配布', couponAssetId: '配布クーポン', couponAudience: 'クーポンの対象',
 }
 

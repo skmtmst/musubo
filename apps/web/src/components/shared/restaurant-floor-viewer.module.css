@@ -9,7 +9,7 @@
 .statusSwatch[data-swatch='reserved']{background:var(--polish-status-info-bg);border:1.5px solid var(--polish-status-info-dot);}
 .statusSwatch[data-swatch='attention']{background:var(--polish-status-danger-bg);border:1.5px dashed var(--polish-status-danger-dot);}
 .statusSwatch[data-swatch='empty']{background:var(--color-canvas);border:1.5px solid var(--color-control-border);}
-.viewport{width:100%;height:min(60dvh,560px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;touch-action:pan-x pan-y;cursor:grab;}
+.viewport{width:100%;height:min(60dvh,560px);overflow:auto;border:1px solid var(--color-hairline);background:var(--color-canvas);touch-action:pan-x pan-y;cursor:grab;}
 .viewport[data-fit-screen]{height:min(46dvh,420px);}
 .legend{padding:var(--polish-space-row) var(--polish-space-card);margin:0;color:var(--color-ink-secondary);font-size:var(--text-caption);}
 .viewport:active{cursor:grabbing;}

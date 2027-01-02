@@ -1,0 +1,7 @@
+/* 業種ごとの紹介動画のページ */
+.videos { max-width: 1240px; box-sizing: border-box; margin: 0 auto; padding: 104px 16px 64px; color: #0c0f0e; }
+.videos h1 { margin: 24px 0 14px; font-size: 24px; font-weight: 800; }
+.videos h2 { margin: 0 0 10px; font-size: 18px; font-weight: 800; }
+.videos h2 small { margin-left: 10px; padding: 2px 10px; border: 2px solid #0c0f0e; border-radius: 12px 10px 13px 9px; font-size: 12px; font-weight: 700; vertical-align: 2px; }
+.vs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 32px 28px; margin: 24px 0; }
+.vs video { display: block; width: 100%; height: auto; box-sizing: border-box; border: 3px solid #0c0f0e; border-radius: 16px; }

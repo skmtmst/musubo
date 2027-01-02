@@ -122,10 +122,10 @@ it('店舗の完了判定を確認するまで暫定の済み数を表示しな�
   state.style = 'restaurant'
   state.progressStatus = 'loading'
   const view = render(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
   state.progressStatus = 'ready'
   view.rerender(<GettingStarted />)
-  expect(screen.getByText(/\d+ \/ 9 済み/)).toBeTruthy()
+  expect(screen.getByText(/\d+ \/ 8 済み/)).toBeTruthy()
 })
 
 it('一時停止したガイドを設定画面から再開する', async () => {
@@ -202,7 +202,7 @@ it('停止中の段と手順を再開ボタンのそばに示す', async () => {
   const resume = vi.fn()
   const guide = { phase:'paused' as const, stepKey:'attributes', procedureIndex:2, anchor:null, pausedAnchor:null, start:vi.fn(), pause:vi.fn(), resume, reset:vi.fn(), advanceProcedure:vi.fn() }
   render(<GuideSharedProvider value={{ guide, summary:null }}><GettingStarted /></GuideSharedProvider>)
-  const notice = screen.getByText('③ 卓と席を登録する・手順 2/3で停止中').closest('[data-design-part="notice"]')!
+  const notice = screen.getByText('② 卓と席を登録する・手順 2/3で停止中').closest('[data-design-part="notice"]')!
   expect(notice.getAttribute('data-action-layout')).toBe('stack-on-narrow')
   fireEvent.click(screen.getByRole('button', { name:'ガイドを再開' }))
   expect(resume).toHaveBeenCalledOnce()
@@ -212,17 +212,17 @@ it('業種進捗がidleまたは別業種の間は暫定の済み数や次の札
   state.style = 'restaurant'
   state.progressStatus = 'idle'
   const view = render(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
   expect(screen.queryByText('次はここ')).toBeNull()
 
   state.progressStatus = 'ready'
   state.progressStyle = 'salon'
   view.rerender(<GettingStarted />)
-  expect(screen.queryByText(/\d+ \/ 9 済み/)).toBeNull()
+  expect(screen.queryByText(/\d+ \/ 8 済み/)).toBeNull()
 
   state.progressStyle = 'restaurant'
   view.rerender(<GettingStarted />)
-  expect(screen.getByText(/\d+ \/ 9 済み/)).toBeTruthy()
+  expect(screen.getByText(/\d+ \/ 8 済み/)).toBeTruthy()
 })
 
 it('保存後の再確認中は札の数を保ったまま、はじめの設定の一覧だけ古い済みを隠す', async () => {
@@ -290,7 +290,7 @@ it('停止していた段が完了済みなら再開先の未完了段を示し�
   const summary = { steps: [{ key:'friendAdd', label:'コースとメニューを登録する', href:'/restaurant-test/menu', done:true }, { key:'attributes', label:'卓と席を登録する', href:'/restaurant-test/tables', done:false }], done:1, total:8 }
   const view = render(<GuideSharedProvider value={{ guide: baseGuide, summary }}><GettingStarted /></GuideSharedProvider>)
   expect(screen.queryByText(/コースとメニューを登録する.*停止中/)).toBeNull()
-  expect(screen.getByText('③ 卓と席を登録するから再開できます')).toBeTruthy()
+  expect(screen.getByText('② 卓と席を登録するから再開できます')).toBeTruthy()
 
   view.rerender(<GuideSharedProvider value={{ guide: { ...baseGuide, anchor: null, pausedAnchor: null }, summary: { ...summary, done: 8 } }}><GettingStarted /></GuideSharedProvider>)
   expect(screen.queryByRole('button', { name: 'ガイドを再開' })).toBeNull()

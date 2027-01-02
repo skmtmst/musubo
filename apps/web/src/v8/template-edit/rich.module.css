@@ -3,27 +3,11 @@
  * 外枠・箱・名前とフォルダ・右の列は edit.module.css（クーポン・リサーチと同じ）。
  */
 
-/* 画像：160角の画像を入れる所・右に注記と URL（間12・右の中は間8）。 */
-.imageRow { display: flex; align-items: flex-start; gap: var(--tpl-wa-rich-img-gap); width: 100%; }
-/* 画像を入れる所（MediaSlot・Z7vd2）の小さい形。幅は「PNG・JPEG・10MB まで」が1行で読める 184。 */
-.imageBox { flex-shrink: 0; width: var(--tpl-wa-rich-img); }
-.imageSide { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tpl-wa-rich-side-gap); flex: 1 1 0; min-width: 0; }
-.imageSide > :last-child { align-self: stretch; }
+/* 画像を入れる欄：下に選んだ画像の名前と URL の欄を並べる。幅は面の編集の部品が持つ。 */
+.imageBox { display: flex; flex-direction: column; gap: var(--tpl-wa-rich-side-gap); width: 100%; min-width: 0; }
 
-/* 押した面ごとの動き：見出しの行（面56・押したら160・中身）と面の行（高さ36・間8）。 */
-.areaHead, .areaRow { display: flex; align-items: center; gap: var(--tpl-wa-rich-col-gap); width: 100%; }
-.areaHead { color: var(--color-ink-secondary); font-size: var(--text-caption); font-weight: 600; line-height: var(--tpl-wa-rich-head-lh); }
-.areaColChip { flex: 0 0 var(--tpl-wa-rich-chip-w); }
-.areaColKind { flex: 0 0 var(--tap-action-kind-w); }
-.areaColBody { flex: 1 1 0; min-width: 0; }
-.areaChip {
-  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 var(--tpl-wa-rich-chip-w);
-  height: var(--tpl-wa-rich-h); border-radius: var(--radius-control);
-  background: var(--color-accent-soft); color: var(--color-accent-deep);
-  font-size: var(--text-caption); font-weight: 600; white-space: nowrap;
-}
-.areaChip[data-unset] { background: var(--color-canvas-sunken); color: var(--color-ink-secondary); }
-.areaTap { flex: 1 1 0; min-width: 0; }
+/* 選んだ面を押した時の動きの題。 */
+.areaHead { margin: 0; color: var(--color-ink); font-size: var(--text-body); font-weight: 600; }
 .areaNone { margin: 0; color: var(--color-ink-faint); font-size: var(--text-caption); }
 
 /* 届き方：トークに流れる正方形の画像（幅200・角丸14）。面は見本の線だけ。 */
@@ -41,5 +25,5 @@
 }
 .phoneRow:nth-child(even) .phoneArea:not([data-image]) { background: var(--color-canvas-sunken); }
 
-/* 採用案 Wmch0：選んだ面の動き（一覧の下に1行）。 */
+/* 選んだ面の動き（面の一覧の下）。 */
 .areaDetail { display: flex; flex-direction: column; gap: var(--tpl-wa-rich-col-gap); width: 100%; min-width: 0; }

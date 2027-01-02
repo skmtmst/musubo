@@ -39,7 +39,7 @@ export default function SupportTemplatePicker({ open, onClose, onInsert, writabl
   const [deleteTarget, setDeleteTarget] = useState<OpsSupportReplyTemplate | null>(null)
   const [deleteError, setDeleteError] = useState('')
   const guard = useUnsavedGuard({ dirty: open && (view === 'newFolder' ? folderName.trim().length > 0 : view === 'newTemplate' ? (title.trim().length > 0 || body.trim().length > 0) : view === 'editTemplate' && editing ? folderId !== editing.folderId || title !== editing.title || body !== editing.body : false), busy, subject: '作りかけのテンプレート' })
-  const guardedClose = () => guard.guarded(onClose)
+  const guardedClose = () => guard.guarded(onClose, 'close')
   const ref = useOverlayFocus<HTMLElement>(open, guardedClose)
   const deleteRef = useOverlayFocus<HTMLElement>(Boolean(deleteTarget), () => { if (!busy) setDeleteTarget(null) }, busy)
 
@@ -136,7 +136,7 @@ export default function SupportTemplatePicker({ open, onClose, onInsert, writabl
   }
 
   if (!open) return null
-  const back = () => { guard.guarded(() => { setError(''); if (view === 'list') onClose(); else { if (view === 'editTemplate' && editing) { setFolderId(editing.folderId); setSelectedId(editing.id); setEditing(null) } setView('list') } }) }
+  const back = () => { guard.guarded(() => { setError(''); if (view === 'list') onClose(); else { if (view === 'editTemplate' && editing) { setFolderId(editing.folderId); setSelectedId(editing.id); setEditing(null) } setView('list') } }, view === 'list' ? 'close' : 'switch') }
   const panel = <><div className={styles.overlay} style={{ zIndex: layer }} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) guardedClose() }}>
     <section className={`${styles.panel} ${view === 'newFolder' ? styles.panelNewFolder : view === 'newTemplate' || view === 'editTemplate' ? styles.panelNewTemplate : ''}`} role="dialog" aria-modal="true" aria-label={view === 'folders' ? 'フォルダを選択' : view === 'newFolder' ? 'フォルダ作成' : view === 'newTemplate' ? 'テンプレート作成' : view === 'editTemplate' ? 'テンプレートを編集' : 'テンプレート引用'} ref={ref} tabIndex={-1}>
       <header className={styles.mobileHeader}>
@@ -182,7 +182,7 @@ export default function SupportTemplatePicker({ open, onClose, onInsert, writabl
     </section>
     {view === 'list' && actionsOpen && selected ? <div className={styles.mobileActionBackdrop} onMouseDown={(event) => { if (event.target === event.currentTarget) setActionsOpen(false) }}><section className={styles.mobileActionSheet} role="dialog" aria-modal="true" aria-label={`${selected.title}の操作`}><strong>{selected.title}</strong><button type="button" onClick={beginEdit}><Pencil aria-hidden="true" />編集する</button><button type="button" className={styles.dangerAction} onClick={beginDelete}><Trash2 aria-hidden="true" />削除する</button><button type="button" className={styles.cancelAction} onClick={() => setActionsOpen(false)}>キャンセル</button></section></div> : null}
     {deleteTarget ? <div className={styles.deleteLayer} onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDeleteTarget(null) }}><section className={styles.deleteDialog} role="alertdialog" aria-modal="true" aria-label={`「${deleteTarget.title}」を削除しますか？`} ref={deleteRef} tabIndex={-1}><h2>「{deleteTarget.title}」を削除しますか？</h2><p>削除すると一覧から消え、今後引用できなくなります。すでに返信文へ引用した内容は変わりません。</p><div className={styles.deleteSubject}><strong>{deleteTarget.title}</strong><span>{catalog?.folders.find((folder) => folder.id === deleteTarget.folderId)?.name ?? '—'}</span></div>{deleteError ? <p role="alert" className={styles.error}>{deleteError}</p> : null}<div className={styles.deleteFooter}><Button disabled={busy} onClick={() => setDeleteTarget(null)}>キャンセル</Button><Button variant="danger" disabled={busy} busy={busy} onClick={deleteTemplate}>削除する</Button></div></section></div> : null}
-  </div><UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="作りかけのテンプレート" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></>
+  </div><UnsavedLeaveDialog action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} subject="作りかけのテンプレート" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} busy={busy} /></>
   return mounted ? createPortal(panel, document.body) : panel
 }
 

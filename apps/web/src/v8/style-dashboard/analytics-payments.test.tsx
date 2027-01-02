@@ -35,8 +35,8 @@ describe('支払いの分析', () => {
     expect(within(screen.getByLabelText('返金額')).getByText('¥1,200')).toBeTruthy()
     expect(screen.queryByRole('img')).toBeNull()
     expect(screen.queryByText('夕食コース')).toBeNull()
-    expect(screen.getByText(/日別の支払いグラフは/)).toBeTruthy()
-    expect(screen.getByText(/期間内の支払い明細は/)).toBeTruthy()
+    expect(screen.queryByText(/まだ取得していません|準備中/)).toBeNull()
+    expect(screen.queryByRole('table')).toBeNull()
     expect(screen.getByText(/日本時間/).textContent).toBe('9月16日（水）〜10月15日（木）（日本時間）。')
     fireEvent.click(screen.getByRole('button', { name: '予約', exact: true }))
     expect(screen.getByRole('img', { name: '日ごとの予約（来店日で数える）のグラフ' })).toBeTruthy()
@@ -132,6 +132,31 @@ describe('コースごとの予約の名前（12/21 健太の点検 7 番）', (
     const value = toAnalytics('restaurant', s, 'reservations', { course: '夕食コース' })
     expect(value.table?.rows.map((row) => row.name)).toEqual(['夕食コース', 'コースが分からない', 'いまは無いコース', '席のみ'])
     expect(value.table?.rows.flatMap((row) => row.cells.map((c) => c.note)).filter(Boolean)).toEqual([])
+  })
+  it('いまは無いコースが何件あっても1行にまとめ、どの列の合計も変えない', () => {
+    const s = snapshot()
+    const rate = (numerator: number, denominator: number) => ({ value: numerator / denominator, numerator, denominator, status: 'available' as const, unit: '割合', formula: '無断 / 予約' })
+    const menus = [
+      { menuId: 'gone-1', bookings: 3, visits: 2, cancellations: 1, noShowRate: rate(1, 3) }, { menuId: 'course', bookings: 4, visits: 4, cancellations: 0, noShowRate: rate(0, 4) },
+      { menuId: 'gone-2', bookings: 7, visits: 5, cancellations: 2, noShowRate: rate(1, 7) }, { menuId: 'unknown', bookings: 1, visits: 1, cancellations: 0, noShowRate: rate(0, 1) },
+    ]
+    s.analytics.menus = menus
+    const rows = toAnalytics('restaurant', s, 'reservations', { course: '夕食コース' }).table!.rows
+    expect(rows.map((row) => [row.name, ...row.cells.map((c) => c.text)])).toEqual([
+      ['いまは無いコース', '10', '7', '3', '20%'], ['夕食コース', '4', '4', '0', '0%'], ['コースが分からない', '1', '1', '0', '0%'],
+    ])
+    for (const [index, key] of (['bookings', 'visits', 'cancellations'] as const).entries()) expect(rows.reduce((total, row) => total + Number(row.cells[index].text), 0)).toBe(menus.reduce((total, menu) => total + menu[key], 0))
+    s.analytics.menus = menus.map((menu) => menu.menuId === 'gone-2' ? { ...menu, noShowRate: undefined } : menu)
+    expect(toAnalytics('restaurant', s, 'reservations', { course: '夕食コース' }).table!.rows[0].cells.map((c) => c.text)).toEqual(['10', '7', '3', '—'])
+  })
+  it('件数不足で伏せた行が1つでもあれば、まとめた行の無断率も伏せ、件数は足す', () => {
+    const s = snapshot()
+    const row = (menuId: string, bookings: number, hidden: boolean) => ({ menuId, bookings, visits: bookings, cancellations: 0, noShowRate: { value: hidden ? null : 1 / bookings, numerator: 1, denominator: bookings, status: hidden ? 'insufficient_sample' as const : 'available' as const, unit: '割合', formula: '無断 / 予約' } })
+    const cells = (...menus: ReturnType<typeof row>[]) => { s.analytics.menus = menus; return toAnalytics('restaurant', s, 'reservations', {}).table!.rows.map((r) => r.cells.map((c) => c.text)) }
+    expect(cells(row('gone-1', 2, true), row('gone-2', 2, true))).toEqual([['4', '4', '0', '—']])
+    expect(cells(row('gone-1', 8, false), row('gone-2', 2, true))).toEqual([['10', '10', '0', '—']])
+    expect(cells(row('gone-1', 2, true), row('gone-2', 8, false))).toEqual([['10', '10', '0', '—']])
+    expect(cells(row('gone-1', 12, false), row('gone-2', 8, false))).toEqual([['20', '20', '0', '10%']])
   })
   it('飲食店の分析は中身のある切り口だけを出す（12/21 健太の点検 1 番）', () => {
     expect(toAnalytics('restaurant', snapshot(), 'reservations', {}).tabs.map((tab) => tab.id)).toEqual(['reservations', 'payments', 'checkout'])

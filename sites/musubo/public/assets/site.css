@@ -1,6 +1,4 @@
-@font-face{font-family:"Shippori Mincho B1";font-weight:500;font-display:swap;src:url(/assets/fonts/Medium.woff2) format("woff2")}
-@font-face{font-family:"Shippori Mincho B1";font-weight:700;font-display:swap;src:url(/assets/fonts/Bold.woff2) format("woff2")}
-@font-face{font-family:"Shippori Mincho B1";font-weight:800;font-display:swap;src:url(/assets/fonts/ExtraBold.woff2) format("woff2")}
+@font-face{font-family:"MPLUS1 HP";font-weight:100 900;font-display:swap;src:url(/assets/fonts/mplus1.woff2) format("woff2")}
 /* musubo service site — top page from the "musubo Top Page" Claude Design handoff, plus sub pages.
    CSP is style-src 'self': never rely on style="" attributes (build.mjs moves them into classes). */
 :root {
@@ -724,13 +722,13 @@ body.sub { background: var(--bg); }
 
 /* ==========================================================================
    下層ページ v2：3Dのトップ（home3d.css）と同じ見た目にそろえる
-   白と緑・明朝の見出し・細い線。オレンジは使わない。上の古い決まりを、ここで上書きする。
+   白と緑・太いゴシックの見出し・細い線。オレンジは使わない。上の古い決まりを、ここで上書きする。
    ========================================================================== */
 body.sub {
   --bg: #F7F8F5; --ink: #111614; --sub: #3A433F; --muted: #7C8782; --border: #DDE2DC;
   --green: #16A36A; --green-strong: #12905C; --green-hover: #16A36A; --green-tint: #EAF4EE;
   --warm: #16A36A; --warm-text: #12905C; --warm-tint: #EAF4EE;
-  --mincho: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --face: "MPLUS1 HP", "Hiragino Sans", "Noto Sans JP", sans-serif;
   background: var(--bg); color: var(--ink);
 }
 body.sub #page { overflow: visible; }
@@ -760,14 +758,14 @@ body.sub .mobile-menu nav a .en { display: none; }
 body.sub .mm-actions .btn-dark { justify-content: center; background: var(--ink); color: #fff; padding: 0 24px; min-height: 52px; }
 body.sub .mm-login { color: var(--ink); }
 
-/* 題：カードをやめ、明朝の大きな題と緑の短い線だけにする */
+/* 題：カードをやめ、大きな題と緑の短い線だけにする */
 body.sub .sub-hero { padding: 72px 6.5vw 0; }
 body.sub .sub-hero-card { max-width: 1120px; margin: 0 auto; padding: clamp(56px, 8vw, 104px) 0 0; border-radius: 0; background: none; overflow: visible; }
 body.sub .sub-hero-inner { max-width: none; }
 body.sub .crumbs { color: var(--muted); font-size: 12px; }
 body.sub .crumbs a { color: var(--muted); }
 body.sub .sub-hero h1 {
-  margin: 28px 0 0; font-family: var(--mincho); font-weight: 800; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.4; letter-spacing: .06em; color: var(--ink);
+  margin: 28px 0 0; font-family: var(--face); font-weight: 800; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.4; letter-spacing: .06em; color: var(--ink);
 }
 body.sub .sub-hero h1::after { content: ""; display: block; width: 40px; height: 3px; margin-top: 22px; border-radius: 2px; background: var(--green); }
 body.sub .legal-date { margin: 22px 0 0; color: var(--muted); font-size: 13px; }
@@ -783,7 +781,7 @@ body.sub .doc a { color: var(--green-strong); }
 body.sub .doc .legal-lead { padding: 0; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 2; letter-spacing: 0; color: var(--sub); }
 body.sub .doc .legal-section { border-top: 1px solid var(--border); }
 body.sub .doc .legal-lead + .legal-section { border-top: 1px solid var(--border); margin-top: 32px; }
-body.sub .doc .legal-section h2, body.sub .doc h2 { font-family: var(--mincho); font-weight: 800; font-size: clamp(18px, 2vw, 22px); letter-spacing: .04em; color: var(--ink); }
+body.sub .doc .legal-section h2, body.sub .doc h2 { font-family: var(--face); font-weight: 800; font-size: clamp(18px, 2vw, 22px); letter-spacing: .04em; color: var(--ink); }
 body.sub .commerce-table dt, body.sub .info-table th { color: var(--ink); letter-spacing: 0; }
 body.sub .legal-notice { margin-bottom: 32px; padding: 18px 22px; border-radius: 14px; background: var(--green-tint); color: var(--sub); border-left: 3px solid var(--green); }
 body.sub .legal-notice strong { color: var(--ink); }
@@ -800,7 +798,7 @@ body.sub .legal-back a:hover { color: var(--green-strong); }
 /* お問い合わせ：白い紙と、緑の丸いボタン */
 body.sub .contact-panel { margin: 32px 0; gap: 20px; }
 body.sub .contact-panel > div, body.sub .contact-panel > div:first-child { padding: clamp(28px, 4vw, 44px); border-radius: 22px; background: #fff; color: var(--ink); border: 1px solid var(--border); }
-body.sub .contact-panel h2 { font-family: var(--mincho); font-weight: 800; font-size: clamp(22px, 2.4vw, 28px); letter-spacing: .04em; }
+body.sub .contact-panel h2 { font-family: var(--face); font-weight: 800; font-size: clamp(22px, 2.4vw, 28px); letter-spacing: .04em; }
 body.sub .contact-panel p, body.sub .contact-panel > div:first-child p { color: var(--sub); letter-spacing: 0; line-height: 2; }
 body.sub .contact-panel .btn-dark, body.sub .nf-actions .btn-dark {
   min-height: 52px; margin-top: 8px; padding: 0 12px 0 28px; gap: 14px; border-radius: 999px; background: var(--green); color: #fff; font-size: 15px; letter-spacing: .04em;
@@ -818,9 +816,10 @@ body.sub .site-foot {
 }
 body.sub #footer { width: calc(100% - 13vw); }
 body.sub .site-foot .fb img { height: 24px; width: auto; display: block; }
-body.sub .site-foot .fb p { margin: 14px 0 0; font-family: var(--mincho); font-weight: 800; font-size: 15px; letter-spacing: .08em; color: var(--sub); }
+body.sub .site-foot .fb p { margin: 14px 0 0; font-family: var(--face); font-weight: 800; font-size: 15px; letter-spacing: .08em; color: var(--sub); }
 body.sub .site-foot nav { display: grid; gap: 4px; }
 body.sub .site-foot nav a { color: var(--ink); font-size: 14px; min-height: 36px; display: inline-flex; align-items: center; }
+body.sub .site-foot :is(nav a, .fine span) { white-space: nowrap; }
 body.sub .site-foot nav a:hover { color: var(--green-strong); }
 body.sub .site-foot .fine { grid-column: 1 / -1; margin: 16px 0 0; color: var(--muted); font-size: 12px; line-height: 1.9; }
 body.sub .preview-note { background: var(--ink); }
@@ -835,7 +834,7 @@ body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; 
   body.sub .sub-hero { padding-top: 64px; }
   body.sub .sub-hero-card { padding-top: 44px; }
   body.sub .sub-body { padding-top: 40px; }
-  body.sub .site-foot { grid-template-columns: 1fr 1fr; gap: 28px 24px; margin-top: 72px; }
+  body.sub .site-foot { grid-template-columns: 1fr max-content; gap: 28px 24px; margin-top: 72px; }
   body.sub .site-foot .fb { grid-column: 1 / -1; }
 }
 
@@ -843,7 +842,7 @@ body.sub :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; 
 body.sub .sub-single .doc-contact { max-width: 1120px; }
 body.sub .ask { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(20px, 2.4vw, 32px); align-items: stretch; }
 body.sub .ask-side { display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: clamp(28px, 3.4vw, 44px); border-radius: 22px; background: var(--green-tint); }
-body.sub .doc .ask-hello h2 { margin: 0; padding: 0; border: 0; font-family: var(--mincho); font-weight: 800; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.55; letter-spacing: .02em; }
+body.sub .doc .ask-hello h2 { margin: 0; padding: 0; border: 0; font-family: var(--face); font-weight: 800; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.55; letter-spacing: .02em; }
 body.sub .ask-hello h2 span, body.sub .ask-trio p span { display: block; white-space: nowrap; }
 body.sub .doc .ask-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 40px -14px 0; padding: 0; list-style: none; align-items: end; }
 body.sub .ask-trio li { margin: 0; padding: 0; text-align: center; }
@@ -892,10 +891,11 @@ body.sub .ask-done h2 { margin: 0; font-size: 28px; }
 @media (max-width: 900px) { body.sub .ask { grid-template-columns: minmax(0, 1fr); } }
 body.sub .doc .ask-hint { margin: 6px 0 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
 
-/* 下層ページも、本文から明朝にそろえる */
-body.sub, body.sub button, body.sub input, body.sub textarea, body.sub select { font-family: var(--mincho); font-weight: 500; }
+/* 下層ページも、本文からトップと同じ書体にそろえる */
+body.sub, body.sub button, body.sub input, body.sub textarea, body.sub select { font-family: var(--face); font-weight: 500; }
 body.sub .doc p, body.sub .doc li, body.sub .doc dd { font-size: 16px; }
 /* BOTだけが埋める欄。人には見えず、キーボードでも止まらない。 */
 body.sub .ask-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 body.sub #ask-check { min-height: 65px; }
 body.sub .doc .ask-note { margin: -8px 0 0; text-align: center; }
+@media (max-width: 350px) { body.sub .site-foot { grid-template-columns: 1fr; } }

@@ -138,7 +138,7 @@ export interface FriendAddRoutingPublishResult {
   estimatedAudienceCount: number | null;
   duplicatePrevention: "webhook_event";
   /** 実行結果画面が接続済みのときだけ導線を返す。未接続を404のリンクにしない。 */
-  monitoringPath: "/friend-add-settings/runs" | null;
+  monitoringPath: "/inflow-links/common/runs" | null;
   monitoringUnavailableReason: string | null;
 }
 

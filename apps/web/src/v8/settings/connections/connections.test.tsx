@@ -5,8 +5,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const h = vi.hoisted(() => ({
   style: 'restaurant', role: 'owner', query: '', push: vi.fn(), replace: vi.fn(),
   google: vi.fn(), shopInstall: vi.fn(), pick: vi.fn(), selected: { id: 'acc-1' as string | null }, accounts: [{ id: 'acc-1', name: '見本 アカウント' }, { id: 'acc-2', name: '2号店' }], instagram: vi.fn(), mail: vi.fn(), sheets: vi.fn(), stripe: vi.fn(), connector: vi.fn(), booking: vi.fn(), visible: vi.fn(), get: vi.fn(), shopify: vi.fn(),
-  sites: { sites: null as unknown, failed: false, refresh: vi.fn() },
-  store: { status: 'ready', id: 'st-1', stores: [{ id: 'st-1', name: '見本 渋谷店' }, { id: 'st-2', name: '見本 恵比寿店' }], choose: vi.fn() },
 }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: h.push, replace: h.replace }), usePathname: () => '/settings/connections', useSearchParams: () => new URLSearchParams(h.query) }))
 vi.mock('@/components/layout/settings-inner-nav', () => ({ default: () => null }))
@@ -22,20 +20,14 @@ vi.mock('@/lib/api/helpers/shopping', () => ({ shoppingApi: { connection: h.shop
 vi.mock('@/lib/api', async (original) => ({ ...await original<object>(), fetchApi: h.get, api: {
   instagram: { connection: h.instagram }, accountEmail: { connection: h.mail }, webhooks: { googleSheets: { connection: h.sheets } }, ecCommerce: { connector: h.connector },
 } }))
-vi.mock('../booking-media/use-store-selection', () => ({ useBookingMediaStoreSelection: () => h.store }))
-vi.mock('./use-booking-sites', () => ({ useBookingSites: () => h.sites }))
-vi.mock('./booking-site-connect', () => ({ default: ({ site }: { site: { code: string } }) => <p>窓：{site.code}</p> }))
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import ConnectionsScreen from './screen'
 
-const site = (code: string, extra = {}) => ({ code, connected: false, paused: false, started: false, verification: null, storeCode: null, lastReceivedAt: null, loginUrl: null, ...extra })
 const shop = (extra = {}) => ({ ready: false, connected: false, shopName: null, adminUrl: null, unreadable: false, billingApproved: false, billingUrl: null, legalNotice: false, published: false, collectionId: null, collections: [], ...extra })
 const ok = (data: unknown) => Promise.resolve({ success: true, data })
 beforeEach(() => {
   Object.assign(h, { style: 'restaurant', role: 'owner', query: '' })
   verifiedStaffRole('owner')
-  h.store.id = 'st-1'
-  h.sites = { sites: [site('tabelog', { connected: true }), site('hotpepper'), site('gurunavi', { started: true }), site('retty', { paused: true }), site('ikyu')], failed: false, refresh: vi.fn() }
   h.visible.mockImplementation(() => ok({ features: {} }))
   h.google.mockResolvedValue({ connection: { status: 'connected' } })
   h.instagram.mockImplementation(() => ok({ state: 'disconnected' }))
@@ -56,10 +48,6 @@ const names = () => screen.getAllByRole('listitem').map((item) => item.querySele
 it('どの行も、本物のつなぎ具合を出す', async () => {
   render(<ConnectionsScreen />)
   await button('Stripe：連携')
-  expect(within(await row('食べログ')).getByText('連携中')).toBeTruthy()
-  await button('ホットペッパーグルメ：連携')
-  await button('楽天ぐるなび：つづける')
-  await button('Retty：つなぎ直す')
   expect(within(await row('Google ビジネス')).getByRole('link').getAttribute('href')).toBe('/settings/sns?service=google')
   expect((await screen.findByRole('link', { name: 'Instagram：連携' })).getAttribute('href')).toBe('/settings/sns?service=instagram')
   await button('メール：つづける')
@@ -68,12 +56,12 @@ it('どの行も、本物のつなぎ具合を出す', async () => {
   expect(screen.getByRole('link', { name: 'ChatGPT：連携' }).getAttribute('href')).toBe('/settings/ai-connect?app=chatgpt')
 })
 
-it('一休は予約サイトの一番下。使わないサービスは並べない', async () => {
+it('飲食店の予約サイトは並べず、予約経路の連携へ案内する。使わないサービスも並べない', async () => {
   render(<ConnectionsScreen />)
   await button('Stripe：連携')
   const list = names()
-  expect(list.slice(0, 5)).toEqual(['食べログ', 'ホットペッパーグルメ', '楽天ぐるなび', 'Retty', '一休.com レストラン'])
-  for (const name of ['ほかの AI', 'EC-CUBE', 'Shopify', 'ほかのサービス', 'Google 広告']) expect(list).not.toContain(name)
+  for (const name of ['食べログ', 'ホットペッパーグルメ', '楽天ぐるなび', 'Retty', '一休.com レストラン', 'ほかの AI', 'EC-CUBE', 'Shopify', 'ほかのサービス', 'Google 広告']) expect(list).not.toContain(name)
+  expect(screen.getByRole('link', { name: '予約経路の連携を開く' }).getAttribute('href')).toBe('/restaurant-test/inventory?tab=channels')
 })
 
 it('1つが読めなくても、ほかの行は出し、押すと読み直す', async () => {
@@ -100,27 +88,11 @@ it('つなぐ設定がそろっていない Stripe は出さない。つない�
 it('スタッフは一覧を見られるが、つなぐ操作はできない', async () => {
   h.role = verifiedStaffRole('staff')
   render(<ConnectionsScreen />)
-  const connect = await button('ホットペッパーグルメ：連携')
+  const connect = await button('メール：つづける')
   expect(connect.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(connect)
-  expect(screen.queryByText('窓：hotpepper')).toBeNull()
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(h.get).not.toHaveBeenCalled()
-})
-
-it('グルメサイトは窓を開き、解除中の物は扱いを決める画面へ進む', async () => {
-  render(<ConnectionsScreen />)
-  fireEvent.click(await button('ホットペッパーグルメ：連携'))
-  expect(screen.getByText('窓：hotpepper')).toBeTruthy()
-  fireEvent.click(await button('Retty：つなぎ直す'))
-  expect(h.push).toHaveBeenCalledWith('/settings/booking-media')
-})
-
-it('お店が決まらない時は、先に選ぶ', async () => {
-  h.store.id = ''
-  h.sites = { sites: null, failed: false, refresh: vi.fn() }
-  render(<ConnectionsScreen />)
-  fireEvent.click(await button('食べログ：連携'))
-  expect(screen.getByRole('dialog', { name: 'どのお店をつなぎますか？' })).toBeTruthy()
 })
 
 it('Stripe から断って戻った時は、理由を出し、閉じると付いた印を消す', async () => {
@@ -138,6 +110,7 @@ it('予約の店は、使えるカレンダーだけを出す。準備中の予�
   expect(within(await row('Google カレンダー')).getByText('連携中')).toBeTruthy()
   expect(names()).not.toContain('EPARK')
   expect(names()).not.toContain('食べログ')
+  expect(screen.queryByRole('link', { name: '予約経路の連携を開く' })).toBeNull()
 })
 
 it('ネットショップは、つないでいる物だけを「EC連携」の入口として出す', async () => {

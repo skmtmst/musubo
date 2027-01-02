@@ -1,6 +1,6 @@
 import { getReminderDraftVersion,parseReminderVersionSettings,prepareReminderDraftPublication } from '@line-crm/db';
 import { readFollowupDateFields } from './restaurant-followup-date-field.js';
-import type { RestaurantFollowupTrigger } from '@line-crm/shared';
+import { RESTAURANT_REVIEW_URL_REQUIRED,RESTAURANT_REVIEW_URL_TOKEN,type RestaurantFollowupTrigger } from '@line-crm/shared';
 import { getAutomationDraft,publishAutomationDraft } from '../features/automations/automation-drafts/index.js';
 import { readFollowupEngineSnapshot,type FollowupEngineSnapshot } from './restaurant-followup-engine-approval.js';
 import { FollowupDraftError } from './restaurant-followup-engine-draft.js';
@@ -17,6 +17,8 @@ export async function readFollowupEngineDraftSnapshot(db:D1Database,storeId:stri
  if(!version)throw new FollowupDraftError('version_conflict','編集する下書きを保存してから、読み直してください');
  const snapshot=await readFollowupEngineSnapshot(db,{engine:target.engine,targetId,lineAccountId:target.line_account_id,storeId,publishingVersionId:version});
  if(!snapshot?.publicationGuard)throw new FollowupDraftError('version_conflict','公開する版を読み直してください');
+ if([snapshot.sourceContentJson,...[...snapshot.templates.values()].flatMap(item=>[item.message_content,item.message_bubbles_json??''])].some(content=>content.includes(RESTAURANT_REVIEW_URL_TOKEN)))
+  throw new FollowupDraftError('invalid_followup',RESTAURANT_REVIEW_URL_REQUIRED,'messageBubbles');
  return {target,targetId,snapshot};
 }
 

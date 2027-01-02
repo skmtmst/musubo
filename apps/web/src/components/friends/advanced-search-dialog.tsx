@@ -157,7 +157,7 @@ export default function AdvancedSearchDialog({
   const conditionBaseline = useRef<string | null>(null)
   const conditionSnapshot = JSON.stringify([blocks, any, extraAll, visibility, sort, limit])
   const guard = useUnsavedGuard({ dirty: open && (saveName.trim() !== '' || (conditionBaseline.current !== null && conditionSnapshot !== conditionBaseline.current)), busy: open && saving, subject: '検索条件への変更', onDiscard: () => { setSaveName(''); setSaveOpen(false) } })
-  const requestClose = () => guard.guarded(onClose)
+  const requestClose = () => guard.guarded(onClose, 'close')
   /*
     FRIEND-13: 共通ダイアログと同じ約束（role=dialog・aria-modal・
     開いたら窓の中へフォーカス・Tabは窓の中で回る・Escapeで閉じる・
@@ -467,7 +467,7 @@ export default function AdvancedSearchDialog({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {onLoadSaved && savedSearchEnabled ? (
-              <Button type="button" onClick={() => guard.guarded(onLoadSaved)}>
+              <Button type="button" onClick={() => guard.guarded(onLoadSaved, 'switch')}>
                 保存した検索から読み込む
               </Button>
             ) : null}
@@ -817,7 +817,7 @@ export default function AdvancedSearchDialog({
               type="button"
               variant="primary"
               className="px-5"
-              onClick={() => { const apply = () => onApply({ params, summary, editorState }); if (saveName.trim()) guard.guarded(apply); else apply() }} busy={counting} busyLabel="再計算中…">
+              onClick={() => { const apply = () => onApply({ params, summary, editorState }); if (saveName.trim()) guard.guarded(apply, 'close'); else apply() }} busy={counting} busyLabel="再計算中…">
               {count === null ? 'この条件で表示' : `${formatNumber(count)}人を表示`}
             </Button>
           </div>
@@ -854,7 +854,7 @@ export default function AdvancedSearchDialog({
           </section>
         </div>
       ) : null}
-    </div><UnsavedLeaveDialog subject="検索条件への変更" open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></></SaveErrorScope>
+    </div><UnsavedLeaveDialog subject="検索条件への変更" action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></></SaveErrorScope>
   )
 }
 

@@ -1,6 +1,7 @@
 import { interpolationFixture } from '@/test-utils/interpolation-fixtures'
 import type { InterpolationCandidatesRequest } from '@line-crm/shared'
 // @vitest-environment happy-dom
+import { pickMedia } from '@/test-utils/media-picker-mock'
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 /*
  * V8 テンプレートの作る・編集（src/v8/template-edit）の動きの試験。V8 のテーマで描いて確かめる。
@@ -17,6 +18,7 @@ vi.hoisted(() => {
 
 const templatesApi = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), update: vi.fn(), publish: vi.fn(), delete: vi.fn() }))
 const listSenders = vi.hoisted(() => vi.fn())
+vi.mock('@/components/shared/media-picker-dialog', async () => (await import('@/test-utils/media-picker-mock')).mediaPickerMock())
 vi.mock('@/lib/api/helpers/gap1', () => ({ lineSenderApi: { list: listSenders } }))
 const assetsCreate = vi.hoisted(() => vi.fn())
 const assetsPublish = vi.hoisted(() => vi.fn())
@@ -1173,7 +1175,7 @@ it.each([
 it.each(['rich_message', 'research'])('%s の「保存して公開」は下書き作成後にその版を公開する', async kind => {
   assetsCreate.mockResolvedValue({ success: true, data: { id: 'asset-1', publishedVersion: 0, draftRevision: 1 } })
   await mount(`kind=${kind}&visual=1`)
-  if (kind === 'rich_message') type(screen.getByLabelText('画像のURL'), 'https://example.invalid/synthetic.png')
+  if (kind === 'rich_message') pickMedia('https://example.invalid/synthetic.png')
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
   await flush()
   expect(assetsCreate).toHaveBeenCalledOnce()
@@ -1185,7 +1187,7 @@ it.each(['rich_message', 'research'])('%s の公開失敗後は同じ下書き�
   assetsCreate.mockResolvedValue({ success: true, data: { id: 'asset-1', publishedVersion: 0, draftRevision: 1 } })
   assetsPublish.mockRejectedValueOnce(new Error('通信できませんでした'))
   await mount(`kind=${kind}&visual=1`)
-  if (kind === 'rich_message') type(screen.getByLabelText('画像のURL'), 'https://example.invalid/synthetic.png')
+  if (kind === 'rich_message') pickMedia('https://example.invalid/synthetic.png')
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存して公開' })) })
   await flush()
   expect(assetsCreate).toHaveBeenCalledOnce()

@@ -5,7 +5,7 @@ import { notifySaved } from '@/components/shared/toast'
 import { useState } from 'react'
 import type { AdEventMapping } from '@line-crm/shared'
 import Dialog from '@/components/shared/dialog'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
 import Select from '@/components/shared/select'
 import { Field } from '@/components/shared/form-controls'
 import { TextField } from '@/components/shared/text-field'
@@ -51,6 +51,6 @@ export default function AdMappingDialog({ item, onClose, onSave }: {
       {mode === 'manual' ? <Field label="広告に返す名前"><TextField aria-label={`${item.pointName} ${item.provider}に返す名前`} value={name} maxLength={100} disabled={busy} onChange={event => setName(event.target.value)} /></Field> : null}
       {item.provider === 'google' && mode !== 'off' ? <Field label="Googleの成果ID" note="空欄なら連携設定を使います。Google広告で確認して入力してください。"><TextField aria-label={`${item.pointName} Googleの成果ID`} value={actionId} disabled={busy} onChange={event => setActionId(event.target.value)} /></Field> : null}
     </Dialog>
-    <ConfirmDialog open={leaveTarget !== null} title="保存せずに移動しますか？" description="変更した広告の対応が失われます。" confirmLabel="保存せずに移動" onConfirm={confirmLeave} onCancel={cancelLeave} />
+    <UnsavedLeaveDialog open={leaveTarget !== null} subject="変更した広告の対応" busy={busy} onConfirm={confirmLeave} onCancel={cancelLeave} />
   </SaveErrorScope>
 }

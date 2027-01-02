@@ -357,7 +357,7 @@ export default function ListView({
                 <TruncatedText value={row.course_name || '席のみ'} />
               </Td>
               <Td>
-                <ReservationAllergyNotice notice={allergyNotice} variant="list" />
+                <ReservationAllergyNotice notice={allergyNotice} variant="list" singleLine />
               </Td>
               <Td>{`${formatNumber(row.guest_count)}名`}</Td>
               <Td>{tableInfo.assigned ? <TruncatedText value={tableInfo.label} /> : tableInfo.label}</Td>

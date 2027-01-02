@@ -134,7 +134,7 @@ describe('友だち追加URLのプール取得ゲート（#703）', () => {
     await mount(<InflowLinkDetailPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('友だちになったら')
+    expect(host.textContent).toContain('この入口から来た人に届くもの')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(false)
   })
 
@@ -145,7 +145,7 @@ describe('友だち追加URLのプール取得ゲート（#703）', () => {
     await mount(<InflowLinkDetailPage />)
     await settle(300)
 
-    expect(host.textContent).toContain('友だちになったら')
+    expect(host.textContent).toContain('この入口から来た人に届くもの')
     expect(fetchUrls.some((u) => u.includes('/api/traffic-pools'))).toBe(true)
   })
 })

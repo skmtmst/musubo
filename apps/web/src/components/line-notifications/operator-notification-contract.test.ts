@@ -126,8 +126,8 @@ describe('運用者へのお知らせ画面のタブ・一覧・作成契約', (
 
   it('作成画面は下書き保存・公開・本人テストと配信条件の案内を描画する', async () => {
     render(React.createElement(OperatorEditV8))
-    expect(await screen.findByText(/LINEログイン済みの人にだけ届きます/)).toBeTruthy()
-    expect(document.body.textContent).toContain('だれも受け取れないときはメールでも送る')
+    expect(await screen.findByText(/管理画面のお知らせとメールで届きます/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('LINEログイン済みの人にだけ')
     expect(screen.getByRole('button', { name: /下書きを保存/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /運用者へのお知らせを公開/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /自分にテストを送る/ })).toBeTruthy()

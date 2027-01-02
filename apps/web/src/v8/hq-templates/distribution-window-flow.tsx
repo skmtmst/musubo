@@ -24,6 +24,8 @@ export type DistributionWindowFlowProps = {
   busy: boolean; error?: string
   revision?: number
   accounts: WindowAccount[]
+  /** アカウントをまだ読んでいる間（①に「読み込んでいます」を出す）。 */
+  accountsLoading?: boolean
   accountOf: (id: string) => WindowAccount
   selected: string[]; onSelected: (ids: string[]) => void
   search: string; onSearch: (value: string) => void
@@ -75,7 +77,7 @@ export default function DistributionWindowFlow(props: DistributionWindowFlowProp
         <Button variant="secondary" disabled={busy} onClick={props.onClose}>キャンセル</Button>
         <Button variant="primary" aria-label={`${props.selected.length}アカウントの重複を確認`} disabled={busy || !props.selected.length} onClick={() => props.onCheck(props.selected)}><Check size={16} aria-hidden="true" />{`選んだ ${props.selected.length} アカウントを確かめる`}</Button>
       </>}>
-      <ChooseStep folders={props.folders} collapsedFolders={props.collapsedFolders} accounts={props.accounts} selected={props.selected} busy={busy}
+      <ChooseStep folders={props.folders} collapsedFolders={props.collapsedFolders} accounts={props.accounts} loading={props.accountsLoading} selected={props.selected} busy={busy}
         search={props.search} onSearch={props.onSearch} status={props.received} rowAction={props.textAction} rowDetail={props.textEditor}
         onToggle={(id, on) => props.onSelected(on ? [...props.selected, id] : props.selected.filter((item) => item !== id))}
         onToggleAll={(on) => props.onSelected(on ? [...new Set([...props.selected, ...shownIds])] : props.selected.filter((id) => !shownIds.includes(id)))} />

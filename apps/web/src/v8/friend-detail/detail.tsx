@@ -44,6 +44,7 @@ import RemindersTab from './reminders-tab'
 import { friendFilterHref } from '@/components/shared/friend-filter-band'
 import ActionsTab from './actions-tab'
 import MilesTab from './miles-tab'
+import StampsTab from './stamps-tab'
 import RichMenuTab from './rich-menu-tab'
 import styles from './detail.module.css'
 import { PageHeading } from '@/components/templates/page-frame'
@@ -74,6 +75,7 @@ export const FRIEND_DETAIL_TABS = [
   { key: 'reminders', label: 'リマインダ' },
   { key: 'actions', label: 'アクション' },
   { key: 'miles', label: 'マイル' },
+  { key: 'stamps', label: '来店スタンプ' },
   { key: 'richmenu', label: 'リッチメニュー' },
 ] as const
 type TabKey = (typeof FRIEND_DETAIL_TABS)[number]['key']
@@ -92,11 +94,13 @@ function FriendDetailV8Inner() {
   const visibility = useFeatureVisibility(selectedAccountId)
   const fieldsEnabled = visibility.enabled('friend_fields')
   const bookingEnabled = visibility.enabled('booking')
+  // 機能オフと確かめられた店だけ、来店スタンプのタブを出さない（読み込み中・失敗は出したまま）。
+  const stampsOff = visibility.status === 'ready' && !visibility.enabled('visit_stamps')
   const data = useFriendDetail(friendId, selectedAccountId, tab)
   // マイルの読み込みでサーバーが機能オフと返した店だけ、マイルのタブと入口を出さない（失敗・読み込み中は出したまま）。
   const mileageOff = data.mileageStatus === 'disabled'
   const visibleTabs = FRIEND_DETAIL_TABS.filter((t) =>
-    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && !LINK_ONLY_TABS.includes(t.key))
+    (fieldsEnabled || t.key !== 'info') && (bookingEnabled || t.key !== 'orders') && (!mileageOff || t.key !== 'miles') && (!stampsOff || t.key !== 'stamps') && !LINK_ONLY_TABS.includes(t.key))
   const activeLinkOnlyTab = FRIEND_DETAIL_TABS.find((t) => t.key === tab && LINK_ONLY_TABS.includes(t.key))
   const perms = useFriendDetailPermissions()
   const { friend } = data
@@ -296,6 +300,11 @@ function FriendDetailV8Inner() {
       ) : tab === 'miles' ? (
         mileageOff ? <FeatureDisabledScreen featureId="mileage" />
           : <MilesTab friendId={friendId} balanceSource={data.mileageStatus === 'ready' ? data.mileage?.balanceSource ?? 'musubo' : null} />
+      ) : tab === 'stamps' ? (
+        stampsOff ? <FeatureDisabledScreen featureId="visit_stamps" />
+          : visibility.status === 'ready' && selectedAccountId ? <StampsTab friendId={friendId} accountId={selectedAccountId} />
+          : visibility.status === 'error' ? <ListState kind="error" title="機能の設定を確認できませんでした" />
+          : <ListState kind="loading" title="機能の設定を確認しています" />
       ) : (
         <RichMenuTab />
       )}

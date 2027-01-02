@@ -1,4 +1,4 @@
-import { FORM_THEME_DEFAULT, normalizeFormTheme } from './form-layout.js';
+import { FORM_THEME_DEFAULT, normalizeFormTheme } from './form-theme.js';
 import { type FormOptions, type FormTheme, type CustomerDesignPreset } from './types/form-layout.js';
 export type CustomerHeadingFont = 'default' | 'mincho' | 'marugothic' | 'sans';
 export type CustomerLook = {preset: CustomerDesignPreset; primaryColor: string | null; backgroundColor: string | null; headingFont: CustomerHeadingFont; showFullSlots?: boolean; waitlistEnabled?: boolean};

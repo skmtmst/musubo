@@ -126,7 +126,7 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
   /*
    * 1204-1205 A35・A38：「友だち追加URL」（旧 流入と計測）は消せない項目。
    * 飲食店で inflow_tracking がオフの保存・「配信」の機能が全部オフでも、
-   * 「配信」の「友だち追加時」のすぐ下（友だち追加時が出ていなければ配信の中）にいつも出る。
+   * 「配信」の中にいつも出る。共通と決まりはこの項目の中にあるので、別の項目は出さない。
    */
   it.each(['restaurant', 'standard'] as const)('友だち追加URLは機能がオフの店でも配信の中に出て、成果と分析には出ない（%s）', async (style) => {
     fixture.style = style
@@ -137,7 +137,8 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     const links = [...view.container.querySelector('nav')!.querySelectorAll('a')]
     const hrefs = links.map((link) => link.getAttribute('href'))
     expect(hrefs.filter((href) => href === '/inflow-links')).toHaveLength(1)
-    expect(hrefs.indexOf('/inflow-links')).toBe(hrefs.indexOf('/friend-add-settings') + 1)
+    expect(hrefs.indexOf('/inflow-links')).toBe(hrefs.indexOf('/auto-replies') + 1)
+    expect(hrefs).not.toContain('/inflow-links/common')
     const link = links.find((candidate) => candidate.getAttribute('href') === '/inflow-links')!
     expect(link.textContent).toBe('友だち追加URL')
     expect(link.getAttribute('aria-current')).toBe('page')
@@ -153,7 +154,7 @@ describe('★V8 左メニューの組の開閉と「設定」の入口', () => {
     const view = await renderSidebar()
     const hrefs = [...view.container.querySelectorAll('a')].map((link) => link.getAttribute('href'))
     expect(hrefs).toContain('/inflow-links')
-    expect(hrefs).not.toContain('/friend-add-settings')
+    expect(hrefs).not.toContain('/inflow-links/common')
     expect(hrefs).not.toContain('/broadcasts')
   })
 

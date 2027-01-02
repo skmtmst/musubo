@@ -110,7 +110,7 @@ export default function AttributeDistribution({ detail, saved = false, canEdit =
   const bulkMode = (bulkValues.length === 1 && (bulkValues[0] === 'overwrite' || bulkValues[0] === 'alias') ? bulkValues[0] : '') as '' | DistributionMode
   return <DistributionWindowFlow title={`アカウントへ配る：${detail.template.name}`}
     stage={stage === 'accounts' ? 'accounts' : stage === 'confirm' ? 'duplicates' : 'result'} busy={busy} error={error || undefined}
-    accounts={visible.map((account) => accountOf(account.id))} accountOf={accountOf}
+    accounts={visible.map((account) => accountOf(account.id))} accountsLoading={accounts === null && !error} accountOf={accountOf}
     selected={selected} onSelected={setSelected} search={search} onSearch={setSearch}
     folders={folderRows.length > 1 ? <DistributionFolderPanel rows={folderRows} activeId={filter} onSelect={setFilter} failed={Boolean(folders.failed)} /> : undefined}
     collapsedFolders={folderRows.length > 1 ? <Select aria-label="アカウントのフォルダ" label="フォルダ" value={filter} onChange={setFilter} options={folderRows.map((row) => ({ value: row.id, label: row.label }))} /> : undefined}

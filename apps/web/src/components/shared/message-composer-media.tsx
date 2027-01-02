@@ -13,7 +13,6 @@ import { emptyMessageKindState, type MessageKindState } from '@/components/scena
 import Button from './button'
 import { japaneseDetailOf } from './api-error-message'
 import MediaSlot from './media-slot'
-import { TextField } from './text-field'
 import styles from './message-composer.module.css'
 
 function AudioPreview({ url, duration, name, disabled }: { url: string; duration: string; name: string; disabled?: boolean }) {
@@ -37,12 +36,19 @@ function AudioPreview({ url, duration, name, disabled }: { url: string; duration
   </div>
 }
 
+const PREVIEW_MAX_BYTES = 1024 * 1024
+
 export default function ComposerMedia({ bubble, accountId, onChange, disabled, onBusyChange }: { bubble: BroadcastBubble; accountId: string | null; onChange: (content: Record<string, unknown>) => void; disabled?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const [picker, setPicker] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [previewPicker, setPreviewPicker] = useState(false)
+  const [previewBusy, setPreviewBusy] = useState(false)
+  const [previewError, setPreviewError] = useState('')
   const live = useRef(true)
   const lock = useRef(false)
+  const contentRef = useRef(bubble.content)
+  contentRef.current = bubble.content
   useEffect(() => { live.current = true; return () => { live.current = false } }, [])
   const audio = bubble.type === 'audio'
   const video = bubble.type === 'video'
@@ -92,6 +98,23 @@ export default function ComposerMedia({ bubble, accountId, onChange, disabled, o
     } catch (cause) { if (live.current) setError(japaneseDetailOf(cause) || (describeApiFailure(cause, '画像の登録'))) }
     finally { lock.current = false; if (live.current) setBusy(false); onBusyChange?.(false) }
   }
+  const setPreview = (previewImageUrl: string) => { setPreviewError(''); onChange({ ...contentRef.current, previewImageUrl }) }
+  const selectPreview = (item: MediaItem) => {
+    setPreviewPicker(false)
+    if (item.kind !== 'image' || !['image/jpeg', 'image/png'].includes(item.mimeType) || item.sizeBytes > PREVIEW_MAX_BYTES) { setPreviewError('プレビュー画像は JPEG・PNG、1MBまでです。別の画像を選んでください。'); return }
+    if (!item.url) { setPreviewError('選んだ画像を確認できませんでした。時間をおいて、もう一度お試しください。'); return }
+    setPreview(item.url)
+  }
+  const uploadPreview = async (file: File) => {
+    if (lock.current || disabled) return
+    lock.current = true; setPreviewBusy(true); onBusyChange?.(true); setPreviewError('')
+    try {
+      const result = await api.broadcastMessageAssets.upload(file, accountId)
+      if (!result.success) throw new Error(result.error || 'アップロードできませんでした。時間をおいて、もう一度お試しください。')
+      if (live.current) setPreview(result.data.url)
+    } catch (cause) { if (live.current) setPreviewError(japaneseDetailOf(cause) || describeApiFailure(cause, '画像の登録')) }
+    finally { lock.current = false; if (live.current) setPreviewBusy(false); onBusyChange?.(false) }
+  }
   return <>
     {audio ? <>
       <MediaSlot kind="audio" title="音声を追加" accept={accountId ? 'audio/mp4,audio/mpeg' : 'audio/mp4'}
@@ -112,15 +135,33 @@ export default function ComposerMedia({ bubble, accountId, onChange, disabled, o
         error={error}
         disabled={disabled}
         onFile={(file) => void upload(file)}
-        onRemove={() => onChange({})}
+        onRemove={() => onChange(video && bubble.content.previewImageUrl ? { previewImageUrl: bubble.content.previewImageUrl } : {})}
         onMediaPick={accountId || !video ? () => setPicker(true) : undefined}
       />
     )}
-    {video ? <TextField aria-label="動画のプレビュー画像のURL" value={String(bubble.content.previewImageUrl ?? '')} placeholder="プレビュー画像のURL（必須・https・JPEG/PNG・1MBまで）" disabled={busy || disabled} onChange={(event) => onChange({ ...bubble.content, previewImageUrl: event.target.value })} /> : null}
+    {/* LINE は動画と一緒にプレビュー画像を必ず受け取る（JPEG・PNG、1MBまで）。 */}
+    {video ? <MediaSlot
+      size="compact"
+      title="プレビュー画像を追加"
+      previewAlt="動画のプレビュー画像"
+      value={String(bubble.content.previewImageUrl ?? '') || null}
+      accept="image/jpeg,image/png"
+      maxBytes={PREVIEW_MAX_BYTES}
+      busy={previewBusy}
+      error={previewError}
+      disabled={disabled || busy}
+      onFile={(file) => void uploadPreview(file)}
+      onRemove={() => onChange({ ...bubble.content, previewImageUrl: '' })}
+      onMediaPick={() => setPreviewPicker(true)}
+    /> : null}
     {audio && error ? <p role="alert" className={styles.error}>{error}</p> : null}
     {/* 統括（店を選ばない画面）の画像は、統括の登録メディアから選ぶ（Pen 1216-t01-hq-media v05 ④）。 */}
     {!accountId && !audio && !video
       ? <HqMediaPickerDialog open={picker} onClose={() => setPicker(false)} onSelect={select} />
       : <MediaPickerDialog open={picker} accountId={accountId} kind={audio ? 'audio' : video ? 'video' : 'image'} onClose={() => setPicker(false)} onSelect={select} />}
+    {video ? accountId
+      ? <MediaPickerDialog open={previewPicker} accountId={accountId} kind="image" onClose={() => setPreviewPicker(false)} onSelect={selectPreview} />
+      : <HqMediaPickerDialog open={previewPicker} onClose={() => setPreviewPicker(false)} onSelect={selectPreview} />
+      : null}
   </>
 }

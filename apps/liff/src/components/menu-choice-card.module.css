@@ -16,3 +16,8 @@
 /* 右の丸。フォームの丸と同じ大きさ・線・中の点。選んだ時だけ主の緑で点を入れる。 */
 .radio { box-sizing: border-box; flex-shrink: 0; width: var(--liff-radio-size); height: var(--liff-radio-size); border: var(--choice-ring) solid var(--color-choice-border); border-radius: 50%; background: var(--color-canvas); }
 .radio[data-selected] { border-color: var(--color-liff-primary); background: radial-gradient(circle, var(--color-liff-primary) calc(var(--liff-radio-dot) / 2), var(--color-canvas) calc(var(--liff-radio-dot) / 2)); }
+
+/* 「詳しく見る」は選ぶボタンの中に入れず、空けた場所の上に置く（ボタンの中にボタンを作らない）。 */
+.withDetail { position: relative; height: 100%; }
+.detailSpace { display: block; height: 30px; }
+.detailButton { bottom: 4px; left: 78px; min-height: 36px; color: var(--color-liff-primary); font-size: 13px; font-weight: 700; }

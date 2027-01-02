@@ -121,7 +121,7 @@ let here: Location | null = null;
 let assign: ReturnType<typeof vi.fn>;
 function Probe() { go = useNavigate(); here = useLocation(); return null; }
 /** 前に予約の一覧の履歴がある所から開く（日時の段で始まる操作にも戻る先がある）。 */
-function open(entries = ['/restaurant/reserve/tok?view=mine', '/restaurant/reserve/tok'], index = 1) {
+function open(entries = ['/restaurant/reserve/tok?view=mine&guestCount=2', '/restaurant/reserve/tok?guestCount=2'], index = 1) {
   render(
     <MemoryRouter initialEntries={entries} initialIndex={index}>
       <Routes>
@@ -553,7 +553,7 @@ const LEAVE: Record<Exclude<Action, 'もう一度押す'>, () => Promise<void>> 
   '一覧へ直接戻る': async () => { await act(async () => { go(-10); }); },
   '上の戻るボタン': async () => { fireEvent.click(screen.getByRole('button', { name: /日時の段に戻る|コースの段に戻る/ })); },
   '戻ってから進む': async () => { await act(async () => { go(-1); }); await settle(); await act(async () => { go(1); }); },
-  '店替え': async () => { await act(async () => { go('/restaurant/reserve/tok2'); }); },
+  '店替え': async () => { await act(async () => { go('/restaurant/reserve/tok2?guestCount=2'); }); },
   '閉じる': async () => { cleanup(); },
 };
 
@@ -611,7 +611,7 @@ const SAME_STEP_POP_OPS: Record<string, () => Promise<Started>> = {
       .mockResolvedValueOnce({ success: true, data: [] })
       .mockResolvedValueOnce({ success: true, data: [rowFor('cancelled')] });
     // k1（日時・startsAt=null）→ PUSH k2（一覧）→ PUSH k3（日時・startsAt=null、k1 と全入力が同一）
-    open(['/restaurant/reserve/tok'], 0);
+    open(['/restaurant/reserve/tok?guestCount=2'], 0);
     await waitCalls(seat.mine, 1);
     await settle();
     click('予約の一覧で確かめる');
@@ -634,7 +634,7 @@ const SAME_STEP_POP_OPS: Record<string, () => Promise<Started>> = {
     vi.mocked(seat.courses).mockResolvedValue({ success: true, data: [COURSE] });
     await rememberUnconfirmedHold('st', 'h-1');
     vi.mocked(seat.mine).mockRejectedValueOnce(err(500));
-    open(['/restaurant/reserve/tok'], 0);
+    open(['/restaurant/reserve/tok?guestCount=2'], 0);
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     await waitCalls(seat.mine, 1);
     await settle();
@@ -657,7 +657,7 @@ const SAME_STEP_POP_OPS: Record<string, () => Promise<Started>> = {
   },
   'コースの仮押さえ（POP 済み履歴キーへ PUSH 経由で再 POP）': async () => {
     vi.mocked(seat.courses).mockResolvedValue({ success: true, data: [COURSE] });
-    open(['/restaurant/reserve/tok'], 0);
+    open(['/restaurant/reserve/tok?guestCount=2'], 0);
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     click('この時刻で進む');
     await screen.findByRole('button', { name: 'このコースで進む' });
@@ -693,7 +693,7 @@ const SAME_STEP_POP_OPS: Record<string, () => Promise<Started>> = {
       .mockResolvedValueOnce({ success: true, data: [existing] })
       .mockResolvedValueOnce({ success: true, data: [existing] });
     // k1（?view=mine・一覧）→ PUSH k2（日時・変更）→ PUSH k3（一覧・キャンセルボタン）
-    open(['/restaurant/reserve/tok?view=mine'], 0);
+    open(['/restaurant/reserve/tok?view=mine&guestCount=2'], 0);
     fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
     fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }));
     await screen.findByRole('button', { name: '取り消す' });

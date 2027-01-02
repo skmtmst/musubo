@@ -286,6 +286,8 @@ html:root :is([data-toolbar-row], [data-control-row]) .button { height: var(--co
 
 :root .button.composer-small { min-height: var(--tpl-msg-composer-small-button-h); height: var(--tpl-msg-composer-small-button-h); padding: 0 8px; font-size: var(--text-caption); line-height: var(--tpl-msg-composer-tab-lh); }
 /* ：返信する前の道具。共通Buttonが寸法を持ち、画面で上書きしない。 */
+/* 入力欄に添える差し込む口。欄より目立たせず、指で押せる高さは残す。 */
+:root .button.insert { min-height: var(--control-icon-min); height: var(--control-icon-min); padding: 0 var(--space-8); font-size: var(--text-caption); }
 :root .button.inbox-tool { min-height: var(--tpl-inbox-composer-btn-h); height: var(--tpl-inbox-composer-btn-h); padding: 0 var(--tpl-inbox-composer-input-pad); gap: var(--tpl-inbox-composer-gap); font-size: var(--polish-text-body); line-height: var(--tpl-inbox-row-preview-lh); }
 
 /* ②：ボタン文字は太字の例外。文字だけの操作は本文の太さを保つ。 */

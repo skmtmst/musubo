@@ -11,7 +11,7 @@ const accountState = vi.hoisted(() => ({ id: 'account-a' }))
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings/runs',
+  usePathname: () => '/inflow-links/common/runs',
   useSearchParams: () => new URLSearchParams(''),
 }))
 vi.mock('@/contexts/account-context', () => ({

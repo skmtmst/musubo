@@ -78,7 +78,7 @@ for (const width of [1024, 1152, 1440]) {
       sessionStorage.setItem('lh_auth_selection_cleared', '1')
       localStorage.setItem('lh_selected_account', 'visual-qa-account')
     })
-    await page.goto(`${BASE}/friend-add-settings?view=new&step=routes`)
+    await page.goto(`${BASE}/inflow-links/common/rules?view=new&step=routes`)
     if (width <= 1280) {
       await page.getByRole('button', { name: /対象をしぼる/ }).click()
       const dialog = page.getByRole('dialog', { name: '対象をしぼる' })

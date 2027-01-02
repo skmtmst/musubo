@@ -841,7 +841,7 @@ export default function MediaDetailDialog({
       </div>
     </div><OverlayDepthContext.Provider value={depth + 2}>
       <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={editBusy} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
-      <UnsavedLeaveDialog open={termsDiscardOpen} title="入力を破棄しますか？" description="利用期限と同意の入力が消えます。" discardLabel="破棄する" onConfirm={() => { setTermsDiscardOpen(false); setTermsEditing(false) }} onCancel={() => setTermsDiscardOpen(false)} />
+      <UnsavedLeaveDialog open={termsDiscardOpen} action="close" subject="利用期限と同意の入力" onConfirm={() => { setTermsDiscardOpen(false); setTermsEditing(false) }} onCancel={() => setTermsDiscardOpen(false)} />
     </OverlayDepthContext.Provider></SaveErrorScope>
   )
 }

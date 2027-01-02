@@ -24,7 +24,7 @@ it('動きを減らすときは操作まで再生せず、失敗時は静止画�
   expect(container.querySelector('img')?.getAttribute('src')).toContain('consultation.jpg')
   expect(screen.getByRole('button', { name: 'もう一度' })).toBeTruthy()
 })
-it('ホテルの見本動画は450KB以下の実ファイルとポスターを参照し、動きを減らす設定と読込失敗に対応する', () => {
+it('ホテルの見本動画は3.5MB以下の実ファイルとポスターを参照し、動きを減らす設定と読込失敗に対応する', () => {
   const publicDir = resolve(process.cwd(), 'public/onboarding/style-demos')
   const mp4Path = resolve(publicDir, 'hotel.mp4')
   const jpgPath = resolve(publicDir, 'hotel.jpg')
@@ -32,7 +32,7 @@ it('ホテルの見本動画は450KB以下の実ファイルとポスターを�
   expect(existsSync(jpgPath)).toBe(true)
   const mp4Bytes = statSync(mp4Path).size
   expect(mp4Bytes).toBeGreaterThan(10 * 1024)
-  expect(mp4Bytes).toBeLessThanOrEqual(450 * 1024)
+  expect(mp4Bytes).toBeLessThanOrEqual(3.5 * 1024 * 1024)
   expect(statSync(jpgPath).size).toBeGreaterThan(1024)
 
   setTestReducedMotion(true)

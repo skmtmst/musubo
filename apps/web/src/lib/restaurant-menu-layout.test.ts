@@ -22,11 +22,11 @@ describe('飲食店の初期サイドバー', () => {
 
   it('後から使う機能だけを初期オフにする', () => {
     const features = restaurantDefaultFeatures()
-    for (const id of ['mileage', 'analytics', 'automations', 'external_integrations', 'webinars', 'events']) {
+    for (const id of ['mileage', 'analytics', 'external_integrations', 'webinars', 'events']) {
       expect(features[id as keyof typeof features]).toBe(false)
     }
     // 友だち追加URL（inflow_tracking）は消せない機能なので、飲食店でも初期からオン。
-    for (const id of ['scenarios', 'broadcasts', 'booking', 'restaurant_test', 'visit_stamps', 'inflow_tracking']) {
+    for (const id of ['scenarios', 'broadcasts', 'booking', 'restaurant_test', 'visit_stamps', 'inflow_tracking', 'automations']) {
       expect(features[id as keyof typeof features]).toBe(true)
     }
   })

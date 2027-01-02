@@ -84,3 +84,14 @@ test('B2-11/12/15: 月謝も期限内取消の利用を戻し、同時の最後�
  d.raw.exec("UPDATE bookings SET status='cancelled',decided_at='2026-02-08T00:00:00Z' WHERE id='b1';UPDATE bookings SET status='confirmed' WHERE id='b3'");
  expect((await entitlementViews(d.db,'a','f','2026-02-01T00:00:00Z'))[0].monthRemaining).toBe(0);
 });
+
+test('券ごとの「持っている人」は、失効した券を除いた人数で返す（上の集計と同じ基準）',async()=>{
+ const {p}=await issue();
+ const path=`/api/booking/admin/pass-plans/${p.id}/holders?account_id=a`;
+ await ok('/api/booking/admin/entitlements?account_id=a','POST',{planId:p.id,friendId:'f',reason:'2枚目',validFrom:'2026-01-01T00:00:00Z'},'grant-2');
+ const two=await ok(path);
+ expect(two.total).toBe(2);expect(two.people).toBe(1);
+ d.raw.exec("UPDATE booking_entitlements SET status='revoked'");
+ expect(await ok(path)).toMatchObject({items:[],total:0,people:0});
+ expect((await ok('/api/booking/admin/pass-plans?account_id=a')).summary.holders).toBe(0);
+});

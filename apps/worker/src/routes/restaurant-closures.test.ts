@@ -36,7 +36,13 @@ vi.mock('@line-crm/db', async () => {
 vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:vi.fn(async()=>true)}));
 import { sendAutomaticBookingLine } from '../features/booking/booking-automatic-line.js';
 
-const cardSender = vi.mocked(sendAutomaticBookingLine);
+const lineSender = vi.mocked(sendAutomaticBookingLine);
+const mailSender = vi.hoisted(() => vi.fn(async (_env: unknown, _mail: { to: string; subject: string; body: string }) => undefined));
+vi.mock('../services/operation-notifications.js', async (original) => ({
+  ...(await original<typeof import('../services/operation-notifications.js')>()),
+  sendOperationEmail: mailSender,
+}));
+import { seedRestaurantStaffMailFixture } from '../test-utils/restaurant-staff-mail-fixture.js';
 
 const { authMiddleware } = await import('../middleware/auth.js');
 const { restaurantTest } = await import('./restaurant-test.js');
@@ -183,7 +189,8 @@ beforeEach(() => {
     WORKER_URL: 'https://worker.example.test',
     LINE_CREDENTIAL_ENCRYPTION_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
   };
-  cardSender.mockClear();
+  lineSender.mockClear();
+  mailSender.mockClear();
   seedStore();
   vi.useFakeTimers({toFake:['Date']});
   vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
@@ -325,16 +332,18 @@ test('既存の仮押さえを休業保存後に確定予約へ変えられな�
  const id=(await held.json() as any).data.id;await create();
  expect(()=>testDb.raw.prepare("UPDATE rt_reservations SET status='confirmed' WHERE id=?").run(id)).toThrow('closure_conflict');
 });
-test('媒体ごとの担当者LINE通知は一度ずつで、削除後に再開を一度ずつ知らせる',async()=>{
+test('媒体ごとの担当者メールは一度ずつで店のLINEは使わず、削除後に再開を一度ずつ知らせる',async()=>{
+ seedRestaurantStaffMailFixture(testDb);
  testDb.raw.exec(`INSERT INTO rt_media(id,code,name,parser_key) VALUES('m1','media1','媒体1','p1'),('m2','media2','媒体2','p2');
  INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-s','m1',1),('store-s','m2',1);
  INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid,status) VALUES('manager','org-s','store-s','店長','store_manager','manager-line','active');`);
- const saved=await create();expect(saved.status).toBe(201);expect(cardSender).toHaveBeenCalledTimes(2);
- expect(cardSender.mock.calls.every(([,v])=>v.to==='manager-line'&&v.text.includes('臨時休業')&&v.text.includes('18:00〜20:00'))).toBe(true);
- const {processRestaurantInventoryRuleQueue}=await import('../services/restaurant-inventory-rules.js');await processRestaurantInventoryRuleQueue(env);expect(cardSender).toHaveBeenCalledTimes(2);
- await request('DELETE',closurePath+'/'+saved.body.data.closure.id,{expectedVersion:1});expect(cardSender).toHaveBeenCalledTimes(4);
- expect(cardSender.mock.calls.slice(2).every(([,v])=>v.text.includes('もう開けてよい'))).toBe(true);
- await processRestaurantInventoryRuleQueue(env);expect(cardSender).toHaveBeenCalledTimes(4);
+ const saved=await create();expect(saved.status).toBe(201);expect(mailSender).toHaveBeenCalledTimes(2);
+ expect(mailSender.mock.calls.every(([,v])=>v.to==='manager-line@example.test'&&v.body.includes('臨時休業')&&v.body.includes('18:00〜20:00'))).toBe(true);
+ const {processRestaurantInventoryRuleQueue}=await import('../services/restaurant-inventory-rules.js');await processRestaurantInventoryRuleQueue(env);expect(mailSender).toHaveBeenCalledTimes(2);
+ await request('DELETE',closurePath+'/'+saved.body.data.closure.id,{expectedVersion:1});expect(mailSender).toHaveBeenCalledTimes(4);
+ expect(mailSender.mock.calls.slice(2).every(([,v])=>v.body.includes('もう開けてよい'))).toBe(true);
+ await processRestaurantInventoryRuleQueue(env);expect(mailSender).toHaveBeenCalledTimes(4);
+ expect(lineSender).not.toHaveBeenCalled();
 });
 
 test('一部貸切で残りの卓が満席ならLIFFの待機を受け、閉じた卓を空きとして数えない',async()=>{
@@ -377,13 +386,15 @@ test('通知なしで保存・変更した休業には新しい媒体閉鎖作�
  expect(testDb.raw.prepare('SELECT status FROM rt_closure_close_tasks').all()).toEqual([{status:'reopen'}]);
 });
 test('店ごとの再開通知と宛先を版付きで保存し、取消後の通知を止める',async()=>{
+ seedRestaurantStaffMailFixture(testDb);
  testDb.raw.exec("INSERT INTO rt_media(id,code,name,parser_key) VALUES('m','media','媒体','p');INSERT INTO rt_store_media_links(store_id,media_id,close_on_booking) VALUES('store-s','m',1);INSERT INTO rt_memberships(id,organization_id,store_id,staff_name,role,line_uid,status) VALUES('manager','org-s','store-s','店長','store_manager','uid','active');");
  const settings={storeId:'store-s',notifyReopen:false,recipientMode:'selected',membershipIds:['manager'],expectedVersion:0};
  const path='/api/restaurant-test/close-notification-settings';expect((await request('PUT',path,settings)).status).toBe(200);expect((await request('PUT',path,settings)).status).toBe(409);
  expect((await request('PUT',path,{...settings,membershipIds:['other-member'],expectedVersion:1})).status).toBe(403);
- const saved=await create();expect(cardSender).toHaveBeenCalledTimes(1);
- await request('DELETE',closurePath+'/'+saved.body.data.closure.id,{expectedVersion:1});expect(cardSender).toHaveBeenCalledTimes(1);
+ const saved=await create();expect(mailSender).toHaveBeenCalledTimes(1);
+ await request('DELETE',closurePath+'/'+saved.body.data.closure.id,{expectedVersion:1});expect(mailSender).toHaveBeenCalledTimes(1);
  expect(testDb.raw.prepare('SELECT status FROM rt_closure_close_tasks').get()).toEqual({status:'reopen'});
+ expect(lineSender).not.toHaveBeenCalled();
 });
 
 it('媒体設定の店舗不一致は同じ機械コードを返し、日本語の案内と状態を保つ', async () => {

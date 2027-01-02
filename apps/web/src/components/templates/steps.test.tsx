@@ -2,7 +2,7 @@
 import React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { StepContent, Steps } from './steps'
+import { StepContent, StepSection, Steps } from './steps'
 import type { StepperStep } from '@/components/shared/stepper'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -194,4 +194,18 @@ describe('ログイン前の手順の帯（済み → 線 → 今の段・0.5秒
     expect(document.querySelector('[data-step-dot="done"]')).toBeTruthy()
     expect(document.querySelector('[data-step-dot="current"]')?.textContent).toBe('2')
   })
+})
+
+it('開いた段も閉じた段も同じ白いカードで、開け閉めだけが変わる', () => {
+  const change = vi.fn()
+  const view = (open: boolean) => <StepSection order={1} title="種類と値段" summary="回数券" open={open} onChange={change}><input aria-label="名前" /></StepSection>
+  const { rerender } = render(view(true))
+  const card = screen.getByLabelText('1 種類と値段')
+  expect(screen.getByRole('textbox', { name: '名前' })).toBeTruthy()
+  expect(card.hasAttribute('data-card-selected')).toBe(false)
+  const opened = card.className
+  rerender(view(false))
+  expect(screen.getByLabelText('1 種類と値段').className).toBe(opened)
+  fireEvent.click(screen.getByRole('button', { name: /変更する/ }))
+  expect(change).toHaveBeenCalledTimes(1)
 })

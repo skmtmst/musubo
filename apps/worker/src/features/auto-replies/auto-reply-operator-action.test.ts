@@ -12,7 +12,7 @@ it('通知設定の所属・公開・版を検査し、自動送信の同じ識�
   const action=parseAutoReplyActions(JSON.stringify([{actionType:'notify_staff',config:{notificationRuleId:'r',notificationRuleVersion:2,message:'受信箱を確認してください'},onFailure:'stop'}]))[0];
   expect(await validateAutoReplyOperatorAction(db,action,'other',true)).toBeTruthy();
   expect(await runAutoReplyAction(db,action,'f',{lineAccountId:'a',sourceEventId:'stable'})).toMatchObject({executed:1,failed:0});
-  expect(dispatch).toHaveBeenCalledWith(db,undefined,expect.objectContaining({id:'r',version:2}),{lineAccountId:'a',sourceEventId:'stable',message:'受信箱を確認してください',executionMode:'automatic'});
+  expect(dispatch).toHaveBeenCalledWith(db,undefined,expect.objectContaining({id:'r',version:2}),{lineAccountId:'a',sourceEventId:'stable',deferEmail:true,message:'受信箱を確認してください',executionMode:'automatic'});
   expect(parseAutoReplyActionSnapshot(JSON.stringify(action))).toMatchObject({action_type:'notify_staff'});
   raw.exec("UPDATE notification_rules SET version=3 WHERE id='r'");
   await expect(runAutoReplyAction(db,action,'f',{lineAccountId:'a',sourceEventId:'stable'})).rejects.toThrow('notification_action_invalid');expect(dispatch).toHaveBeenCalledTimes(1);

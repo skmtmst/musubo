@@ -16,4 +16,13 @@
   font-weight: 700;
   line-height: 1;
 }
+.dot {
+  display: inline-block;
+  box-sizing: content-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-canvas);
+  border-radius: var(--radius-pill);
+  background: var(--polish-status-danger-dot);
+}
 }

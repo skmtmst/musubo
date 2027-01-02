@@ -119,10 +119,19 @@ export const BOOKING_SITES_HREF = '/restaurant-test/inventory?tab=channels'
 /** Google とつながない店が営業時間を手で入れる画面（予約枠・在庫の「営業時間」のカード）。 */
 export const MANUAL_HOURS_HREF = '/restaurant-test/inventory#rs-hours-title'
 
-/** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
+/**
+ * 画面に出す段。つながっている「LINEアカウントをつなぐ」は並びから外し、残りの番号を1から振り直す。
+ * 件数・進みの線・上の帯の札・案内は、どれもこの並びを数える。つながっていない・切れている・確かめられない間は1番に残す。
+ */
 export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
-  if (!style || steps.length === 0) return [...steps]
-  if (style === 'standard') return [...steps].map((step, index) => ({ ...step, ordinal: String(index + 1) }))
+  return styleSteps(steps, style, progress)
+    .filter(step => step.key !== 'accounts' || step.state !== 'done')
+    .map((step, index) => ({ ...step, ordinal: String(index + 1) }))
+}
+
+/** 業種の3〜5段は、その設定の実測だけで済みを決める。標準の配信判定は流用しない。 */
+function styleSteps(steps: ReadonlyArray<StepResult>, style: AccountStyle | null, progress?: StyleSetupProgress): StepResult[] {
+  if (!style || style === 'standard' || steps.length === 0) return [...steps]
   const copy = steps.filter(step => style !== 'restaurant' || !['hours', 'followup', 'richMenu', 'precheck', 'bookingSites'].includes(step.key)).map((step): StepResult => ['attributes', 'friendAdd', 'scenario'].includes(step.key) && step.state !== 'forbidden'
     ? { ...step, state: 'unknown', blockedReason: null, next: '業種の設定状況を確認できませんでした。' }
     : { ...step })
@@ -208,7 +217,7 @@ export function stepsForStyle(steps: ReadonlyArray<StepResult>, style: AccountSt
     default:
       style satisfies never
   }
-  return appendGoogleHoursStep(copy, style, progress).map((step, index) => ({ ...step, ordinal: String(index + 1) }))
+  return appendGoogleHoursStep(copy, style, progress)
 }
 
 function appendGoogleHoursStep(copy: StepResult[], style: AccountStyle, progress?: StyleSetupProgress): StepResult[] {

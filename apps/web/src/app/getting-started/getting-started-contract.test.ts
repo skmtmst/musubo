@@ -91,7 +91,7 @@ describe('段は6つで、順番と題が板どおり', () => {
       ['1', 'LINEアカウントをつなぐ', 'チャネルIDとチャネルシークレット'],
       ['2', '使う機能の初期セット', '業種に合わせて機能を出す'],
       ['3', '友だちの分け方を決める', 'タグと友だち情報欄を作る'],
-      ['4', '友だち追加時の配信を作る', '友だちになった人へのあいさつ'],
+      ['4', '友だちになった人へのあいさつを作る', '友だちになった人へのあいさつ'],
       ['5', 'シナリオを作る', '決まった日数ごとに送る'],
       ['6', '最初の1通を受け取る', '自分のLINEで受け取って確かめる'],
     ])
@@ -186,7 +186,7 @@ describe('段3 友だちの分け方', () => {
   })
 })
 
-describe('段4 友だち追加時の配信', () => {
+describe('段4 友だちになった人へのあいさつ', () => {
   it('下書きがあるだけでは終わらず「止まっています」', () => {
     const steps = buildSteps({
       ...EMPTY,
@@ -279,7 +279,7 @@ describe('見出しと止まっている理由', () => {
     ])
     expect(steps.map((step) => step.state)).toEqual(['done', 'done', 'stalled', 'todo', 'forbidden'])
     expect(steps[2].next).toBe('下書きが1本あります')
-    expect(steps[2].action).toEqual({ label: '友だち追加時の配信へ', href: '/friend-add-settings' })
+    expect(steps[2].action).toEqual({ label: '友だち追加URLへ', href: '/friend-add-settings' })
     expect(steps[3].action).toEqual({ label: 'レシピから作る', href: '/recipes' })
     expect(steps.find((s) => s.key === 'firstMessage')?.action).toBeNull()
     const done = buildStepsFromApi([

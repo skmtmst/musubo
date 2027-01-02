@@ -75,7 +75,7 @@ describe('はじめにやることを畳む', () => {
     expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull()
     const fold = screen.getByRole('button', { name: 'はじめにやることを畳む' })
     expect(fold.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText('LINEアカウントをつなぐ')).toBeTruthy()
+    expect(screen.queryByText('LINEアカウントをつなぐ')).toBeNull()
     const actions = summary.steps.filter(step => !step.done && step.href)
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(actions.map(step => step.href))
     expect(screen.getByRole('button', { name: '友だちの分け方を決めるの未確認の理由' })).toBeTruthy()
@@ -85,8 +85,8 @@ describe('はじめにやることを畳む', () => {
     expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(true)
     // 畳んでも頭の1行（題・数・進み）は残る。
     expect(screen.getByRole('heading', { name: 'はじめにやること' })).toBeTruthy()
-    /* 済みの「使う機能」は一覧から外れる（承認済み Pen v09）ので、残る5段のうち済みは①接続だけ。 */
-    expect(screen.getByText('1 / 5 済み')).toBeTruthy()
+    /* 済みの「使う機能」と、つながっている LINEアカウントの段は一覧から外れる。 */
+    expect(screen.getByText('0 / 4 済み')).toBeTruthy()
     expect(screen.getByRole('progressbar', { name: 'はじめにやることの進み' })).toBeTruthy()
     await act(async () => { fireEvent.click(open) })
     expect((document.getElementById('first-steps-list') as HTMLElement).hidden).toBe(false)

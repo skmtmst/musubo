@@ -71,7 +71,7 @@ it('7種類を順に見せ、未対応の種類は理由を付けて止める', 
 
 it('中身を見るとその行を選び、窓の下の1つの操作で本文を入れる', async () => {
   await act(async () => { render(<ReplyFixture />) })
-  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式の中身を見る' }))
+  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式をスマホプレビューで見る' }))
   const preview = screen.getByRole('region', { name: 'テンプレートの中身' })
   expect(within(preview).getByRole('heading', { name: '今の保存形式' })).toBeTruthy()
   expect(preview.textContent).not.toContain('{"text":')
@@ -86,14 +86,14 @@ it('中身を見るとその行を選び、窓の下の1つの操作で本文を
 it('まとめモードでは見本を開いた順で選び、開き直しても重複しない', async () => {
   await act(async () => { render(<ReplyFixture />) })
   fireEvent.click(screen.getByRole('switch', { name: '2通以上を続けて送る' }))
-  const trigger = await screen.findByRole('button', { name: '今の保存形式の中身を見る' })
+  const trigger = await screen.findByRole('button', { name: '今の保存形式をスマホプレビューで見る' })
   fireEvent.click(trigger)
   const preview = screen.getByRole('region', { name: 'テンプレートの中身' })
   expect(preview.parentElement?.contains(screen.getByText('続けて送る順：'))).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: '中身の表示を閉じる' }))
-  fireEvent.click(screen.getByRole('button', { name: '今の保存形式の中身を見る' }))
+  fireEvent.click(screen.getByRole('button', { name: '今の保存形式をスマホプレビューで見る' }))
   expect(screen.getByRole('button', { name: '1通を続けて送る' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '古い保存形式の中身を見る' }))
+  fireEvent.click(screen.getByRole('button', { name: '古い保存形式をスマホプレビューで見る' }))
   expect(fixture.packed).toEqual([])
   fireEvent.click(screen.getByRole('button', { name: '2通を続けて送る' }))
   expect(fixture.packed).toEqual([fixture.newBody, fixture.oldBody])
@@ -101,17 +101,17 @@ it('まとめモードでは見本を開いた順で選び、開き直しても�
 
 it('右の見本を閉じると開いた虫眼鏡へ焦点を戻す', async () => {
   await act(async () => { render(<ReplyFixture />) })
-  const trigger = await screen.findByRole('button', { name: '今の保存形式の中身を見る' })
+  const trigger = await screen.findByRole('button', { name: '今の保存形式をスマホプレビューで見る' })
   fireEvent.click(trigger)
   fireEvent.click(screen.getByRole('button', { name: '中身の表示を閉じる' }))
   expect(screen.queryByRole('region', { name: 'テンプレートの中身' })).toBeNull()
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '今の保存形式の中身を見る' }))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '今の保存形式をスマホプレビューで見る' }))
 })
 
 it('閲覧のみでも見本は読み、入力欄へ入れる1つの操作は灰色の理由付きで止める', async () => {
   const onPick = vi.fn()
   render(<TemplatePicker open onClose={() => {}} onPick={onPick} canPick={false} lockedReason="閲覧のみのため変更できません" />)
-  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式の中身を見る' }))
+  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式をスマホプレビューで見る' }))
   const buttons = screen.getAllByRole('button', { name: '入力欄に入れる' })
   expect(buttons).toHaveLength(1)
   for (const button of buttons) {
@@ -146,7 +146,7 @@ it('メールの呼び出しには種類タブ・虫眼鏡・LINEの見本を出
 it('本人が未確認なら理由を捏造せず、通常の無効操作として挿入を止める', async () => {
   const onPick = vi.fn()
   render(<TemplatePicker open onClose={() => {}} onPick={onPick} canPick={false} />)
-  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式の中身を見る' }))
+  fireEvent.click(await screen.findByRole('button', { name: '今の保存形式をスマホプレビューで見る' }))
   for (const button of screen.getAllByRole('button', { name: '入力欄に入れる' })) {
     expect((button as HTMLButtonElement).disabled).toBe(true)
     expect(button.hasAttribute('data-permission-locked')).toBe(false)

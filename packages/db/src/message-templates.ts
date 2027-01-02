@@ -9,9 +9,12 @@ export interface MessageTemplate {
   updated_at: string;
 }
 
+/** 本文が空の行は、友だち追加URLがテンプレートを参照するための控え。共通の文としては出さず、変えさせない。 */
+const HAS_CONTENT = `message_content <> ''`;
+
 export async function listMessageTemplates(db: D1Database): Promise<MessageTemplate[]> {
   const result = await db
-    .prepare('SELECT * FROM message_templates ORDER BY name ASC')
+    .prepare(`SELECT * FROM message_templates WHERE ${HAS_CONTENT} ORDER BY name ASC`)
     .all<MessageTemplate>();
   return result.results;
 }
@@ -21,7 +24,7 @@ export async function getMessageTemplateById(
   id: string,
 ): Promise<MessageTemplate | null> {
   return db
-    .prepare('SELECT * FROM message_templates WHERE id = ?')
+    .prepare(`SELECT * FROM message_templates WHERE id = ? AND ${HAS_CONTENT}`)
     .bind(id)
     .first<MessageTemplate>();
 }
@@ -77,7 +80,7 @@ export async function updateMessageTemplate(
 
 export async function deleteMessageTemplate(db: D1Database, id: string): Promise<boolean> {
   const result = await db
-    .prepare('DELETE FROM message_templates WHERE id = ?')
+    .prepare(`DELETE FROM message_templates WHERE id = ? AND ${HAS_CONTENT}`)
     .bind(id)
     .run();
   return result.meta.changes > 0;

@@ -225,9 +225,8 @@ it('開いたあとに再描画前の権限変化・候補の利用不可化・s
       onInsert={insert}
     />,
   )
-  const blocked = await screen.findByRole('button', { name: '名前を差し込む' })
-  expect(blocked.getAttribute('aria-disabled')).toBe('true')
-  fireEvent.click(blocked)
+  expect(screen.queryByRole('button', { name: '名前を差し込む' })).toBeNull()
+  fireEvent.click(row)
   expect(insert).not.toHaveBeenCalled()
 
   // scopeKey が変わったら窓自体が閉じて差し込まない
@@ -284,10 +283,10 @@ it('配信日・日数の行を押すと下に数や日付の欄が開き、検�
 it('日付計算の許可が無い利用先は理由を表示して操作を出さない', async () => {
   const catalog = { scopeKey: 'a', state: 'ready' as const, candidates: [], capabilities: { dateOffset: false, daysUntil: false }, reload: vi.fn() }
   render(<InterpolationPicker catalog={catalog} scopeKey="a" onInsert={vi.fn()} />)
-  await chooseDates()
+  fireEvent.click(screen.getByRole('button', { name: '差し込む' }))
+  await screen.findByRole('dialog')
   expect(screen.queryByRole('spinbutton')).toBeNull()
-  expect(screen.getByText('この利用先では、配信日の何日後という日付は使えません。')).toBeTruthy()
-  expect(screen.getByText('この利用先では、目標日までの日数は使えません。')).toBeTruthy()
+  expect(screen.getByText(/この送信では差し込める項目がありません/)).toBeTruthy()
 })
 
 it('空の記法や空の利用不可理由を選べる札にせず、空店では取得しない', async () => {
@@ -460,4 +459,14 @@ it('窓を開いた直後の焦点を「？」ではなく検索欄に置き、�
   fireEvent.keyDown(document, { key: 'Escape' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: '差し込む項目を選ぶ' })).toBeNull())
   expect(document.activeElement).toBe(trigger)
+})
+
+it('全項目が利用不可なら候補一覧を出さず理由と行き先だけ示す',async()=>{
+  const reason='この通知では差し込みの置き換えを行いません。個別トークから送ってください。'
+  render(<InterpolationPicker scopeKey="disabled" onInsert={vi.fn()} catalog={{scopeKey:'disabled',state:'ready',candidates:[{...candidate(),disabledReason:{code:'unsupported_surface',message:reason}}],capabilities:{dateOffset:false,daysUntil:false},reload:vi.fn()}} />)
+  fireEvent.click(screen.getByRole('button',{name:'差し込む'}))
+  const dialog=await screen.findByRole('dialog')
+  expect(within(dialog).getByText(reason)).toBeTruthy()
+  expect(within(dialog).queryByRole('navigation',{name:'差し込みの種類'})).toBeNull()
+  expect(within(dialog).queryByRole('button',{name:'名前を差し込む'})).toBeNull()
 })

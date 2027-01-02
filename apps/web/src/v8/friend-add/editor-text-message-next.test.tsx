@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useRouter: () => ({ replace: vi.fn((url: string) => state.replaced.push(url)) }),
   useSearchParams: () => new URLSearchParams('view=edit&id=rule-1&step=message'),
 }))
@@ -71,7 +71,7 @@ let host: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
-  window.history.replaceState(null, '', '/friend-add-settings?view=edit&id=rule-1&step=message')
+  window.history.replaceState(null, '', '/inflow-links/common/rules?view=edit&id=rule-1&step=message')
   Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) })
   state.saved = null
   state.replaced = []
@@ -87,7 +87,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe('友だち追加時の配信：ステップ3で「この画面で書く」に本文を入れたとき', () => {
+describe('友だち追加URLの決まり：ステップ3で「この画面で書く」に本文を入れたとき', () => {
   it('シナリオ未選択でもエラーにならず「次へ：あわせて行うこと」へ進める', async () => {
     await act(async () => {
       root.render(<Editor ruleId="rule-1" />)

@@ -1,6 +1,6 @@
 import type { RestaurantFollowupTrigger } from '@line-crm/shared';
 import type { V6WriteGuard } from '@line-crm/db';
-import { readFollowupEngineGate } from './restaurant-followup-engine-approval.js';
+import { readRestaurantFollowupDeliveryGate } from './restaurant-followup-delivery-gate.js';
 /** 1行の送り手は1つ。新しい実物へ切り替えた行では旧bindingを数えない。 */
 export const restaurantFollowupEnabledRowsSql=`
  SELECT store_id,trigger FROM rt_store_followup_targets WHERE engine IN('reminder','automation') AND enabled=1
@@ -23,7 +23,7 @@ export async function restaurantFollowupSendingGuard(db: D1Database, storeId: st
   if (target) {
     const targetId = target.engine === 'reminder' ? target.reminder_id : target.automation_id;
     if (!targetId || !target.approved_version_id || !target.line_account_id) return { sql: '0', binds: [] };
-    const gate = await readFollowupEngineGate(db, { engine: target.engine, targetId, lineAccountId: target.line_account_id, versionId: target.approved_version_id });
+    const gate = await readRestaurantFollowupDeliveryGate(db, { engine: target.engine, targetId, lineAccountId: target.line_account_id, versionId: target.approved_version_id });
     return gate.managed && gate.allowed ? gate.guard : { sql: '0', binds: [] };
   }
   if (!/^[a-z0-9_]+$/.test(trigger)) throw new Error('invalid_followup_sending_trigger');

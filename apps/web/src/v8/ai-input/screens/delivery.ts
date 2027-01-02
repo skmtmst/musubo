@@ -86,7 +86,7 @@ const autoReply: AiInputRecipe = {
 }
 
 const friendAdd: AiInputRecipe = {
-  area: /^\/friend-add-settings\?(?:.*&)?view=(?:new|edit)/, stays: true, save: [['POST', /^\/api\/friend-add-rules\/drafts$/]], finish: ['PUT', /^\/api\/friend-add-rules\/[^/]+\/draft$/],
+  area: /^\/inflow-links\/common\/rules\?(?:.*&)?view=(?:new|edit)/, stays: true, save: [['POST', /^\/api\/friend-add-rules\/drafts$/]], finish: ['PUT', /^\/api\/friend-add-rules\/[^/]+\/draft$/],
   stages: [
     { ready: () => field('#fa-name'), fill: async (values) => {
       await type('#fa-name', values.name)

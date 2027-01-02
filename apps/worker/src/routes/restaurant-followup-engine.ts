@@ -3,6 +3,8 @@ import { CommonVarResolutionFailedError } from '../services/interpolation-contex
 import { commonVarTestError } from '../services/common-var-test-error.js';
 import { readRestaurantReservationFormHealth } from '../services/restaurant-reservation-form.js';
 import { readLegacyFollowupEditorContents } from '../services/restaurant-followup-editor-content.js';
+import { readStoreReviewUrl } from '../services/restaurant-store-google-profile.js';
+import { readRestaurantFollowupCouponProblems } from '../services/restaurant-followup-card-values.js';
 import type { Context } from 'hono';
 import type { Env } from '../worker-env.js';
 import { inputError } from '../lib/input-errors.js';
@@ -54,7 +56,10 @@ export async function getRestaurantFollowupEngines(c:Context<Env>){
  const access=await scope(c);if(access.response)return access.response;
  const store=await access.db!.prepare('SELECT line_account_id FROM rt_stores WHERE id=?').bind(access.storeId).first<{line_account_id:string|null}>();
  const recipient=store?.line_account_id?await resolveReminderTestRecipient(access.db!,store.line_account_id,{staffId:c.get('staff')?.id}):null;
- return c.json({success:true,data:{engines:await readRestaurantFollowupEngineStates(access.db!,access.storeId!),legacyContents:await readLegacyFollowupEditorContents(access.db!,access.storeId!),testRecipient:recipient,...(store?.line_account_id?{reservationForm:await readRestaurantReservationFormHealth(access.db!,access.storeId!,store.line_account_id)}:{})}});
+ const reviewUrl=await readStoreReviewUrl(access.db!,access.storeId!,store?.line_account_id??null);
+ const engines=await readRestaurantFollowupEngineStates(access.db!,access.storeId!),legacyContents=await readLegacyFollowupEditorContents(access.db!,access.storeId!,reviewUrl);
+ const couponProblems=store?.line_account_id?await readRestaurantFollowupCouponProblems(access.db!,store.line_account_id,{engines,legacyContents}):[];
+ return c.json({success:true,data:{engines,legacyContents,reviewUrl,couponProblems,testRecipient:recipient,...(store?.line_account_id?{reservationForm:await readRestaurantReservationFormHealth(access.db!,access.storeId!,store.line_account_id)}:{})}});
 }
 export async function initializeRestaurantFollowupEngines(c:Context<Env>){
  const access=await scope(c);if(access.response)return access.response;

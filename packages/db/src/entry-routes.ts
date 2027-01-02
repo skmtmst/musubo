@@ -3,6 +3,7 @@ export type { RefTracking } from './entry-route-tracking-types.js';
 import { jstNow, nextVersionToken } from './utils.js';
 import { ensureEntryRouteGenre, prepareEntryRouteGenre } from './entry-route-genres.js';
 import { EntryRouteSlugTaken, isEntryRouteSlugCollision, saveEntryRouteSlugStatements } from './entry-route-slugs.js';
+import { FIRST_MESSAGE_NAME_SQL, firstMessageReferenceStatement } from './entry-first-message.js';
 import { DEFAULT_TENANT_ID, type EntryRouteMonth } from '@line-crm/shared';
 
 export interface EntryRoute {
@@ -16,6 +17,7 @@ export interface EntryRoute {
   redirect_url: string | null;
   pool_id: string | null;
   intro_template_id: string | null;
+  intro_template_name?: string | null;
   run_account_friend_add_scenarios: number;
   is_active: number;
   /** 476: 受付を止めた時刻。受付中・止めた記録が無い古い行は null。 */
@@ -95,7 +97,7 @@ export interface EntryRouteFunnel {
 
 export async function getEntryRoutes(db: D1Database, tenantId: string): Promise<EntryRoute[]> {
   const result = await db
-    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug FROM entry_routes
+    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug, ${FIRST_MESSAGE_NAME_SQL} AS intro_template_name FROM entry_routes
       WHERE tenant_id = ? OR (tenant_id IS NULL AND ? = ?)
       ORDER BY created_at DESC`)
     .bind(tenantId, tenantId, DEFAULT_TENANT_ID)
@@ -148,6 +150,7 @@ export async function createEntryRoute(
   const runAccount = input.runAccountFriendAddScenarios !== false ? 1 : 0;
 
   const genre = input.genre ? prepareEntryRouteGenre(db, input.genre) : null;
+  const firstMessage = input.introTemplateId ? [firstMessageReferenceStatement(db, input.introTemplateId)] : [];
   const insert = db
     .prepare(
       `INSERT INTO entry_routes
@@ -178,7 +181,7 @@ export async function createEntryRoute(
       now,
     );
   try {
-    await db.batch([...(genre ? [genre] : []), insert]);
+    await db.batch([...(genre ? [genre] : []), ...firstMessage, insert]);
   } catch (error) {
     if (/NOT NULL constraint failed: entry_routes\.ref_code/i.test(String(error))) throw new EntryRouteSlugTaken();
     throw error;
@@ -258,10 +261,12 @@ export async function updateEntryRoute(
   if (expected !== undefined) values.push(expected);
 
   const update = db.prepare(`UPDATE entry_routes SET ${fields.join(', ')} WHERE id = ?${expected !== undefined ? ' AND updated_at = ?' : ''}`).bind(...values);
+  const firstMessage = input.introTemplateId ? [firstMessageReferenceStatement(db, input.introTemplateId)] : [];
   if (slug !== undefined) {
     const genre = input.genre ? prepareEntryRouteGenre(db, input.genre) : null;
     try {
       await db.batch([
+        ...firstMessage,
         update,
         db.prepare("SELECT json(CASE WHEN changes()=1 THEN '{}' ELSE 'ENTRY_ROUTE_VERSION_CONFLICT' END)"),
         ...(genre ? [genre] : []),
@@ -273,7 +278,7 @@ export async function updateEntryRoute(
       throw error;
     }
   } else {
-    const saved = await update.run();
+    const saved = firstMessage.length ? (await db.batch([...firstMessage, update])).at(-1)! : await update.run();
     if (expected !== undefined && !saved.meta.changes) throw new Error('ENTRY_ROUTE_VERSION_CONFLICT');
   }
 
@@ -335,7 +340,7 @@ export async function getEntryRouteById(
   id: string,
 ): Promise<EntryRoute | null> {
   return db
-    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug FROM entry_routes WHERE id = ?`)
+    .prepare(`SELECT entry_routes.*, COALESCE((SELECT slug FROM entry_route_slugs WHERE entry_route_id=entry_routes.id AND is_current=1), ref_code) AS url_slug, ${FIRST_MESSAGE_NAME_SQL} AS intro_template_name FROM entry_routes WHERE id = ?`)
     .bind(id)
     .first<EntryRoute>();
 }

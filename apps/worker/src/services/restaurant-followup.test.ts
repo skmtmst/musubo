@@ -9,7 +9,7 @@ import { processScenarioSourceJobs, type SourceJobSend } from '../features/scena
 import { respondToRestaurantConfirmation } from './restaurant-confirmations.js';
 import type { RestaurantEvent } from './restaurant-event-types.js';
 import type { Env } from '../worker-env.js';
-vi.mock('./feature-enforcement.js',()=>({featureJobCanRun:vi.fn(async()=>true)}));
+vi.mock('./feature-enforcement.js',async importOriginal=>({...await importOriginal<typeof import('./feature-enforcement.js')>(),featureJobCanRun:vi.fn(async()=>true)}));
 let t:SqliteD1,env:Env['Bindings'];
 const sender=vi.fn<SourceJobSend>(async()=>{});
 const store='s',scenario='restaurant-followup:s';

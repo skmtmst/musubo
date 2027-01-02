@@ -88,6 +88,6 @@ it('未保存メモをキャンセルすると破棄確認が出て、編集を�
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   expect((screen.getByRole('textbox', { name: '社内メモの本文' }) as HTMLTextAreaElement).value).toBe('引き継ぎ用の下書き')
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: '破棄する' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   expect(screen.getByRole('textbox', { name: 'メッセージを入力' })).toBeTruthy()
 })

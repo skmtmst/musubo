@@ -27,7 +27,7 @@ export function templateContentSummary(type: HqTemplateType, definitionJson: str
       case 'booking_menu': return '予約メニュー 1';
       case 'mileage_reward': return 'マイルの景品 1';
       case 'auto_reply': return '自動応答';
-      case 'friend_add_rule': return '友だち追加時の配信';
+      case 'friend_add_rule': return '友だち追加URLの決まり';
       case 'reminder': { const d=JSON.parse(definitionJson); return Array.isArray(d.settings?.steps)?`通知 ${d.settings.steps.length}`:null; }
       case 'scenario':
         return `ステップ ${parseScenarioDefinition(JSON.parse(definitionJson)).steps.length}`;
