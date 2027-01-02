@@ -6,12 +6,13 @@ export function overlapNotesFor(data: FriendAddRuleConflictData, ruleId: string 
   const byId = new Map(data.rules.map((item) => [item.id, item]))
   const own = byId.get(ruleId)
   return data.conflicts
-    .filter((item) => item.ruleIds.length === 0 || item.ruleIds.includes(ruleId))
+    // 曜日や時間帯が同じだけでは重ならない。同じ人が当てはまる時だけを知らせる。
+    .filter((item) => item.code === 'same_route' && (item.ruleIds.length === 0 || item.ruleIds.includes(ruleId)))
     .map((item) => {
       const other = byId.get(item.ruleIds.find((id) => id !== ruleId) ?? '')
       if (!own || !other) return item.message
       const otherLabel = `「${other.name}」（${other.priority}番目）`
-      if (item.code === 'same_route' && own.priority !== other.priority) {
+      if (own.priority !== other.priority) {
         return own.priority < other.priority
           ? `${otherLabel}と対象が重なります。重なった人には、順番が小さいこの設定だけが送られます。`
           : `${otherLabel}と対象が重なります。重なった人には、順番が小さい「${other.name}」だけが送られ、この設定は送られません。`

@@ -10,6 +10,7 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useTestRecipients } from './use-test-recipients'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Notice from '@/components/shared/notice'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
 import { webinarStopOf } from './publish-stop'
 import { publicationStateLabel } from '@/components/webinars/publication-label'
@@ -93,7 +94,8 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     return () => { active = false }
   }, [webinar.id, notifyAttempt])
 
-  const canPublish = !readOnly && !publishing && testing === false
+  const lockReason = usePermissionLockReason(!readOnly)
+  const canPublish = !readOnly && !lockReason && !publishing && testing === false
 
   const testNotify = async () => {
     const targetId = webinar.id
@@ -134,6 +136,9 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     setPublishError('')
     clearStop()
     try {
+      // 保存していない段があれば、先に保存する。古い内容を公開しない。
+      if (!await ctx.saveUnsaved()) return
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
       const checked = await webinarApi.publishValidation(targetId).catch(() => null)
       if (!aliveRef.current || webinarIdRef.current !== targetId) return
       if (!checked || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
@@ -149,7 +154,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
         const fieldFailure = saveErrors.capture(cause)
 
         { if (!fieldFailure)
-        setPublishError(webinarErrorText(cause, '公開できませんでした')) }
+        showStop({ message: webinarErrorText(cause, 'しばらくおいてから、もう一度押してください。') }) }
       }
     } finally {
       opsSet.delete(publishKey)

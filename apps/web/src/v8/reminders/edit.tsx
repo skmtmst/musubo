@@ -26,7 +26,8 @@ import { useListNavigationRouter as useRouter } from '@/components/shared/list-n
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
-import { reminderStopOf } from './publish-stop'
+import { refusedReasonOf } from '@/components/shared/refused-reason'
+import { reminderRefusedStop, reminderStopOf } from './publish-stop'
 import { SaveConflictBand } from '@/components/shared/save-conflict'
 import { SaveErrorScope, useSaveFormErrors, SaveErrorField } from '@/components/shared/save-form-errors';
 import { usePageTitle } from '@/components/shell/page-chrome'
@@ -258,7 +259,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
    * silent は自動保存：押せない印・赤い帯は出さない。保存中に打ち足した入力は
    * 応答で上書きせず、そのまま残す（次の自動保存で追って送る）。
    */
-  async function saveSettings(next: ReminderDraftSettings, { silent = false }: { silent?: boolean } = {}): Promise<boolean> {
+  async function saveSettings(next: ReminderDraftSettings, { silent = false, onRefused }: { silent?: boolean; onRefused?: (reason: string) => void } = {}): Promise<boolean> {
     if (next.targetCondition && (!pruneCondition(next.targetCondition as SegmentCondition) || findConditionDraftIssue(next.targetCondition as SegmentCondition))) {
       if (!silent) setError('対象者の条件を完成させてください。')
       return false
@@ -292,6 +293,8 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
       }
       return true
     } catch (caught) {
+      const refused = onRefused ? refusedReasonOf(caught) : null
+      if (refused) { onRefused!(refused); return false }
       const fieldFailure = saveErrors.capture(caught);
 
       if (caught instanceof ApiError && caught.status === 409) {
@@ -353,11 +356,18 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
   /** 足りない所をその場で確かめ、無ければそのまま有効にする。テストが済んでいなくても止めない。 */
   async function publishDraft() {
     if (!canManageRole(role) || editLockReason) return
+    const current = settingsRef.current
+    if (!current || busy) return
     clearStop()
+    const refuse = (reason: string) => showStop(reminderRefusedStop(reminderId, reason))
+    // 変えていなくても必ず保存する。ほかの人が先に変えていれば、競合として止まる。
+    if (!await saveSettings(current, { onRefused: refuse })) return
     setError('')
     setBusy(true)
     try {
-      const checked = await api.reminders.validateDraft(reminderId).catch(() => null)
+      let refused: string | null = null
+      const checked = await api.reminders.validateDraft(reminderId).catch((caught: unknown) => { refused = refusedReasonOf(caught); return null })
+      if (refused) { refuse(refused); return }
       if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
       setValidation(checked.data)
       const stop = reminderStopOf(reminderId, checked.data.checks)
@@ -371,7 +381,7 @@ export default function ReminderEditV8({ reminderId, stage }: { reminderId: stri
 
       { if (!fieldFailure)
 
-      setError('リマインダを有効化できませんでした。時間をおいて、もう一度お試しください。') }
+      showStop({ message: refusedReasonOf(saveFailure) ?? 'しばらくおいてから、もう一度押してください。' }) }
     } finally {
       setBusy(false)
     }

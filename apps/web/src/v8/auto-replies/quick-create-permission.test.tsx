@@ -105,18 +105,17 @@ it('下書き作成を待つ間のread切替で確認・公開を送らず、作
   expect(net.createDraft).toHaveBeenCalledTimes(1); expect(net.conflicts).toHaveBeenCalledTimes(1); expect(net.publishDraft).toHaveBeenCalledTimes(1)
 })
 
-it('更新を待つ間にreadへ変わったら保存済みの番号を保ち、戻ってから重なりを確認し直す', async () => {
-  net.conflicts.mockResolvedValue({ success: true, data: { conflicts: [overlap] } })
+it('更新を待つ間にreadへ変わったら保存済みの番号を保ち、戻ってから有効にする', async () => {
+  net.publishDraft.mockRejectedValueOnce(new TypeError('Failed to fetch'))
   render(<QuickCreate accountId="account-a" {...callbacks} />); fill(); await clickSave()
   let release!: (value: { success: boolean; data: { versionNumber: number } }) => void
   net.saveDraft.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
   fireEvent.change(reply(), { target: { value: '11時からです' } })
   act(() => { fireEvent.click(saveButton()) })
   restrict('read-proxy'); await act(async () => { release({ success: true, data: { versionNumber: 2 } }) })
-  expect(net.conflicts).toHaveBeenCalledTimes(1); expect(net.publishDraft).not.toHaveBeenCalled()
+  expect(net.publishDraft).toHaveBeenCalledTimes(1)
   act(() => rememberSessionSnapshot(proxy('write'))); await clickSave()
-  expect(net.saveDraft).toHaveBeenCalledTimes(1); expect(net.conflicts).toHaveBeenCalledTimes(2); expect(net.publishDraft).not.toHaveBeenCalled()
-  await clickSave(); expect(net.publishDraft).toHaveBeenCalledTimes(1)
+  expect(net.saveDraft).toHaveBeenCalledTimes(1); expect(net.publishDraft).toHaveBeenCalledTimes(2)
 })
 
 it('確認待ち中にreadからwriteへ戻しても古い確認結果で自動公開しない', async () => {
@@ -153,11 +152,13 @@ it('閉じた後に届いた確認結果で公開や成功通知をしない', a
   expect(net.publishDraft).not.toHaveBeenCalled(); expect(callbacks.onCreated).not.toHaveBeenCalled()
 })
 
-it('既存の重なりを承認した後に権限が変わると、復帰後にも承認を取り直す', async () => {
-  net.conflicts.mockResolvedValue({ success: true, data: { conflicts: [overlap] } })
-  render(<QuickCreate accountId="account-a" {...callbacks} />); fill(); await clickSave()
-  expect(net.publishDraft).not.toHaveBeenCalled()
+it('重なりがあっても1回で有効にし、途中で権限が切り替わった時だけ押し直してもらう', async () => {
+  let release!: (value: unknown) => void
+  net.conflicts.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  render(<QuickCreate accountId="account-a" {...callbacks} />); fill()
+  act(() => { fireEvent.click(saveButton()) }); await act(async () => {})
   act(() => { rememberSessionSnapshot(proxy('read')); rememberSessionSnapshot(proxy('write')) })
-  await clickSave(); expect(net.publishDraft).not.toHaveBeenCalled()
+  await act(async () => { release({ success: true, data: { conflicts: [overlap] } }) })
+  expect(net.publishDraft).not.toHaveBeenCalled()
   await clickSave(); expect(net.publishDraft).toHaveBeenCalledTimes(1)
 })

@@ -3,8 +3,10 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { autoReplyStopOf } from '@/v8/auto-replies/edit/publish-stop'
 import { friendAddStopOf } from '@/v8/friend-add/enable-stop'
-import { reminderStopOf } from '@/v8/reminders/publish-stop'
+import { reminderRefusedStop, reminderStopOf } from '@/v8/reminders/publish-stop'
 import { webinarStopOf } from '@/v8/webinar-edit/publish-stop'
+import { ApiError } from '@/lib/api'
+import { refusedReasonOf } from './refused-reason'
 import StopNotice, { useStop } from './stop-notice'
 
 vi.mock('next/navigation', async () => (await import('@/test-utils/navigation-mock')).navigationMock())
@@ -37,8 +39,8 @@ it('押すたびに帯を見える所まで動かし、手順を移ったら古�
 it('自動応答は、言葉の不足なら②へ、返す内容の不足なら③へ戻し、足りない物が無ければ止めない', () => {
   const goToStep = vi.fn()
   const press = (errors: string[]) => { const stop = autoReplyStopOf(errors, goToStep); if (stop?.fix && 'onPress' in stop.fix) stop.fix.onPress(); return stop?.message }
-  expect(press(['返信する内容を入力してください', '応答する言葉を入力してください'])).toBe('応答する言葉を入力してください。')
-  expect(press(['返信する内容を入力してください'])).toBe('返信する内容を入力してください。')
+  expect(press(['返信する内容を入力してください', '応答する言葉を入力してください'])).toBe('反応する言葉がありません。')
+  expect(press(['返信する内容を入力してください'])).toBe('返す内容がありません。')
   expect(goToStep.mock.calls.flat()).toEqual(['trigger', 'response'])
   expect(autoReplyStopOf([], goToStep)).toBeNull()
 })
@@ -51,11 +53,11 @@ it('リマインダは手順の並びで先の物を、足りないことが分�
 })
 
 it('初回案内は手順の並びで最初の1つを知らせ、二重送信の設定では止めず、条件の不足を「最初に送るもの」へ送らない', () => {
-  const stop = (details: [string, string, string?][], panel = false) => friendAddStopOf(details.map(([key, detail, status = 'failed']) => ({ key, detail, status })), ({ label, step, part }) => panel ? `「${part}」から直せます。` : { label, href: step })
+  const stop = (details: [string, string, string?][]) => friendAddStopOf(details.map(([key, detail, status = 'failed']) => ({ key, detail, status })), ({ label, step }) => ({ label, href: step }))
   expect(stop([['first_time', '対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。']])?.fix).toEqual({ label: '友だち追加URLを選ぶ', href: 'routes' })
   expect(stop([['first_time', 'このLINEアカウントで使えないタグ・シナリオ・友だち情報欄・フォーム・対応マークが友だち条件に含まれています。']])?.fix).toEqual({ label: '対象の条件を見直す', href: 'routes' })
   expect(stop([['actions', 'このLINEアカウントで使えないタグが含まれています。'], ['first_time', 'このLINEアカウントで使えないシナリオです。']])?.fix).toEqual({ label: '最初に送るものを見直す', href: 'message' })
-  expect(stop([['first_time', '有効期間の終了時刻が過ぎています。']], true)).toEqual({ message: '有効期間の終了時刻が過ぎています。「when」から直せます。' })
+  expect(stop([['first_time', '有効期間の終了時刻が過ぎています。']])).toEqual({ message: '有効期間の終了時刻が過ぎています。', fix: { label: '期間を見直す', href: 'routes' } })
   expect(stop([['duplicate_prevention', '同じ友だち追加通知は1回だけ処理します。', 'warning']])).toBeNull()
 })
 
@@ -65,4 +67,13 @@ it('ウェビナーは手順の並びで先の物から知らせる', () => {
   expect(stop?.message).toBe('配信枠が1件もありません。')
   if (stop?.fix && 'onPress' in stop.fix) stop.fix.onPress()
   expect(go).toHaveBeenCalledWith('video')
+})
+
+it('消えた参照先などでサーバーが断った理由は帯に出し、通信断・権限・競合は出さない', () => {
+  expect(refusedReasonOf(new ApiError(422, '通知に使うテンプレートが見つかりません'))).toBe('通知に使うテンプレートが見つかりません')
+  for (const other of [new ApiError(409, '競合しました'), new ApiError(403, '権限がありません'), new ApiError(500, '失敗しました'), new TypeError('Failed to fetch')]) expect(refusedReasonOf(other)).toBeNull()
+})
+it('リマインダは、断られた理由ごとに直す手順を開く', () => {
+  const label = (reason: string) => reminderRefusedStop('r1', reason).fix?.label
+  expect([label('通知に使うテンプレートが見つかりません'), label('対象タグが見つかりません'), label('基準日に使うイベントが見つかりません')]).toEqual(['通知の中身を見直す', '対象者を見直す', '基準日を選ぶ'])
 })

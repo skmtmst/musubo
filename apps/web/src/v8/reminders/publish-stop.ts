@@ -36,3 +36,11 @@ export function reminderStopOf(reminderId: string, checks: readonly ReminderChec
   const message = FIXES.find((item) => item.key === first.key)?.message ?? first.message
   return { message: message.endsWith('。') ? message : `${message}。`, fix: reminderFixOf(reminderId, first.key) }
 }
+
+/** 消えたテンプレートやタグなど、サーバーが断った理由を、直す手順へのボタンにする。 */
+export function reminderRefusedStop(reminderId: string, reason: string): Stop {
+  const [label, stage]: [string, Stage] = /基準日/.test(reason) ? ['基準日を選ぶ', 'basics']
+    : /テンプレート|通知|本文|送る内容/.test(reason) ? ['通知の中身を見直す', null]
+      : /タグ|条件|対象/.test(reason) ? ['対象者を見直す', 'target'] : ['基本設定を見直す', 'basics']
+  return { message: reason.endsWith('。') ? reason : `${reason}。`, fix: { label, href: editHref(reminderId, stage) } }
+}

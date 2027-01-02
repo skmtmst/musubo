@@ -220,7 +220,10 @@ export async function validateReminderDraft(
     : '公開前にテスト送信を成功させてください'));
   // F10: 予約日時・Meet URL の差し込みを使うときは、値が空の人がいないか見る。
   // 空の人へ送ると差し込みが空で届くので、公開前に止める。
-  const bookingEmpty = await countBookingEmptyAudience(db, settings);
+  // 基準日が予約のときは、届くのは予約のある人だけなので数えない。
+  const bookingEmpty = settings.triggerType === 'booking'
+    ? { uses: true, empty: 0, emptyTokens: [] as string[] }
+    : await countBookingEmptyAudience(db, settings);
   checks.push(check('booking_placeholders', '予約の差し込み', bookingEmpty.empty === 0,
     !bookingEmpty.uses
       ? '予約日時・Meet URLの差し込みは使っていません'

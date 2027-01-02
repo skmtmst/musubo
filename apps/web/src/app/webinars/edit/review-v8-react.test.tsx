@@ -133,7 +133,7 @@ describe('公開の前に確かめるのV8（XCUNf）', () => {
     expect(apiMocks.publish).toHaveBeenCalledTimes(1)
     expect(apiMocks.publish).toHaveBeenCalledWith('webinar-1', 4)
     await act(async () => { reject(new Error('通信切れ')) })
-    expect(host.textContent).toContain('公開できませんでした')
+    expect(host.textContent).toContain('まだ公開できません。')
     expect((button('この版を公開') as HTMLButtonElement).disabled).toBe(false)
   })
 

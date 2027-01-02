@@ -1,5 +1,6 @@
 'use client'
 
+import { refusedReasonOf } from '@/components/shared/refused-reason'
 import { useSaveFormErrors } from '@/components/shared/save-form-errors';
 import { notifyToast } from '@/components/shared/toast';
 import { ApiError,api,describeSaveFailure } from '@/lib/api';
@@ -39,7 +40,10 @@ type SaveWizardDraftContext = {
   versionNumber: number | null
 }
 
-export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }: SaveWizardDraftContext): Promise<{ id: string; accountId: string | null } | null> {
+/** `onRefused` は、中身の不足でサーバーが断った理由を呼び手が知らせる時に渡す。`quiet` は「保存しました」を出さない。 */
+export type SaveDraftOptions = { quiet?: boolean; onRefused?: (reason: string) => void }
+
+export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }: SaveWizardDraftContext, options: SaveDraftOptions = {}): Promise<{ id: string; accountId: string | null } | null> {
     if (!canEditWizardNow()) return null
     if (form.weekdays.length === 0) { setWeekdayNotice('反応する曜日を1つ以上選んでください。'); return null }
     const body = buildInput()
@@ -88,7 +92,7 @@ export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, f
         router.replace(`/auto-replies/edit?${query.toString()}`)
       }
       savedSnapshotRef.current = JSON.stringify(savedForm)
-      notifyToast('下書きを保存しました')
+      if (!options.quiet) notifyToast('下書きを保存しました')
       // 保存で中身が変わったので、以前の試験・チェックは古いものとして捨てる。
       setSaveConflict(false)
       setDryRun(null)
@@ -96,6 +100,8 @@ export async function saveWizardDraft({ autoReplyId, buildInput, createKeyRef, f
       stepDataRequested.current.delete(`priority:${savedId}`)
       return { id: savedId!, accountId: body.lineAccountId }
     } catch (caught) {
+      const refused = options.onRefused ? refusedReasonOf(caught) : null
+      if (refused) { options.onRefused!(refused); return null }
       const fieldFailure = saveErrors.capture(caught);
 
       if (caught instanceof ApiError && caught.status === 409) {

@@ -240,6 +240,7 @@ beforeEach(() => {
   mocks.validateDraft.mockResolvedValue(validationOk)
   mocks.testDraft.mockResolvedValue(dryRunResult())
   mocks.publishDraft.mockResolvedValue(publishOk)
+  mocks.saveDraft.mockResolvedValue(draftVersion({ versionNumber: 2 }))
   mocks.stop.mockResolvedValue(stopOk)
 })
 

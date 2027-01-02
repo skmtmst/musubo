@@ -447,7 +447,6 @@
   "v8-auto-replies": [
     "v8/auto-replies/edit/insert-chips.tsx",
     "v8/auto-replies/edit/wizard-basic-step.tsx",
-    "v8/auto-replies/edit/wizard-confirm-step.tsx",
     "v8/auto-replies/edit/wizard-model.tsx",
     "v8/auto-replies/edit/wizard-priority-step.tsx",
     "v8/auto-replies/edit/wizard-response-step.tsx",
@@ -946,6 +945,7 @@
     "v8/reminders/edit.tsx",
     "v8/reminders/list.tsx",
     "v8/reminders/new/new.tsx",
+    "v8/reminders/publish-stop.ts",
     "v8/reminders/ui.tsx",
     "v8/reminders/wizard-ui.tsx"
   ],

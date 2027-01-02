@@ -1,7 +1,7 @@
 'use client'
 import { notifySaved } from '@/components/shared/toast'
 import { useEffect, useRef, useState } from 'react'
-import { HelpCircle, ListOrdered, Send, X } from 'lucide-react'
+import { ListOrdered, Send, X } from 'lucide-react'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import Button from '@/components/shared/button'
 import { api } from '@/lib/api'
@@ -48,7 +48,7 @@ function overlapNames(conflicts: AutoReplyConflict[]): string {
   return `${names.slice(0, 3).join('・')}ほか${names.length - 3} 件`
 }
 
-type Phase = 'editing' | 'confirming' | 'saving'
+type Phase = 'editing' | 'saving'
 
 export default function QuickCreateV8({
   accountId,
@@ -83,19 +83,17 @@ export default function QuickCreateV8({
   const [replyError, setReplyError] = useState('')
   const [saveError, setSaveError] = useState('')
   const [phase, setPhase] = useState<Phase>('editing')
-  const [overlaps, setOverlaps] = useState<AutoReplyConflict[]>([])
   const draftIdRef = useRef<string | null>(null)
   const savedInputRef = useRef('')
   const draftVersionRef = useRef<number | null>(null)
 
-  const acknowledgedRef = useRef<string[]>([])
   const draftKeyRef = useRef<string>(crypto.randomUUID())
   const priorityRef = useRef<number | null>(null)
   const publishKeyRef = useRef<string>(crypto.randomUUID())
 
   useEffect(() => {
     mounted.current = true
-    const invalidate = () => { accessEpoch.current++; acknowledgedRef.current = [] }
+    const invalidate = () => { accessEpoch.current++ }
     const unsubscribe = subscribeStaffIdentity(invalidate)
     window.addEventListener(SESSION_SNAPSHOT_CHANGED, invalidate)
     return () => {
@@ -104,7 +102,6 @@ export default function QuickCreateV8({
       window.removeEventListener(SESSION_SNAPSHOT_CHANGED, invalidate)
     }
   }, [])
-  useEffect(() => { acknowledgedRef.current = [] }, [accountId])
 
   const saving = phase === 'saving'
   const trimmedDraft = draft.trim()
@@ -193,9 +190,6 @@ export default function QuickCreateV8({
       publishKeyRef.current,
     )
     if (!res.success) {
-      if (res.error?.includes('競合') || res.error?.includes('確認')) {
-        throw new Error('重なりの確認が足りていません。詳しく作るで確かめてください。')
-      }
       throw new Error(res.error || '自動応答を有効にできませんでした。時間をおいて、もう一度お試しください。')
     }
     return true
@@ -250,25 +244,15 @@ export default function QuickCreateV8({
         publishKeyRef.current = crypto.randomUUID()
       }
       if (interrupted()) return
-      // 通信失敗を「重なりなし」と扱わず、公開の直前にも最新の重なりを確認する。
-      const found = await api.autoReplies.conflicts(id)
+      // 重なりは知らせるだけ。読めなくても有効にするのは止めない。
+      const found = await api.autoReplies.conflicts(id).catch(() => null)
       if (interrupted()) return
-      if (!found.success) throw new Error(found.error || '重なりを確認できませんでした。時間をおいて、もう一度お試しください。')
-      const list = found.data.conflicts
-      const acknowledged = list.map(conflict => conflict.autoReplyId)
-      const newConflicts = acknowledged.some(conflictId => !acknowledgedRef.current.includes(conflictId))
-      setOverlaps(list)
-      if (list.length > 0 && (changed || newConflicts)) {
-        acknowledgedRef.current = acknowledged
-        setPhase('confirming')
-        return
-      }
-      acknowledgedRef.current = acknowledged
-      if (!await publish(id, acknowledged, isCurrent) || interrupted()) return
+      const list = found?.success ? found.data.conflicts : []
+      if (!await publish(id, list.map(conflict => conflict.autoReplyId), isCurrent) || interrupted()) return
       completed = true
       publishKeyRef.current = crypto.randomUUID()
       guard.disarm()
-      notifySaved('自動応答を有効にしました。')
+      notifySaved(list.length > 0 ? `自動応答を有効にしました。「${overlapNames(list)}」と重なる時は、上にあるルールだけが返します。` : '自動応答を有効にしました。')
       onCreated()
       onClose()
     } catch (cause) {
@@ -277,7 +261,7 @@ export default function QuickCreateV8({
 
       { if (!fieldFailure)
       setSaveError(describeApiFailure(cause, '保存')) }
-      setPhase(draftIdRef.current ? 'confirming' : 'editing')
+      setPhase('editing')
     } finally {
       saveLock.current = completed
       if (mounted.current && !completed) setPhase(current => current === 'saving' ? 'editing' : current)
@@ -312,7 +296,7 @@ export default function QuickCreateV8({
             lockedReason={lockedReason}
             missingInput={{ reason: missingReason, onPress: rejectMissingInputs }}
             busy={saving}
-            busyLabel={phase === 'confirming' ? '有効にしています…' : '保存しています…'}
+            busyLabel="有効にしています…"
             onClick={() => save()}
           >
             <Send size={16} aria-hidden="true" />
@@ -401,11 +385,6 @@ export default function QuickCreateV8({
             aria-describedby={replyError ? 'quick-create-reply-error' : undefined}
           /></SaveErrorField>
 {replyError ? <p id="quick-create-reply-error" className={styles.fieldError} role="alert">{replyError}</p> : null}</Field></div>
-        {overlaps.length > 0 ? (
-            <Notice tone="warn" role="status" icon={<HelpCircle size={16} aria-hidden="true" />}>
-              <span>{`「${overlapNames(overlaps)}」と重なります。こちらが先に動きます（並びは詳しく作るで変えられる）`}</span>
-            </Notice>
-        ) : null}
       </div>
     </Dialog>
     <UnsavedLeaveDialog open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />

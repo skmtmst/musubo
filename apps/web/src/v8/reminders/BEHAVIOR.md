@@ -23,7 +23,7 @@
 
 ## 呼ぶ口（今の画面と同じ）
 - 下書き：`api.reminders.getDraft(id)` / `saveDraft(id, settings, { expectedVersionId, expectedUpdatedAt })`（409 は競合の帯）
-- 公開前チェック：`validateDraft(id)`（手順2・5・完了）、配信予定：`previewDraft(id)`（手順4・5・完了）
+- 公開前チェック：`validateDraft(id)`（手順2・完了、手順5は「有効にする」を押した時。下書きを保存してから確かめ、足りない所がある時だけ理由と直すボタンで止める。テスト送信は任意）、配信予定：`previewDraft(id)`（手順4・5・完了）
 - 対象者の数え直し・顔ぶれ：`audience(id, 条件)`、テスト送信：`useReminderTestRecipient` / `useReminderTestSend`、有効にする：`publishDraft(id)`
 - 差し込みの友だち情報：`friendFields.list(accountId)`、確認のフォルダ名：`folders.list('reminder')`
 - 一覧のフォルダ件数：`useManagedFolders('reminder', accountId)` で一覧と同じ店舗から読む。店舗切替時に前の件数を捨て、古い応答では上書きしない。

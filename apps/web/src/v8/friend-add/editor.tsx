@@ -34,6 +34,8 @@ import LinePreview,{ LinePreviewMessage } from '@/components/shared/line-preview
 import ListState from '@/components/shared/list-state'
 import Notice from '@/components/shared/notice'
 import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
+import { refusedReasonOf } from '@/components/shared/refused-reason'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import { friendAddStopOf } from './enable-stop'
 import ReadOnlyNotice from '@/components/shared/read-only-notice'
 import { RowMenu } from '@/components/shared/row-actions'
@@ -100,6 +102,8 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
   const accountName = accounts.find((account) => account.id === selectedAccountId)?.name ?? '公式アカウント'
   const role = useStaffRole()
   const canEdit = canManageRole(role)
+  // 代理の閲覧では、有効にするを使わせない。
+  const enableLocked = Boolean(usePermissionLockReason(canEdit))
   const requestedStep = searchParams.get('step') as Step | null
   const [panelStep, setPanelStep] = useState<Step>(panel ? partStep(panel.part) : 'basic')
   const step: Step = panel ? panelStep : STEPS.some((item) => item.key === requestedStep) ? requestedStep! : 'basic'
@@ -299,7 +303,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     if (step !== problem.step) goToStep(problem.step)
   }
 
-  const save = async (nextStep?: Step): Promise<string | null> => {
+  const save = async (nextStep?: Step, options: { quiet?: boolean; onRefused?: (reason: string) => void } = {}): Promise<string | null> => {
     if (saveInFlight.current) return null
     const payload = input()
     if (!payload) {
@@ -341,13 +345,15 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       }
       savedSnapshot.current = editorSnapshot(rule, definition)
       setConflict(false)
-      notifySaved('下書きを保存しました。')
+      if (!options.quiet) notifySaved('下書きを保存しました。')
       panel?.onChanged()
       if (panel) { if (nextStep) setPanelStep(nextStep) }
       else if (!ruleId || nextStep) samePageUrl.replace(`/inflow-links/common/rules?view=edit&id=${encodeURIComponent(savedId)}&step=${nextStep ?? step}`)
       return savedId
     } catch (caught) {
       if (!isCurrent()) return null
+      const refused = options.onRefused ? refusedReasonOf(caught) : null
+      if (refused) { options.onRefused!(refused); return null }
       const fieldFailure = saveErrors.capture(caught);
 
       if (caught instanceof ApiError && caught.status === 409) {
@@ -519,9 +525,19 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
 
   /** 書きかけを保存し、足りない所をその場で確かめ、無ければそのまま有効にする。テストや重なりでは止めない。 */
   const enableRule = async () => {
-    if (!canEdit || saving || enabling) return
+    if (!canEdit || enableLocked || saving || enabling) return
     clearStop()
-    const activeId = ruleId && !hasUnsavedChanges ? ruleId : await save('preview')
+    // 右の欄で直せない項目は、作る画面のその手順を開く。
+    const stopFor = (checks: Parameters<typeof friendAddStopOf>[0], id: string | null) => friendAddStopOf(checks, ({ label, step: target, part }) => panel && part !== panel.part && id
+      ? { label, href: `${ENTRY_RULES_PATH}?view=edit&id=${encodeURIComponent(id)}&step=${target}` }
+      : { label, onPress: () => { clearStop(); goToStep(target) } })
+    const refuse = (reason: string) => { const stop = stopFor([{ key: '', status: 'failed', detail: reason }], ruleId ?? null); if (stop) showStop(stop) }
+    if (ruleId && rule.status === 'published' && !hasUnsavedChanges) {
+      notifyToast('変更はありません。この決まりは、いま動いています。')
+      return
+    }
+    // 変えていなくても必ず保存する。止めていた物は下書きに戻り、ほかの人が先に変えていれば競合として止まる。
+    const activeId = await save('preview', { quiet: true, onRefused: refuse })
     if (!activeId || !selectedAccountId || !isTargetLoaded) return
     const targetLockKey = `${selectedAccountId}:${activeId}`
     if (inFlightTargetsRef.current.has(targetLockKey)) return
@@ -530,21 +546,18 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
     setEnabling(true)
     setError('')
     const publishFailure = panel
-      ? '変更は下書きに保存できています。有効にするところだけできませんでした。この決まりはいま動いていません（直す前の内容も届きません）。もう一度「有効にする」を押してください。'
-      : '有効化できませんでした。状態を読み直してから、もう一度お試しください。'
+      ? '変更は下書きに保存できています。この決まりはいま動いていません（直す前の内容も届きません）。もう一度「有効にする」を押してください。'
+      : 'しばらくおいてから、もう一度押してください。'
     try {
       const checked = await api.friendAddRules.validate(selectedAccountId, activeId).catch(() => null)
       if (loadRequestRef.current !== request) return
       if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
-      // 右の欄では、その欄にある項目だけへ戻す。ほかの項目は、場所を言葉で知らせる。
-      const stop = friendAddStopOf(checked.data.checks, ({ label, step: target, part }) => panel && part !== panel.part
-        ? `「${PART_TITLE[part]}」から直せます。`
-        : { label, onPress: () => { clearStop(); goToStep(target) } })
+      const stop = stopFor(checked.data.checks, activeId)
       if (stop) { showStop(stop); return }
       const res = await api.friendAddRules.publish(selectedAccountId, activeId, saveIdempotencyKey.current)
       if (loadRequestRef.current !== request) return
       if (!res.success) {
-        setError(publishFailure)
+        showStop({ message: publishFailure })
         return
       }
       if (panel) { notifyToast('変更を有効にしました', { tone: 'success' }); panel.onChanged(); panel.onClose(); return }
@@ -554,7 +567,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       const fieldFailure = saveErrors.capture(saveFailure)
       { if (!fieldFailure)
 
-      setError(publishFailure) }
+      showStop({ message: refusedReasonOf(saveFailure) ?? publishFailure }) }
     } finally {
       inFlightTargetsRef.current.delete(targetLockKey)
       if (loadRequestRef.current === request) setEnabling(false)
@@ -735,7 +748,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
         onClose={panel.onClose}
         footer={!canEdit ? <Button onClick={panel.onClose}>閉じる</Button> : checking ? <>
           <Button disabled={saving || enabling} onClick={() => setPanelStep(partStep(panel.part))}>戻る</Button>
-          <Button variant="primary" disabled={saving || enabling} busy={enabling} busyLabel="有効化中…"
+          <Button variant="primary" disabled={saving || enabling || enableLocked} busy={enabling} busyLabel="有効化中…"
             onClick={() => void enableRule()}><Power size={16} aria-hidden="true" />有効にする</Button>
         </> : <>
           <Button data-close-control="" disabled={saving || enabling} onClick={panel.onClose}>キャンセル</Button>
@@ -747,7 +760,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
           {conflict ? <SaveConflictBand reloadVariant="primary" title={`ほかの人が先に初回案内「${rule.name}」を保存しました`}
             compareBusy={compareBusy} onCompare={() => openCompare()} onReload={() => void reloadAfterConflict()} /> : null}
           {!canEdit ? <ReadOnlyNotice role="status"></ReadOnlyNotice> : null}
-          {checking && canEdit && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
+          {checking && canEdit && !enableLocked && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
           {error ? <Notice tone="danger" role="alert" message={error} onClose={() => setError('')} /> : null}
           {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
           {panel.notice}
@@ -819,7 +832,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
               type="button"
               variant="primary"
               widthReserve="idle"
-              disabled={saving || enabling}
+              disabled={saving || enabling || enableLocked}
               busy={enabling}
               busyLabel="有効化中…"
               onClick={() => void enableRule()}
@@ -841,7 +854,7 @@ function FriendAddEditor({ ruleId, preset, panel, inFlightTargets }: EditorProps
       {!canEdit ? (
         <div className={styles.viewerBand}><ReadOnlyNotice role="status"></ReadOnlyNotice></div>
       ) : null}
-      {step === 'preview' && canEdit && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
+      {step === 'preview' && canEdit && !enableLocked && stopped ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 

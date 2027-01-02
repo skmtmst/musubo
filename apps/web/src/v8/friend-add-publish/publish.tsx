@@ -12,8 +12,10 @@ import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
 import Card, { CardHeader } from '@/components/shared/card'
 import Notice from '@/components/shared/notice'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import { refusedReasonOf } from '@/components/shared/refused-reason'
 import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
-import { friendAddStopOf, OverlapNotice } from '@/v8/friend-add/public/stop/index'
+import { friendAddStopOf, OverlapNotice, overlapNotesFor } from '@/v8/friend-add/public/stop/index'
 import ListState from '@/components/shared/list-state'
 import TargetMissing from '@/components/shared/target-missing'
 import LinePreview, { LinePreviewMessage } from '@/components/shared/line-preview'
@@ -77,6 +79,8 @@ function FriendAddPublish() {
   const role = useStaffRole()
   // 役割が読めるまでは今までどおり出す。staff と分かったら変える操作を隠す（最後の守りはサーバ）。
   const canEdit = useFeatureAccess('friendAdd')
+  // 代理の閲覧では、有効にするを使わせない。
+  const publishLocked = Boolean(usePermissionLockReason(canEdit))
   const [me, setMe] = useState<string | null>(null)
   const [phase, setPhase] = useState<Phase>('loading')
   const [detail, setDetail] = useState<RuleDetail | null>(null)
@@ -111,7 +115,7 @@ function FriendAddPublish() {
     const res = await api.friendAddRules.conflicts(accountId, rule.friendKind)
     if (!isCurrent()) return
     if (!res.success) throw new Error('conflicts unavailable')
-    setOverlapNotes(res.data.conflicts.filter((item) => item.ruleIds.length === 0 || item.ruleIds.includes(rule.id)).map((item) => item.message))
+    setOverlapNotes(overlapNotesFor(res.data, rule.id))
   }, [])
 
   useEffect(() => {
@@ -234,7 +238,7 @@ function FriendAddPublish() {
 
   /** 有効にする。押した時点のアカウント・読み込み回数と違ったら、返事を映さない。 */
   const publish = async () => {
-    if (!canEdit || !selectedAccountId || !detail || busy) return
+    if (!canEdit || publishLocked || !selectedAccountId || !detail || busy) return
     const at = { accountId: selectedAccountId, generation: requestRef.current.generation }
     const stillHere = () => requestRef.current.accountId === at.accountId && requestRef.current.generation === at.generation
     clearStop()
@@ -242,6 +246,14 @@ function FriendAddPublish() {
     setError('')
     try {
       const rule = detail.rule
+      // 開いた後に、ほかの人が中身を変えていないかを確かめる。見えていない内容を有効にしない。
+      const latest = await api.friendAddRules.get(at.accountId, rule.id).catch(() => null)
+      if (!stillHere()) return
+      if (!latest?.success) { showStop(CHECK_FAILED); return }
+      if (latest.data.rule.version !== rule.version || latest.data.rule.status !== rule.status) {
+        showStop({ message: 'ほかの人が内容を変えました。新しい内容を見てから、もう一度押してください。', fix: { label: '新しい内容を読み込む', onPress: () => { clearStop(); setReloadKey((key) => key + 1) } } })
+        return
+      }
       const checked = await api.friendAddRules.validate(at.accountId, rule.id).catch(() => null)
       if (!stillHere()) return
       if (!checked?.success || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
@@ -256,9 +268,7 @@ function FriendAddPublish() {
       const fieldFailure = saveErrors.capture(caught)
       { if (!fieldFailure)
 
-      setError(caught instanceof ApiError && caught.status === 403
-        ? permissionDeniedMessage('store')
-        : '有効化できませんでした。状態を読み直してから、もう一度お試しください。') }
+      showStop({ message: caught instanceof ApiError && caught.status === 403 ? permissionDeniedMessage('store') : refusedReasonOf(caught) ?? 'しばらくおいてから、もう一度押してください。' }) }
     } finally {
       if (stillHere()) setBusy(false)
     }
@@ -352,7 +362,7 @@ function FriendAddPublish() {
           <Button
             type="button"
             variant="primary"
-            disabled={busy || testing}
+            disabled={busy || testing || publishLocked}
             busy={busy}
             busyLabel="有効化中…"
             onClick={() => void publish()}
@@ -369,7 +379,7 @@ function FriendAddPublish() {
         </>
       )}
     >
-      {stopped && canEdit ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
+      {stopped && canEdit && !publishLocked ? <StopNotice key={stopped.id} action="有効に" stop={stopped.stop} /> : null}
       {error ? <Notice tone="danger" message={error} onClose={() => setError('')} /> : null}
       {notice ? <Notice tone="success" message={notice} onClose={() => setNotice('')} /> : null}
 

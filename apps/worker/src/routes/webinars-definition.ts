@@ -500,7 +500,8 @@ export async function buildPublishValidation(c: Context<Env>, row: Webinar) {
     {
       key: 'notification_duplicates',
       label: '通知の重複がありません',
-      status: editor.monitoring.duplicateRegistrations === 0 ? 'passed' : 'failed',
+      // 申込の記録の重なりは、作る画面では直せない。知らせるだけで公開は止めない。
+      status: editor.monitoring.duplicateRegistrations === 0 ? 'passed' : 'warning',
       detail: editor.monitoring.duplicateRegistrations === 0
         ? '同じ人・版・開催回・通知種別は1回です'
         : `${editor.monitoring.duplicateRegistrations}件の重複候補があります`,

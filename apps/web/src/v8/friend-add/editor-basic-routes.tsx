@@ -14,6 +14,7 @@ import FolderSelect,{ folderByName,type FolderSelectCreate } from '@/components/
 import { Field,OptionalBadge } from '@/components/shared/form-controls';
 import ListToolbar from '@/components/shared/list-toolbar';
 import Notice from '@/components/shared/notice';
+import { formatNumber } from '@/lib/format';
 import RadioCard,{ RadioCardGroup } from '@/components/shared/radio-card';
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import SearchField from '@/components/shared/search-field';
@@ -234,6 +235,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
     return [...chosen, ...filtered.filter((route) => !definition.routeIds.includes(route.id))]
   }, [definition.routeIds, keyword, options.routes])
   const selectedCount = definition.routeIds.length
+  const missingRouteIds = definition.routeIds.filter((id) => !options.routes.some((route) => route.id === id))
   /* 友だち追加URLを選ばず、どの入口から友だちになった人にも動く。選ぶとリンクの一覧は畳む。 */
   const allRoutes = !rule.isFallback && definition.allRoutes === true
   const chooseAllRoutes = (next: boolean) => setDefinition((current) => ({ ...current, allRoutes: next, routeIds: next ? [] : current.routeIds }))
@@ -270,6 +272,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
             />
           </RadioCardGroup></SaveErrorField>
         ) : allRoutes ? <ReadOnlyText label="送る相手の入口" value={ALL_ROUTES_LABEL} /> : null}
+        {!allRoutes && canEdit && missingRouteIds.length > 0 ? <Notice tone="warn" actionLayout="stack-on-narrow" action={<Button type="button" size="compact" onClick={() => setDefinition((current) => ({ ...current, routeIds: current.routeIds.filter((id) => !missingRouteIds.includes(id)) }))}>外す</Button>}>{`使えなくなった友だち追加URLが${formatNumber(missingRouteIds.length)}つ入っています。`}</Notice> : null}
         {allRoutes ? null : <><ListToolbar searchSlot={<SearchField
           value={query}
           placeholder="友だち追加URLの名前で探す"

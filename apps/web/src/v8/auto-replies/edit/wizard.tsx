@@ -15,7 +15,8 @@ import { DONE_DESIGN_NODE,EMPTY_FORM,InputIssue,LoadState,MAIN_KINDS,RuleRow,STE
 import { renderWizardPreview } from './wizard-preview'
 import { WizardPriorityStep } from './wizard-priority-step'
 import { WizardResponseStep } from './wizard-response-step'
-import { saveWizardDraft } from './wizard-save'
+import { type SaveDraftOptions, saveWizardDraft } from './wizard-save'
+import { refusedReasonOf } from '@/components/shared/refused-reason'
 import { WizardTriggerStep } from './wizard-trigger-step'
 export { STARTER_TEMPLATES,type WizardForm } from './wizard-model'
 
@@ -435,12 +436,12 @@ function AutoReplyWizardV8Inner() {
    * 下書きをサーバーへ保存する。新規はここで初めてルールを作る。
    * 返り値は保存したルールの id。失敗したら理由を出して null。
    */
-  const saveDraftNow = useCallback(() => {
+  const saveDraftNow = useCallback((options: SaveDraftOptions = {}) => {
     if (pendingKeyword.trim() && formWithPending !== form) {
       setForm(formWithPending)
       setPendingKeyword('')
     }
-    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber })
+    return saveWizardDraft({ autoReplyId, buildInput, createKeyRef, form: formWithPending, router, savedSnapshotRef, savedVersionRef, saveErrors, setAutoReplyId, setDryRun, setError, setForm, setInputIssue, setLifecycleStatus, setMatchedAccountId, setSaveConflict, setSaveNotice, setSaving, setVersionNumber, setWeekdayNotice, showInputIssue, step, stepDataRequested, versionNumber }, options)
   }, [buildInput, autoReplyId, versionNumber, form, formWithPending, pendingKeyword, step, router, showInputIssue, saveErrors])
 
   // 「最新を読み込んで続ける」。入力中の内容は最新の版で置き換わる。
@@ -685,16 +686,18 @@ function AutoReplyWizardV8Inner() {
     const input = buildInput()
     if ('error' in input) { showInputIssue(input); setError(`まだ${publishWord}できません。${input.error}`); return }
     setInputIssue(null)
-    let ruleId = autoReplyId
-    if (dirty || !ruleId) {
-      const saved = await saveDraftNow()
-      if (!saved || !canEditWizardNow()) return
-      ruleId = saved.id
-    }
+    if (form.weekdays.length === 0) { showStop({ message: '反応する曜日が1つも選ばれていません。', fix: { label: '曜日を選ぶ', onPress: () => goToStep('trigger') } }); return }
+    const refuse = (reason: string) => { const stop = autoReplyStopOf([reason], goToStep); if (stop) showStop(stop) }
+    // 変えていなくても必ず保存する。公開済みの物は下書きができ、ほかの人が先に変えていれば競合として止まる。
+    const saved = await saveDraftNow({ quiet: true, onRefused: refuse })
+    if (!saved || !canEditWizardNow()) return
+    const ruleId = saved.id
     setSaving(true)
     try {
-      const checked = await api.autoReplies.validateDraft(ruleId).catch(() => null)
+      let refused: string | null = null
+      const checked = await api.autoReplies.validateDraft(ruleId).catch((caught: unknown) => { refused = refusedReasonOf(caught); return null })
       if (!canEditWizardNow()) return
+      if (refused) { refuse(refused); return }
       if (!checked?.success || !Array.isArray(checked.data?.errors)) { showStop(CHECK_FAILED); return }
       setConflicts(checked.data.conflicts ?? [])
       const stop = autoReplyStopOf(checked.data.errors, goToStep)
@@ -705,7 +708,7 @@ function AutoReplyWizardV8Inner() {
         publishKeyRef.current,
       )
       if (!res.success) {
-        setError(res.error || '自動応答を有効化できませんでした。状態を読み直してからお試しください。')
+        showStop({ message: res.error || 'しばらくおいてから、もう一度押してください。' })
         return
       }
       const doneName = form.ruleName.trim() || form.keywordRules[0]?.keyword.trim() || '自動応答'
@@ -718,16 +721,12 @@ function AutoReplyWizardV8Inner() {
 
       { if (!fieldFailure)
 
-      setError(
-        caught instanceof ApiError && caught.status === 409
-          ? describeApiFailure(caught, '公開')
-          : '自動応答を有効化できませんでした。状態を読み直してからお試しください。',
-      ) }
+      showStop({ message: refusedReasonOf(caught) ?? (caught instanceof ApiError && caught.status === 409 ? describeApiFailure(caught, '公開') : 'しばらくおいてから、もう一度押してください。') }) }
       void loadValidation(ruleId)
     } finally {
       setSaving(false)
     }
-  }, [autoReplyId, saving, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, dirty, clearStop, showStop, goToStep, saveDraftNow, publishWord])
+  }, [saving, form.ruleName, form.keywordRules, disarm, loadValidation, saveErrors, buildInput, showInputIssue, form.weekdays, clearStop, showStop, goToStep, saveDraftNow, publishWord])
 
   /* ===== 手順ごとの内容 ===== */
   const effectiveKeywords = form.keywordRules.filter((r) => r.keyword.trim() !== '')

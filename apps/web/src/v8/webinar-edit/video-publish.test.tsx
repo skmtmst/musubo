@@ -29,7 +29,7 @@ function context(overrides: Partial<EditContext['webinar']> = {}): EditContext {
       videoMediaId: null, durationSeconds: 7200, schedule: [], cta: null, createdAt: '', updatedAt: '', ...overrides },
     editor: { version: 7, deliveryKind: 'on_demand', actionPolicy: { missingResultPolicy: 'escalate' } },
     readOnly: false, publicUrl: null, canOpenPublicPage: false, publicPageReason: '', ctaCount: 0, analytics: null, analyticsState: 'idle',
-    onEditorChange: vi.fn(), onWebinarSaved: vi.fn(), onCtasReport: vi.fn(), onPublished: vi.fn(), goStep: vi.fn(), retryAnalytics: vi.fn(),
+    onEditorChange: vi.fn(), onWebinarSaved: vi.fn(), onCtasReport: vi.fn(), onPublished: vi.fn(), goStep: vi.fn(), saveUnsaved: vi.fn(async () => true), retryAnalytics: vi.fn(),
   } as unknown as EditContext
 }
 async function openVideo(ctx = context()) {
@@ -153,6 +153,14 @@ describe('現行V8の公開確認と専用API', () => {
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 
+  it('保存していない段の保存に失敗したら、古い内容のまま公開しない', async () => {
+    const ctx = { ...context(), saveUnsaved: vi.fn(async () => false) }
+    renderReview(ctx)
+    await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
+    await waitFor(() => expect(ctx.saveUnsaved).toHaveBeenCalledOnce())
+    expect(fixture.publish).not.toHaveBeenCalled()
+  })
   it('確認段の明示操作でだけ専用公開APIと版を送り、完了画面へ移る', async () => {
     const assign = vi.spyOn(window.location, 'assign').mockImplementation(() => {})
     const ctx = context()
