@@ -124,8 +124,8 @@ import {
 
 import AutoRepliesPage from './auto-replies/page'
 import AutoReplyRunsPage from './auto-replies/runs/page'
-import FriendAddSettingsPage from './friend-add-settings/page'
-import FriendAddRunsPage from './friend-add-settings/runs/page'
+import FriendAddSettingsPage from './inflow-links/common/rules/page'
+import FriendAddRunsPage from './inflow-links/common/runs/page'
 import IdentityCandidatesPage from './ec-commerce/identity-candidates/page'
 import MigrationsPage from './friends/migrations/page'
 import OpsAuditPage from './ops/audit/page'
@@ -252,7 +252,7 @@ describe('m22d 同じ件数は1画面に1か所', () => {
     expect(host.textContent).toContain('LINEへの返信を受け付けてもらえませんでした')
   })
 
-  it('friend-add-settings は数の帯を重ねず、のページ送りに表示範囲を出す', async () => {
+  it('inflow-links/common/rules は数の帯を重ねず、のページ送りに表示範囲を出す', async () => {
     fns.friendAddRulesList.mockResolvedValue({
       success: true,
       data: {
@@ -276,7 +276,7 @@ describe('m22d 同じ件数は1画面に1か所', () => {
     expect(host.textContent).toContain('初回案内')
   })
 
-  it('friend-add-settings/runs は失敗した実行の行に理由を出す', async () => {
+  it('inflow-links/common/runs は失敗した実行の行に理由を出す', async () => {
     /* 見本の5行目（再追加・Instagram）は V8 の絵  のための行。経路の内訳が「1件」を4つ並べるのはデータの都合なので、
        この見張り（同じ件数の繰り返し）は従来の4行で見る。 */
     fns.friendAddRulesRuns.mockResolvedValue({ success: true, data: { ...FRIEND_ADD_RUNS, items: FRIEND_ADD_RUNS.items.slice(0, 4) } })

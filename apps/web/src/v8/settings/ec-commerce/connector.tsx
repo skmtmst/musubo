@@ -363,10 +363,7 @@ export default function EcConnector({ accountId, canEdit = true }: { accountId: 
       ><OperationTargetSummary accounts={[{ id: emptyConfirm?.accountId ?? '' }]} /></ConfirmDialog>
       <UnsavedLeaveDialog
         open={leaveTarget !== null}
-        description={pendingStatusChange
-          ? (paused ? '「取り込みを止める」はまだ保存されていません。このまま移ると、取り込みは止まりません。移りますか？' : '「取り込みを再開する」はまだ保存されていません。このまま移ると、取り込みは再開しません。移りますか？')
-          : 'このまま移ると、入力した内容は保存されません。移りますか？'}
-        cancelLabel="設定に戻る"
+        subject={pendingStatusChange ? '取り込みの停止・再開の変更' : '入力した内容'}
         onConfirm={confirmLeave}
         onCancel={cancelLeave}
       />

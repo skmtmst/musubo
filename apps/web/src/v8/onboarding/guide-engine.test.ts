@@ -20,6 +20,53 @@ const idle = { phase: 'idle' as const, stepKey: null, procedureIndex: 1 }
 beforeEach(() => { window.localStorage.clear() })
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
+describe('つながった LINEアカウントの段が並びから外れた時', () => {
+  const connected: GuideSummary = { steps: [
+    { key: 'precheck', label: '事前確認', href: '/?guide=precheck', done: false },
+    { key: 'attributes', label: '卓と席を登録する', href: '/restaurant-test/tables', done: false },
+  ], done: 0, total: 2 }
+  const notConnected: GuideSummary = { steps: [{ key: 'accounts', label: 'LINEアカウントをつなぐ', href: '/accounts', done: false }, ...connected.steps], done: 0, total: 3 }
+  const start = async (phase: string, stepKey: string | null, first: GuideSummary) => {
+    server.get.mockResolvedValue({ success: true, data: { phase, stepKey, procedureIndex: 1 } })
+    server.save.mockResolvedValue({ success: true })
+    const view = renderHook(({ value }) => useGuideEngine('account-1', value, true, 'staff-1'), { initialProps: { value: first } })
+    await waitFor(() => expect(view.result.current.loading).toBe(false))
+    return view
+  }
+
+  it('その段を案内している間につながったら、止まらずに次の段へ進む', async () => {
+    const view = await start('active', 'accounts', notConnected)
+    expect(view.result.current.stepKey).toBe('accounts')
+    view.rerender({ value: connected })
+    await waitFor(() => expect(view.result.current.stepKey).toBe('precheck'))
+    expect(view.result.current.phase).toBe('active')
+  })
+
+  it('その段で一時停止していた人も、続きから次の段へ進める', async () => {
+    const view = await start('paused', 'accounts', connected)
+    expect(view.result.current.pausedAnchor?.key).toBe('precheck')
+    act(() => view.result.current.resume())
+    expect(view.result.current).toMatchObject({ phase: 'active', stepKey: 'precheck', procedureIndex: 1 })
+  })
+
+  it('最初から始めると、つながっていれば事前確認、つながっていなければその段から始まる', async () => {
+    const ready = await start('paused', 'attributes', connected)
+    act(() => ready.result.current.restart?.())
+    expect(ready.result.current.stepKey).toBe('precheck')
+    ready.unmount()
+    window.localStorage.clear()
+    const waiting = await start('paused', 'attributes', notConnected)
+    act(() => waiting.result.current.restart?.())
+    expect(waiting.result.current.stepKey).toBe('accounts')
+  })
+
+  it('最初から始めると、事前確認より前にまだの段があっても事前確認から始まる', async () => {
+    const view = await start('paused', null, { ...connected, steps: [...connected.steps].reverse() })
+    act(() => view.result.current.restart?.())
+    expect(view.result.current.stepKey).toBe('precheck')
+  })
+})
+
 describe('ガイドの行き先', () => {
   it('まだで行き先が実在する最初の段だけを案内する', () => {
     expect(guideAnchor(summary())).toEqual({ key: 'richMenu', label: 'リッチメニューを選ぶ', href: '/getting-started/rich-menu' })

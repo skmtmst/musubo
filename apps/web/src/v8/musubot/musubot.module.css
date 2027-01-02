@@ -22,6 +22,7 @@
   --mbot-mark-rise: -9px;
   --mbot-mark-line: 2.5px solid var(--mbot-ink);
   --mbot-hide: 64px;
+  --mbot-small: .54;
   --mbot-edge: 16px;
   --mbot-panel-w: min(380px, calc(100vw - 32px));
   --mbot-panel-h: 560px;
@@ -86,8 +87,14 @@
   pointer-events: none;
 }
 
-.host[data-tucked] .home {
+.host[data-tucked='edge'] .home {
   transform: translateX(var(--mbot-hide));
+}
+
+/* 表の右はしのボタンと窓の縁の間に収まる大きさで、欠けずに立つ。 */
+.host[data-tucked='small'] .home {
+  transform: scale(var(--mbot-small));
+  transform-origin: right bottom;
 }
 
 .corner {

@@ -16,9 +16,9 @@ const OWN = '[data-musubot]'
 /** 出ている姿。会話の窓だけは大きいので、押す物はよけず、お知らせだけをよける。 */
 export type Shape = 'home' | 'folded' | 'resting' | 'chat'
 
-/** 姿ごとに場所を取る大きさ（右端・下端からの距離）。`home` は、丸窓から上と右へはみ出す「?」も含む。`tucked` は、右はしへ引っこんだ時に見えている幅。 */
-const SHAPES: Record<Exclude<Shape, 'chat'>, { right: number; bottom: number; width: number; height: number; tucked: number }> = {
-  home: { right: 1, bottom: 17, width: 90, height: 83, tucked: 27 },
+/** 姿ごとに場所を取る大きさ（右端・下端からの距離）。`home` は、丸窓から上と右へはみ出す「?」も含む。`small` は、小さくなって欠けずに立つ時の大きさ（右はしから）。`tucked` は、その場所も無くて右はしへ引っこんだ時に見えている幅。 */
+const SHAPES: Record<Exclude<Shape, 'chat'>, { right: number; bottom: number; width: number; height: number; tucked: number; small?: { bottom: number; width: number; height: number } }> = {
+  home: { right: 1, bottom: 17, width: 90, height: 83, tucked: 27, small: { bottom: 9, width: 50, height: 46 } },
   folded: { right: 12, bottom: 12, width: 264, height: 60, tucked: 56 },
   resting: { right: 0, bottom: 24, width: 40, height: 48, tucked: 20 },
 }
@@ -38,8 +38,8 @@ const MOVING = new Set(['transform', 'translate', 'width', 'height', 'max-height
 export interface Surroundings {
   /** 押す物やお知らせに重ならないよう、上へずらす量。 */
   lift: number
-  /** どの高さにも場所が無いので、右はしへ引っこむ。 */
-  tucked: boolean
+  /** どの高さにも場所が無い時の姿。`small` は小さくなって欠けずに立ち、`edge` は右はしへ引っこむ。 */
+  tucked: false | 'small' | 'edge'
   /** はじめの設定ガイドか、リッチメッセージの画面が出ている。または、どこに置いても押す物に重なる。むすぼんは隠れる。 */
   hidden: boolean
 }
@@ -78,9 +78,15 @@ function measure(shape: Shape, floor: number, phone: boolean): Surroundings {
   const passes = boxesOf(`${STACKED_ACTIONS} :is(${PRESSABLE})`).some((box) => box.left < home.right && box.right > home.left)
   const lift = passes ? null : findFreeLift(home, [...near, ...toasts], search)
   if (lift !== null) return { lift, tucked: false, hidden }
+  if (size.small) {
+    const bottom = height - floor - size.small.bottom
+    const small: Box = { left: width - size.small.width, right: width, bottom, top: bottom - size.small.height }
+    const smallLift = findFreeLift(small, [...near, ...toasts], search)
+    if (smallLift !== null) return { lift: smallLift, tucked: 'small', hidden }
+  }
   const edge: Box = { ...home, left: width - size.tucked, right: width }
   const edgeLift = findFreeLift(edge, [...near, ...toasts], search)
-  return { lift: edgeLift ?? 0, tucked: true, hidden: hidden || edgeLift === null }
+  return { lift: edgeLift ?? 0, tucked: 'edge', hidden: hidden || edgeLift === null }
 }
 
 /**

@@ -303,7 +303,10 @@ it('本人確認を設定していないLINEログインの人には設定先を
  render(<EmergencyPage/>); await loaded()
  expect(await screen.findByText(/パスワードまたは二段階認証を設定/)).toBeTruthy()
  expect((screen.getByRole('link',{name:'本人確認を設定する'}) as HTMLAnchorElement).getAttribute('href')).toBe('/staff')
- expect(stopButton().disabled).toBe(true)
+ // 押せない理由は、ボタンの上でも分かる（権限の問題ではない）。
+ expect(stopButton().getAttribute('aria-disabled')).toBe('true')
+ fireEvent.focus(stopButton())
+ expect((await screen.findAllByText('先にパスワードか二段階認証を設定してください')).length).toBeGreaterThan(0)
  fireEvent.click(stopButton())
  expect(screen.queryByRole('alertdialog')).toBeNull()
  expect(f.stop).not.toHaveBeenCalled()

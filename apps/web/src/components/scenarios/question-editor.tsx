@@ -334,7 +334,7 @@ export default function QuestionEditor({
         <p className="text-ink-faint mt-0.5 mb-1.5 text-xs leading-relaxed">
           質問の前に、ふつうのテキストメッセージとして流れます。空なら送りません。名前などの差し込みが使えます。
         </p>
-        <MessageBody><SaveErrorField names={["intro","value.intro"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
+        <MessageBody><SaveErrorField names={["intro","value.intro"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} maxLength={4500}
           id={`${fieldBase}-intro`}
           rows={3}
           value={value.intro ?? ''}
@@ -595,7 +595,7 @@ export default function QuestionEditor({
                     <label htmlFor={`${fieldBase}-choice-${index}-reply`} className="text-ink-secondary text-xs font-medium">選択時の返信</label>
                     <CharCount value={choice.reply ?? ''} max={4500} />
                   </div>
-                  <MessageBody><SaveErrorField names={[`choices.${index}.reply`,"reply","choice.reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
+                  <MessageBody><SaveErrorField names={[`choices.${index}.reply`,"reply","choice.reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} maxLength={4500}
                     id={`${fieldBase}-choice-${index}-reply`}
                     rows={3}
                     value={choice.reply ?? ''}
@@ -636,7 +636,7 @@ export default function QuestionEditor({
                         <label htmlFor={`${fieldBase}-choice-${index}-repeat`} className="text-ink-secondary text-xs font-medium">二度押し時の返信</label>
                         <CharCount value={choice.repeatReply ?? ''} max={4500} />
                       </div>
-                      <MessageBody><SaveErrorField names={[`choices.${index}.repeatReply`,`choices.${index}.repeat_reply`,"repeatReply","choice.repeatReply","repeat_reply","choice.repeat_reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} lockedReason={hq && !hq.accountId ? "配る先のお店を選んでから差し込みを選んでください。" : undefined} maxLength={4500}
+                      <MessageBody><SaveErrorField names={[`choices.${index}.repeatReply`,`choices.${index}.repeat_reply`,"repeatReply","choice.repeatReply","repeat_reply","choice.repeat_reply"]}><InterpolationInput interpolation={interpolation} accountId={interpolationAccountId} surface={hq?.surface ?? "scenario_question"} maxLength={4500}
                         id={`${fieldBase}-choice-${index}-repeat`}
                         rows={3}
                         value={choice.repeatReply ?? ''}

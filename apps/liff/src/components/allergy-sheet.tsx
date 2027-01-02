@@ -1,44 +1,11 @@
 import { allergyTextLength } from '@line-crm/shared';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChoiceInput, FieldCount, FormChoiceRow, TextInput } from './forms/controls.js';
 import ConfirmDialog from './ui/confirm-dialog.js';
+import { useBackCloses } from '../lib/use-back-closes.js';
 import { ALLERGY_NONE, ALLERGY_NONE_LABEL, ALLERGY_OTHER_LABEL, ALLERGY_OTHER_MAX, allergyPayload, allergyRows, toggleAllergyChoice, type AllergyDraft } from '../lib/allergy-choice.js';
 
 const HINT = '複数選べます。ない方は「アレルギーなし」を選んでください';
-
-/** 端末の戻るで窓だけを閉じる（予約の段は戻さない）。窓の分の履歴を1つ積み、閉じたら取り除く。 */
-function useBackCloses(onBack: () => void) {
-  const latest = useRef(onBack);
-  latest.current = onBack;
-  useEffect(() => {
-    const mark = `allergy-sheet-${Math.random().toString(36).slice(2)}`;
-    const href = window.location.href;
-    let ours = true;
-    window.history.pushState({ ...(window.history.state ?? {}), allergySheet: mark }, '', href);
-    const onPop = (event: PopStateEvent) => {
-      // 窓の分の履歴が外れた時だけ受ける。URL は変わらないので、ほかの戻るの仕組みには渡さない。
-      if (!ours) return;
-      if ((event.state as { allergySheet?: string } | null)?.allergySheet === mark) return;
-      ours = false;
-      event.stopImmediatePropagation();
-      latest.current();
-    };
-    window.addEventListener('popstate', onPop, true);
-    return () => {
-      if (ours && (window.history.state as { allergySheet?: string } | null)?.allergySheet === mark) {
-        // ボタン・外側で閉じた：積んだ履歴を取り除く。その戻る（URL が同じもの）だけを受けて止める。
-        // 届かなかった時に、あとのお客さまの戻るを食べないよう、受け止めは少しの間だけにする。
-        const stop = () => { window.clearTimeout(timer); window.removeEventListener('popstate', swallow, true); };
-        const swallow = (event: PopStateEvent) => { if (window.location.href === href) event.stopImmediatePropagation(); stop(); };
-        const timer = window.setTimeout(stop, 1000);
-        window.addEventListener('popstate', swallow, true);
-        window.history.back();
-      }
-      ours = false;
-      window.removeEventListener('popstate', onPop, true);
-    };
-  }, []);
-}
 
 /**
  * アレルギーを選ぶ下の窓。押す欄（allergy-choices.tsx）から開き、［決定］の時だけ選んだ物を返す。

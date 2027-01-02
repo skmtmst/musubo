@@ -362,7 +362,7 @@ it('期限と同意の入力だけを破棄しても選んだファイルは残�
   await setInputValue(dialog().querySelector<HTMLInputElement>('input[id$="-consent"]')!, '確認した内容')
   await clickButton('キャンセル')
   expect(document.body.textContent).toContain('利用期限と同意の入力が消えます')
-  await clickButton('破棄する')
+  await clickButton('保存せずに閉じる')
   expect(document.body.textContent).toContain('選んだファイル：sample.png')
   expect(document.body.textContent).not.toContain('確認した内容')
 })

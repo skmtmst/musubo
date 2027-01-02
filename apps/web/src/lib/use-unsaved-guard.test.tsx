@@ -417,3 +417,19 @@ it('同じ正規画面の互換リンクは確認せず、別画面は確認す�
   await act(async () => { link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })) })
   expect(host.querySelector('[role="dialog"]')).toBeTruthy()
 })
+
+it.each(['close', 'switch'] as const)('局所操作の%sという説明を渡しても、取消と破棄の守りを保つ', async intent => {
+  const run = vi.fn(), discardLocal = vi.fn()
+  function LocalIntent() {
+    const guard = useUnsavedGuard({ dirty: true, onDiscard: discardLocal })
+    return <><button onClick={() => guard.guarded(run, intent)}>操作する</button><UnsavedLeaveDialog open={guard.leaveTarget !== null} action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></>
+  }
+  await act(async () => root.render(<LocalIntent />))
+  const press = async (label: string) => act(async () => { [...document.querySelectorAll('button')].find(button => button.textContent === label)!.click() })
+  await press('操作する')
+  await press('編集を続ける')
+  expect(run).not.toHaveBeenCalled(); expect(discardLocal).not.toHaveBeenCalled()
+  await press('操作する')
+  await press(intent === 'close' ? '保存せずに閉じる' : '保存せずに切り替える')
+  expect(run).toHaveBeenCalledTimes(1); expect(discardLocal).toHaveBeenCalledTimes(1)
+})

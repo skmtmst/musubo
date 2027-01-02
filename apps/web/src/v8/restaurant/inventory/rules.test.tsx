@@ -148,7 +148,7 @@ it.each([
   ['threshold', 'spinbutton', '残り席がこの数以下で止める'],
   ['stopLine', 'switch', 'LINEの受付を自動で止める'],
   ['stopSameDay', 'switch', '当日受付を自動で止める'],
-  ['notify', 'switch', '担当にLINEで知らせる'],
+  ['notify', 'switch', '担当にメールで知らせる'],
 ])('保存時の%sの理由をその欄へ返し、打ち直すと解除して再保存できる', async (key, role, name) => {
   api.saveInventoryRules.mockRejectedValueOnce(new ApiError(422, '入力を確認してください', undefined, undefined, undefined, undefined, { [key]: 'この設定を確認してください' }))
   render(<RulesBoard {...props} />); await edit(); await confirmSave()
@@ -242,7 +242,7 @@ afterEach(() => { verifiedStaffRole(null) })
 
 it('担当通知はオンを保ち、お客さまには届かないことを確かめられる',async()=>{
  render(<RulesBoard {...props}/>);await screen.findByRole('spinbutton')
- expect(screen.getByRole('switch',{name:'担当にLINEで知らせる'}).getAttribute('aria-checked')).toBe('true')
+ expect(screen.getByRole('switch',{name:'担当にメールで知らせる'}).getAttribute('aria-checked')).toBe('true')
  expect(await screen.findByText(/お客さまには届きません/)).toBeTruthy()
  expect(api.saveInventoryRules).not.toHaveBeenCalled()
 })

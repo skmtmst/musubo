@@ -13,8 +13,8 @@ const base = process.env.V8_GUARD_BASE || 'http://127.0.0.1:4310'
 const output = join(process.env.V8_GUARD_ARTIFACT_DIR || '/tmp/v8-guard', 'dialog-footer')
 const recipes = [
   { path: '/affiliates?tab=affiliates', trigger: '今月の流れを確認', title: '今月の成果の流れ', reference: true },
-  { path: '/friend-add-settings?view=new&step=preview', trigger: '試す条件を指定', title: 'テストの条件' },
-  { path: '/friend-add-settings?view=new&step=preview', trigger: '動きの詳細を確認', title: '追加された人に起きること', reference: true },
+  { path: '/inflow-links/common/rules?view=new&step=preview', trigger: '試す条件を指定', title: 'テストの条件' },
+  { path: '/inflow-links/common/rules?view=new&step=preview', trigger: '動きの詳細を確認', title: '追加された人に起きること', reference: true },
   { path: '/broadcasts', menu: '配信を作る', trigger: 'かんたんに送る', title: 'かんたんに送る' },
 ]
 

@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import MenuPortal from './menu-portal'
 import styles from './time-field-v8.module.css'
 import { isImeComposing } from './ime'
+import { useInvalidEntryGuard } from './invalid-entry-guard'
 
 /**
  * 数字を打つ方法と、時・分の2列から選ぶ方法に対応する時刻の欄。
@@ -18,6 +19,7 @@ import { isImeComposing } from './ime'
  *        空は「-- : --」。
  *        数字をそのまま打てる（0900・9:00・9 → 09:00）。範囲外は直さず理由を出す。
  *        きざみに合わない分は近い方へ合わせて知らせる。
+ *        欄に入った時は全部の字を選び、打てば置き換わる。読めない字が残る間は保存を止める。
  *   板   時計を押す／欄で ↓ で開く。白い板・薄い線・角丸12・影。
  *        「時」「分」の2列。1行30px、決まった高さで中をスクロールし、
  *        開いたときは選んだ値が見える位置へ。選んだ値は緑の地・白い太字。
@@ -103,6 +105,8 @@ export default function TimeFieldV8({
   const minuteListRef = useRef<HTMLDivElement>(null)
   /** 開いた直後だけ、列が描かれたら位置合わせと焦点を行う（器が中身を描くのは位置を測った後）。 */
   const pendingOpenRef = useRef({ hours: false, minutes: false })
+  /** 欄に入った最初の押下だけ全部の字を選ぶ。2回目からは押した所に印を置ける。 */
+  const justFocusedRef = useRef(false)
 
   const minutes = (parsed?.hours ?? activeHour) === 24 ? [0] : minuteOptions(step, parsed?.minutes)
 
@@ -110,6 +114,7 @@ export default function TimeFieldV8({
   useEffect(() => {
     if (editing) return
     setText(parsed ? shown(parsed) : '')
+    setNote((shownNote) => (shownNote?.kind === 'error' ? null : shownNote))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current])
 
@@ -147,6 +152,8 @@ export default function TimeFieldV8({
     }
   }
 
+  const readText = () => normalizeTimeInput(appearance === 'business-hours' && text === '翌0:00' ? '24:00' : text, step, allowEndOfDay)
+
   /** 打った字を決める。空は消す、読めない・範囲外は直さず理由。 */
   const commitText = () => {
     setEditing(false)
@@ -156,7 +163,7 @@ export default function TimeFieldV8({
       if (note?.kind === 'error') setNote(null)
       return
     }
-    const result = normalizeTimeInput(appearance === 'business-hours' && text === '翌0:00' ? '24:00' : text, step, allowEndOfDay)
+    const result = readText()
     if (result.kind === 'empty') {
       setNote(null)
       if (current !== '') emit('')
@@ -173,25 +180,39 @@ export default function TimeFieldV8({
     if (next !== current) emit(next)
   }
 
+  useInvalidEntryGuard(fieldRef, {
+    isInvalid: () => !disabled && !readOnly && !(parsed && text === shown(parsed)) && readText().kind === 'error',
+    reveal: () => {
+      commitText()
+      inputRef.current?.focus({ preventScroll: true })
+      inputRef.current?.scrollIntoView?.({ block: 'center' })
+    },
+  })
+
+  /** 一覧から選んだ時刻。今の値と同じでも、欄に残った読めない字は必ず置き換える。 */
+  const chooseTime = (time: { hours: number; minutes: number }) => {
+    setEditing(false)
+    setNote(null)
+    setText(shown(time))
+    emit(formatValue(time))
+  }
+
   const chooseHour = (hours: number) => {
     const minutesPart = hours === 24 ? 0 : parsed ? parsed.minutes : activeMinute
     setActiveHour(hours)
-    setNote(null)
-    emit(formatValue({ hours, minutes: minutesPart }))
+    chooseTime({ hours, minutes: minutesPart })
   }
 
   const chooseMinute = (minutesValue: number) => {
     const hoursPart = parsed ? parsed.hours : activeHour
     setActiveMinute(minutesValue)
-    setNote(null)
-    emit(formatValue({ hours: hoursPart, minutes: minutesValue }))
+    chooseTime({ hours: hoursPart, minutes: minutesValue })
   }
 
   const chooseNow = () => {
     const now = nowInTokyo()
     const snapped = snapToStep(now, step)
-    setNote(null)
-    emit(formatValue(snapped.time))
+    chooseTime(snapped.time)
     closePanel()
   }
 
@@ -326,9 +347,18 @@ export default function TimeFieldV8({
             setText(event.target.value)
             if (note?.kind === 'error') setNote(null)
           }}
-          onBlur={() => commitText()}
+          onFocus={(event) => {
+            justFocusedRef.current = true
+            if (!readOnly) event.currentTarget.select()
+          }}
+          onBlur={() => { justFocusedRef.current = false; commitText() }}
           onKeyDown={onInputKeyDown}
-          onClick={pickerTrigger === 'field' ? () => { if (!open) openPanel() } : undefined}
+          onClick={(event) => {
+            const field = event.currentTarget
+            if (justFocusedRef.current && !readOnly && field.selectionStart === field.selectionEnd) field.select()
+            justFocusedRef.current = false
+            if (pickerTrigger === 'field' && !open) openPanel()
+          }}
         />
         {!readOnly && pickerTrigger === 'field' ? appearance === 'business-hours' ? <ChevronDown data-choice-chevron aria-hidden="true" /> : <Clock3 data-choice-chevron aria-hidden="true" /> : null}
         {readOnly || pickerTrigger === 'field' ? null : (

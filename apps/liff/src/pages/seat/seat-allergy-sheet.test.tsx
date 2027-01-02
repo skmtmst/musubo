@@ -83,7 +83,7 @@ function err(status: number, error: string) {
   return Object.assign(new Error(`API ${status}`), { status, body: { success: false, error } });
 }
 
-function open(entry = '/restaurant/reserve/tok') {
+function open(entry = '/restaurant/reserve/tok?guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -410,7 +410,7 @@ describe('アレルギーの押す欄と窓', () => {
       held({ id: 'd', status: 'pending', startsAt: day(20), endsAt: day(22) }),
     ] } } } as never);
     vi.mocked(seat.mine).mockResolvedValue({ success: true, data: [] });
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     expect(await screen.findByText('アレルギー：甲殻類全般（えびは少量なら可）')).toBeTruthy();
     expect(screen.getByText('アレルギー：なし')).toBeTruthy();
     expect(screen.getAllByText(/^アレルギー：/)).toHaveLength(3);

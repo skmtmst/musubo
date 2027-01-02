@@ -27,7 +27,7 @@ describe('#640 省略表示の全文確認（title）', () => {
     expect(AUTO_REPLIES).not.toContain('sub={') // : 連動の補足は名前の下に出さない
   })
 
-  it('/friend-add-settings V8: 設定名・経路・送るものに全文確認を残す', () => {
+  it('/inflow-links/common/rules V8: 設定名・経路・送るものに全文確認を残す', () => {
     expect(FRIEND_ADD).toContain('title={rule.name}')
     expect(FRIEND_ADD).not.toContain('styles.nameSub}') // : 経路は詳細で見る
     expect(FRIEND_ADD).toContain('title={line}')

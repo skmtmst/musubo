@@ -2,7 +2,7 @@ import { jstCalendar as japanCalendar } from './jst-datetime.js';
 import { parseFormReferences } from './form-public-references.js';
 import type {
   FormInputType, FormInputFormat, FormInputBlock, FormBlock, FormOptions,
-  FormTheme, FormLayout, FormFieldCompat, FormAddressValue, FormDecorationBlock,
+  FormLayout, FormFieldCompat, FormAddressValue, FormDecorationBlock,
 } from './types/form-layout.js';
 export type {
   FormInputType, FormInputFormat, FormDestinations, FormInputLimit, FormInputBlock,
@@ -18,6 +18,10 @@ import type { FormBookingValue } from './form-booking-types.js';
 export type { FormBookingConfig, FormBookingValue } from './form-booking-types.js';
 import { isCalendarDateString } from './form-calendar-date.js'
 export { isCalendarDateString } from './form-calendar-date.js'
+import { PREFECTURES } from './prefectures.js';
+export { PREFECTURES } from './prefectures.js';
+import { normalizeFormTheme } from './form-theme.js';
+export { FORM_THEME_DEFAULT, FORM_THEME_MIN_CONTRAST, formThemeButtonText, formThemeContrastError, normalizeFormTheme } from './form-theme.js';
 import { FIXED_FRIEND_FIELDS, ageFromBirthday, validateAllergyValues, type FixedFriendFieldKey } from "./fixed-friend-fields.js";
 
 /** 保存するブロックの許可一覧。画面・Workerで同じ一覧を使う。 */
@@ -74,17 +78,6 @@ export const FORM_OPTIONS_DEFAULT: FormOptions = {
   oncePerFriend: { enabled: false },
   totalLimit: { enabled: false },
   afterActions: [],
-};
-
-export const FORM_THEME_DEFAULT: FormTheme = {
-  main: "#008f3d",
-  sub: "#e8f8ee",
-  accent: "#175cd3",
-  error: "#e5484d",
-  text: "#1d1d1f",
-  fontFamily: "sans",
-  cornerRadius: "medium",
-  backgroundImageUrl: null,
 };
 
 /**
@@ -413,71 +406,6 @@ export function normalizeLayout(input: unknown): FormLayout | null {
   };
 }
 
-/** 保存前にテーマの値を許可した形へ絞る。 */
-export function normalizeFormTheme(input: unknown): FormTheme {
-  const raw = input && typeof input === "object"
-    ? (input as Record<string, unknown>)
-    : {};
-  const hex = (value: unknown, fallback: string) =>
-    typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : fallback;
-  const backgroundImageUrl = typeof raw.backgroundImageUrl === "string"
-    && /^https:\/\//i.test(raw.backgroundImageUrl)
-    ? raw.backgroundImageUrl.slice(0, 2048)
-    : null;
-
-  return {
-    main: hex(raw.main, FORM_THEME_DEFAULT.main),
-    sub: hex(raw.sub, FORM_THEME_DEFAULT.sub),
-    accent: hex(raw.accent, FORM_THEME_DEFAULT.accent),
-    error: hex(raw.error, FORM_THEME_DEFAULT.error),
-    text: hex(raw.text, FORM_THEME_DEFAULT.text),
-    fontFamily: raw.fontFamily === "serif" ? "serif" : "sans",
-    cornerRadius: raw.cornerRadius === "none" || raw.cornerRadius === "round"
-      ? raw.cornerRadius
-      : "medium",
-    backgroundImageUrl,
-  };
-}
-
-/** 文字と背景の組み合わせに求めるコントラスト比（WCAG AA と同じ 4.5:1）。 */
-export const FORM_THEME_MIN_CONTRAST = 4.5;
-
-/**
- * テーマの文字色と背景色の組み合わせが読めるか。
- *
- * P（回答フォームの読みにくい色）：お客さま画面は文字（text）を背景（sub）
- * の上に置く（`apps/liff/src/pages/Form.tsx`・`form-preview.tsx`）。この2色の
- * 差が 4.5:1 未満なら注意を返す。保存・公開は妨げない。問題なければ null。
- */
-export function formThemeContrastError(theme: FormTheme): string | null {
-  const ratio = contrastRatio(theme.text, theme.sub);
-  if (ratio >= FORM_THEME_MIN_CONTRAST) return null;
-  const shown = Math.floor(ratio * 10) / 10;
-  return `文字と背景の色が近く、読みづらい可能性があります（いま ${shown}:1、4.5:1以上を推奨します）。文字か背景の色を変えると読みやすくなります`;
-}
-
-/** 主ボタンの背景に対して、4.5:1以上を優先して読みやすい文字色を返す。 */
-export function formThemeButtonText(theme: FormTheme): string {
-  const white = contrastRatio(theme.main, "#ffffff");
-  const body = contrastRatio(theme.main, theme.text);
-  if (white >= 4.5 && white >= body) return "#ffffff";
-  if (body >= 4.5) return theme.text;
-  return contrastRatio(theme.main, "#000000") >= white ? "#000000" : "#ffffff";
-}
-
-function contrastRatio(left: string, right: string): number {
-  const luminance = (hex: string) => {
-    const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255);
-    const [r, g, b] = channels.map((channel) =>
-      channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-    );
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const a = luminance(left);
-  const b = luminance(right);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
 function normalizeBlocks(input: unknown): FormBlock[] {
   if (!Array.isArray(input)) return [];
   const out: FormBlock[] = [];
@@ -517,17 +445,6 @@ function normalizeBlocks(input: unknown): FormBlock[] {
 // ---------------------------------------------------------------------------
 // 検証
 // ---------------------------------------------------------------------------
-
-/** 都道府県。並びは総務省の全国地方公共団体コード順（北から南）。 */
-export const PREFECTURES = [
-  "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県",
-  "茨城県", "栃木県", "群馬県", "埼玉県", "千葉県", "東京都", "神奈川県",
-  "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県", "岐阜県",
-  "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県",
-  "奈良県", "和歌山県", "鳥取県", "島根県", "岡山県", "広島県", "山口県",
-  "徳島県", "香川県", "愛媛県", "高知県", "福岡県", "佐賀県", "長崎県",
-  "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県",
-] as const;
 
 const FORMAT_RULES: Record<
   Exclude<FormInputFormat, "none">,

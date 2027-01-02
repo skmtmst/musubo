@@ -190,3 +190,5 @@ html:root .surface[data-booking-state='closed'] {
   .surface[data-booking-state='cancelled'], .surface[data-booking-state='closed'], .surface[data-booking-state='completed'] { --booking-ink: #444; --booking-border: #555; --booking-line: dotted; }
   .surface[data-booking-state='attention'], .surface[data-booking-state='no_show'] { --booking-line: double; --booking-stroke: 3px; }
 }
+
+.source { font-size: var(--text-body); }

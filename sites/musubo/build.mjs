@@ -6,6 +6,7 @@ import config from "./site.config.mjs";
 import { isHttpsOrigin, layout, notFoundBody, publicationIssues } from "./src/shared.mjs";
 import { home } from "./src/home.mjs";
 import { legalBody } from "./src/legal.mjs";
+import { videosBody } from "./src/videos.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -87,6 +88,14 @@ export async function build({
       description,
       body: legalBody(kind, settings, production),
     })),
+    {
+      path: "/mihon/",
+      title: "スタイルごとの動画 | musubo",
+      heading: "スタイルごとの動画",
+      description:
+        "LINE運用ツール「musubo（ムスボ）」の使い方を、業種のスタイルごとに約30秒の動画でご紹介します。標準・飲食店・美容室とサロン・相談と士業・教室とレッスン・ネットショップの6本です。お客さまのスマートフォンでの予約や申し込みから、お店の画面に届くまで、前日のお知らせや来店スタンプの流れをご覧いただけます。",
+      body: videosBody(),
+    },
   ];
   await mkdir(output, { recursive: true });
   await cp(join(root, "public"), output, { recursive: true });

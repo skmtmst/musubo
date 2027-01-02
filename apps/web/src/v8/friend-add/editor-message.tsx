@@ -37,7 +37,7 @@ export const MESSAGE_TABS: Array<{ key: FriendAddRuleDefinition['messageType'] |
   { key: 'none', label: '送らない', icon: Ban, enabled: false, reason: '送らない設定は「以前からの友だち」のときに選びます' },
 ]
 
-export function MessageStep({ definition, setDefinition, friendKind, scenarios, canEdit, scenarioError, tokenNames, accountId = null }: {
+export function MessageStep({ definition, setDefinition, friendKind, scenarios, canEdit, scenarioError, tokenNames, accountId = null, messageOnly = false }: {
   accountId?: string | null
   tokenNames?: InsertTokenNames
   definition: FriendAddRuleDefinition
@@ -46,12 +46,12 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
   scenarios: FriendAddRuleOptions['scenarios']
   canEdit: boolean
   scenarioError?: string
+  /** 送るものだけを変える時は、時間帯と再送の欄を出さない。 */
+  messageOnly?: boolean
 }) {
   if (friendKind === 'returning') {
     return <ReturningMessage accountId={accountId} tokenNames={tokenNames} definition={definition} setDefinition={setDefinition} scenarios={scenarios} canEdit={canEdit} scenarioError={scenarioError} />
   }
-  const scheduled = definition.timeWindows != null && definition.timeWindows.length > 0
-  const suppressOn = (definition.resendSuppressionHours ?? 24) > 0
   return (
     <>
       <Card variant="form" gap="normal" className={styles.card} aria-label="最初に送るもの">
@@ -99,101 +99,125 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
           </div>
         ) : null}
       </Card>
-      <Card variant="form" gap="normal" className={styles.card} aria-label="いつ送るか">
-        <CardHeader size="stacked" title={<>いつ送るか</>} />
-        <div className={styles.segRow}>
-          {!canEdit ? (
-            <ReadOnlyText label="送るタイミング" value={scheduled ? '時間帯を決める' : '追加してすぐ'} />
-          ) : (
-          <SaveErrorField names={["definition"]}><SegmentedControl
-            aria-label="送るタイミング"
-            value={scheduled ? 'window' : 'now'}
-            onChange={(next) => {
-              setDefinition((current) => next === 'now'
-                ? { ...current, weekdays: [0, 1, 2, 3, 4, 5, 6], timeWindows: [] }
-                : { ...current, timeWindows: current.timeWindows && current.timeWindows.length > 0 ? current.timeWindows : addTimeWindow(current.timeWindows) })
-            }}
-            options={[
-              { value: 'now', label: '追加してすぐ' },
-              { value: 'window', label: '時間帯を決める' },
-            ]}
-          /></SaveErrorField>
-          )}
+      {messageOnly ? null : <>
+        <ScheduleCard definition={definition} setDefinition={setDefinition} canEdit={canEdit} />
+        <ResendCard definition={definition} setDefinition={setDefinition} canEdit={canEdit} />
+      </>}
+    </>
+  )
+}
+
+type DefinitionEditProps = {
+  definition: FriendAddRuleDefinition
+  setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
+  canEdit: boolean
+}
+
+/** 曜日と時間帯。 */
+export function ScheduleCard({ definition, setDefinition, canEdit }: DefinitionEditProps) {
+  const scheduled = definition.timeWindows != null && definition.timeWindows.length > 0
+  return (
+  <Card variant="form" gap="normal" className={styles.card} aria-label="いつ送るか">
+    <CardHeader size="stacked" title={<>いつ送るか</>} />
+    <div className={styles.segRow}>
+      {!canEdit ? (
+        <ReadOnlyText label="送るタイミング" value={scheduled ? '時間帯を決める' : '追加してすぐ'} />
+      ) : (
+      <SaveErrorField names={["definition"]}><SegmentedControl
+        aria-label="送るタイミング"
+        value={scheduled ? 'window' : 'now'}
+        onChange={(next) => {
+          setDefinition((current) => next === 'now'
+            ? { ...current, weekdays: [0, 1, 2, 3, 4, 5, 6], timeWindows: [] }
+            : { ...current, timeWindows: current.timeWindows && current.timeWindows.length > 0 ? current.timeWindows : addTimeWindow(current.timeWindows) })
+        }}
+        options={[
+          { value: 'now', label: '追加してすぐ' },
+          { value: 'window', label: '時間帯を決める' },
+        ]}
+      /></SaveErrorField>
+      )}
+    </div>
+    <p className={styles.cardDesc}>「時間帯を決める」にすると、時間帯の外に追加した人には、この案内は届きません。</p>
+    {scheduled ? (
+      <div className={styles.field}>
+        <span className={styles.label}>曜日</span>
+        {!canEdit ? (
+          <ReadOnlyText label="曜日" value={['日', '月', '火', '水', '木', '金', '土'].filter((_, day) => (definition.weekdays ?? []).includes(day)).join('・') || '選んでいません'} />
+        ) : (
+        <div className={styles.weekRow}>
+          {['日', '月', '火', '水', '木', '金', '土'].map((label, day) => {
+            const checked = (definition.weekdays ?? []).includes(day)
+            return (
+              <button
+                key={label}
+                type="button"
+                role="checkbox"
+                aria-checked={checked}
+                aria-label={`${label}曜日`}
+                className={styles.pickChip}
+                data-selected={checked || undefined}
+                onClick={() => setDefinition((current) => {
+                  const days = current.weekdays ?? []
+                  return { ...current, weekdays: days.includes(day) ? days.filter((value) => value !== day) : [...days, day].sort() }
+                })}
+              >
+                {label}
+              </button>
+            )
+          })}
         </div>
-        <p className={styles.cardDesc}>「時間帯を決める」にすると、時間帯の外に追加した人には、次の時間帯の始めに届きます。</p>
-        {scheduled ? (
-          <div className={styles.field}>
-            <span className={styles.label}>曜日</span>
-            {!canEdit ? (
-              <ReadOnlyText label="曜日" value={['日', '月', '火', '水', '木', '金', '土'].filter((_, day) => (definition.weekdays ?? []).includes(day)).join('・') || '選んでいません'} />
-            ) : (
-            <div className={styles.weekRow}>
-              {['日', '月', '火', '水', '木', '金', '土'].map((label, day) => {
-                const checked = (definition.weekdays ?? []).includes(day)
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    aria-label={`${label}曜日`}
-                    className={styles.pickChip}
-                    data-selected={checked || undefined}
-                    onClick={() => setDefinition((current) => {
-                      const days = current.weekdays ?? []
-                      return { ...current, weekdays: days.includes(day) ? days.filter((value) => value !== day) : [...days, day].sort() }
-                    })}
-                  >
-                    {label}
-                  </button>
-                )
-              })}
-            </div>
-            )}
-            {(definition.timeWindows ?? []).map((slot, index) => (
-              <div key={index} className={styles.timeRow}>
-                <SaveErrorField names={["start","slot.start","definition"]}><TimeField
-                  aria-label={`時間帯${index + 1}の開始`}
-                  value={slot.start}
-                  readOnly={!canEdit}
-                  onChange={(next) => setDefinition((current) => ({ ...current, timeWindows: updateTimeWindow(current.timeWindows, index, { start: next }) }))}
-                /></SaveErrorField>
-                <span className="text-body" aria-hidden="true">〜</span>
-                <SaveErrorField names={["end","slot.end","definition"]}><TimeField
-                  aria-label={`時間帯${index + 1}の終了`}
-                  value={slot.end}
-                  readOnly={!canEdit}
-                  onChange={(next) => setDefinition((current) => ({ ...current, timeWindows: updateTimeWindow(current.timeWindows, index, { end: next }) }))}
-                /></SaveErrorField>
-                {canEdit ? (
-                  <Button type="button" variant="text" aria-label={`時間帯${index + 1}を削除する`} onClick={() => setDefinition((current) => ({ ...current, timeWindows: removeTimeWindow(current.timeWindows, index) }))}>削除する</Button>
-                ) : null}
-              </div>
-            ))}
+        )}
+        {(definition.timeWindows ?? []).map((slot, index) => (
+          <div key={index} className={styles.timeRow}>
+            <SaveErrorField names={["start","slot.start","definition"]}><TimeField
+              aria-label={`時間帯${index + 1}の開始`}
+              value={slot.start}
+              readOnly={!canEdit}
+              onChange={(next) => setDefinition((current) => ({ ...current, timeWindows: updateTimeWindow(current.timeWindows, index, { start: next }) }))}
+            /></SaveErrorField>
+            <span className="text-body" aria-hidden="true">〜</span>
+            <SaveErrorField names={["end","slot.end","definition"]}><TimeField
+              aria-label={`時間帯${index + 1}の終了`}
+              value={slot.end}
+              readOnly={!canEdit}
+              onChange={(next) => setDefinition((current) => ({ ...current, timeWindows: updateTimeWindow(current.timeWindows, index, { end: next }) }))}
+            /></SaveErrorField>
             {canEdit ? (
-              <Button type="button" variant="text" onClick={() => setDefinition((current) => ({ ...current, timeWindows: addTimeWindow(current.timeWindows) }))}>
-                <Plus size={16} aria-hidden="true" />時間帯を足す
-              </Button>
+              <Button type="button" variant="text" aria-label={`時間帯${index + 1}を削除する`} onClick={() => setDefinition((current) => ({ ...current, timeWindows: removeTimeWindow(current.timeWindows, index) }))}>削除する</Button>
             ) : null}
           </div>
+        ))}
+        {canEdit ? (
+          <Button type="button" variant="text" onClick={() => setDefinition((current) => ({ ...current, timeWindows: addTimeWindow(current.timeWindows) }))}>
+            <Plus size={16} aria-hidden="true" />時間帯を足す
+          </Button>
         ) : null}
-      </Card>
-      <Card variant="form" gap="normal" className={styles.card} aria-label="同じ人に何度も送らない">
-        <CardHeader size="stacked" title={<>同じ人に何度も送らない</>} />
-        <div className={styles.switchRow}>
-          <span className={styles.switchText}>{`同じ人へは ${resendSuppressionText(definition.resendSuppressionHours)}まで`}</span>
-          <span className={styles.spacer} aria-hidden="true" />
-          {/* 閲覧のみ：つまみは置かない（左の文で今の設定が読める）。 */}
-          {canEdit ? (
-            <SaveErrorField names={["suppressOn","definition","suppress_on"]}><Toggle
-              checked={suppressOn}
-              label="同じ人に何度も送らない"
-              onChange={(next) => setDefinition((current) => ({ ...current, resendSuppressionHours: next ? 24 : 0 }))}
-            /></SaveErrorField>
-          ) : null}
-        </div>
-      </Card>
-    </>
+      </div>
+    ) : null}
+  </Card>
+  )
+}
+
+/** 同じ人に何度も送らない。 */
+export function ResendCard({ definition, setDefinition, canEdit }: DefinitionEditProps) {
+  const suppressOn = (definition.resendSuppressionHours ?? 24) > 0
+  return (
+  <Card variant="form" gap="normal" className={styles.card} aria-label="同じ人に何度も送らない">
+    <CardHeader size="stacked" title={<>同じ人に何度も送らない</>} />
+    <div className={styles.switchRow}>
+      <span className={styles.switchText}>{`同じ人へは ${resendSuppressionText(definition.resendSuppressionHours)}まで`}</span>
+      <span className={styles.spacer} aria-hidden="true" />
+      {/* 閲覧のみ：つまみは置かない（左の文で今の設定が読める）。 */}
+      {canEdit ? (
+        <SaveErrorField names={["suppressOn","definition","suppress_on"]}><Toggle
+          checked={suppressOn}
+          label="同じ人に何度も送らない"
+          onChange={(next) => setDefinition((current) => ({ ...current, resendSuppressionHours: next ? 24 : 0 }))}
+        /></SaveErrorField>
+      ) : null}
+    </div>
+  </Card>
   )
 }
 

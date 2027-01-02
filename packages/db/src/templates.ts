@@ -695,6 +695,11 @@ export interface TemplateUsage {
     id: string;
     name: string;
   }>;
+  /** 「最初のメッセージ」に選んでいる友だち追加URL。 */
+  entryRoutes: Array<{
+    id: string;
+    name: string;
+  }>;
 }
 
 /**
@@ -800,6 +805,11 @@ export async function getTemplateUsage(
     .bind(...scopeBinds([templateId]))
     .all<{ id: string; name: string }>();
 
+  const entryRouteRes = await db
+    .prepare(`SELECT id, name FROM entry_routes WHERE intro_template_id = ?${scope('line_account_id')} ORDER BY name`)
+    .bind(...scopeBinds([templateId]))
+    .all<{ id: string; name: string }>();
+
   return {
     autoReplies: (arRes.results ?? []).map((r) => ({
       id: r.id,
@@ -832,6 +842,7 @@ export async function getTemplateUsage(
       label: r.label,
     })),
     trackedLinks: (trackedLinkRes.results ?? []).map((r) => ({ id: r.id, name: r.name })),
+    entryRoutes: (entryRouteRes.results ?? []).map((r) => ({ id: r.id, name: r.name })),
   };
 }
 
@@ -1005,6 +1016,8 @@ export async function getTemplatesWithUsageCount(
         WHERE a.template_id IS NOT NULL
        UNION ALL
        SELECT template_id, line_account_id AS acct FROM tracked_links WHERE template_id IS NOT NULL
+       UNION ALL
+       SELECT intro_template_id AS template_id, line_account_id AS acct FROM entry_routes WHERE intro_template_id IS NOT NULL
      ) references_by_kind`,
   ).all<{ template_id: string; acct: string | null }>();
   const relationalRows = [...(relationalResA.results ?? []), ...(relationalResB.results ?? [])];

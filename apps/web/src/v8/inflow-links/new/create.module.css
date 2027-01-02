@@ -146,3 +146,6 @@
 .couponSwitchRow { display: flex; align-items: center; gap: var(--polish-space-row); min-width: 0; }
 .couponSwitchLabel { flex: 1; min-width: 0; color: var(--color-ink); font-size: var(--text-label); font-weight: 600; white-space: nowrap; }
 .couponAudience { display: flex; flex-direction: column; gap: var(--polish-space-row); }
+
+/* 公開オフで発行した窓：発行したURLと［コピー］を横に並べる。 */
+.issuedUrl { display: flex; align-items: center; gap: var(--space-8); min-width: 0; }

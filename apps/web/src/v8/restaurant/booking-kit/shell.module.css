@@ -10,6 +10,9 @@
   min-width: 0;
 }
 
+/* 頭も段も持たない中身（ダッシュボードの予約タブ）では段のすき間が無いので、数の帯の下の短い1行まで12あける。 */
+.page > :has(> :global([data-kpi-strip])) + p { margin-top: var(--polish-space-field); }
+
 /* 板の頭：題（22/700）＋説明（13）＋右端に店舗を選ぶ欄 */
 .head {
   display: flex;
@@ -192,5 +195,5 @@
 .body > :global([data-design-part='notice']):not(:first-child),
 .body > :global([data-design-part='notice']) + * { margin-top: calc(var(--polish-space-field) - var(--tpl-rs-body-gap)); }
 
-/* 題のすぐ下がお知らせの時は、題との間をほかの画面と同じ24にする。 */
-.body:has(> :global([data-design-part='notice']):first-child) { margin-top: var(--polish-space-section); }
+/* 一覧の型の頭（数の帯まで16）と同じ間隔。飲食店の枠を使う予約枠の各タブは、在庫のタブとそろえてお知らせまで24にする。 */
+.page[data-restaurant-fusion] .body:has(> :global([data-design-part='notice']):first-child) { margin-top: var(--polish-space-section); }

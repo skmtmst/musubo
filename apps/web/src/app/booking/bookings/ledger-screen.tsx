@@ -9,7 +9,7 @@ import { PeopleDayList } from '@/v8/booking-bookings/public/day-list/index'
 
 import { PeopleDayFrame } from '@/v8/booking-bookings/public/day-frame/index'
 
-import { peopleBoardEntry, withHonorific } from '@line-crm/shared'
+import { peopleBoardEntry } from '@line-crm/shared'
 
 import { reservationBoardApi, allBoardPages } from '@/lib/api/helpers/reservation-board'
 
@@ -23,13 +23,11 @@ import { PageHeading } from '@/components/templates/page-frame'
 
 import SegmentedControl from '@/components/shared/segmented'
 
-import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { type KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 import Link from 'next/link'
 
-import { Calendar, CalendarPlus, CalendarX, CircleAlert, Download, Phone, X } from 'lucide-react'
-
-import { bookingApi, type BookingAdminDetail, type BookingRequest } from '@/lib/api'
+import { Calendar, CalendarPlus, CalendarX, CircleAlert, Download, Phone } from 'lucide-react'
 
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
@@ -89,13 +87,12 @@ import { isLineBooking, moveDay } from './booking-calendar'
 
 import { formatNumber } from '@/lib/format'
 
-import { DetailRow, ActionButtons } from "./page-gap-parts"
+import { DetailRow } from "./page-gap-parts"
 
-import { STATUS_TABS, SOURCE_FILTER_OPTIONS, SOURCE_FILTER_NAME, sourceFilterText, statusBadgeColor, sourceLabel, statusLabel, actionLabel, PAGE_SIZE, formatJpDateTime, formatJpTime, formatJpDay, jstDay } from './ledger-model'
+import { STATUS_TABS, SOURCE_FILTER_OPTIONS, SOURCE_FILTER_NAME, sourceFilterText, sourceLabel, statusLabel, actionLabel, PAGE_SIZE, formatJpDateTime, formatJpTime, jstDay } from './ledger-model'
 
 import type { BookingLedgerModel } from './use-booking-ledger'
 import { bookingWords } from '@/v8/booking-bookings/public/words/index'
-import { reminderDeliveryStatusLabel } from '@/lib/status-labels'
 import { TextField as SharedTextField } from '@/components/shared/text-field'
 
 export default function BookingLedgerScreen({ model }: { model: BookingLedgerModel }) {
@@ -695,158 +692,4 @@ export default function BookingLedgerScreen({ model }: { model: BookingLedgerMod
     </BookingLedgerFrame>
   )
 
-}
-
-function BookingDetailPanel({
-  booking: b,
-  accountId,
-  canOperate,
-  onClose,
-  onAction,
-}: {
-  booking: BookingRequest
-  accountId: string | null
-  /** N-401: 閲覧のみの人には状態を変える操作を出さない。 */
-  canOperate: boolean
-  onClose: () => void
-  onAction: (a: 'approve' | 'reject' | 'cancel' | 'no_show' | 'complete') => void
-}) {
-  const [detail, setDetail] = useState<BookingAdminDetail | null>(null)
-  const [detailError, setDetailError] = useState('')
-
-  useEffect(() => {
-    if (!accountId) return
-    let active = true
-    setDetailError('')
-    void bookingApi.getBooking(accountId, b.id)
-      .then((response) => { if (active) setDetail(response.booking) })
-      .catch(() => { if (active) setDetailError('予約の顧客カルテと通知実績を読み込めませんでした') })
-    return () => { active = false }
-  }, [accountId, b.id])
-
-  const lineOperation = detail?.operations.find((item) => item.kind === 'confirmation_line') ?? null
-  // N-390: LINEと結びついていない電話予約では「届きます」系の文言を畳む。
-  const isLinked = detail?.customer.isLineLinked ?? Boolean(b.friend_id)
-  return (
-    <div data-design-node="TnDbq" className="fixed inset-y-0 right-0 left-0 z-50 flex justify-end xl:left-64">
-      <button
-        type="button"
-        aria-label="閉じる"
-        onClick={onClose}
-        className="absolute inset-0 bg-scrim"
-      />
-      <aside className="relative h-full w-full overflow-y-auto bg-canvas-sunken shadow-float">
-        <div className="border-hairline sticky top-0 z-10 flex min-h-16 items-center justify-between gap-3 border-b bg-canvas px-6 py-3">
-          <div className="min-w-0">
-            <p className="text-ink-faint text-xs font-semibold">予約管理　›　{formatJpDay(b.starts_at)}　›　{formatJpTime(b.starts_at)} {withHonorific(b.friend_name ?? 'お客様', 'さま')}</p>
-            <h2 className="text-ink mt-1 truncate text-xl font-semibold">{b.friend_name ?? 'お客様'} ／ {b.menu_name}</h2>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className={`rounded-pill px-3 py-1 text-xs font-semibold ${statusBadgeColor[b.status] ?? 'bg-canvas-sunken'}`}>{statusLabel[b.status] ?? b.status}</span>
-            {b.friend_id ? <Button href={`/chats?friend=${b.friend_id}`} variant="primary">この人と話す</Button> : null}
-            {/* N-389: 変更は詳細ページの変更フォームで行う。「準備中」のまま残さない。
-                N-401: 閲覧のみの人には変更・取消の入口を出さない。 */}
-            {canOperate ? (
-              <>
-                <Button href={`/booking/bookings/detail?id=${encodeURIComponent(b.id)}`} variant="secondary">時間や担当を変更する</Button>
-                <Button onClick={() => onAction('cancel')} className="border-danger text-danger">予約を取り消す</Button>
-              </>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="閉じる"
-              className="rounded-mini p-1.5 text-ink-secondary hover:bg-canvas-sunken"
-            >
-              <X aria-hidden="true" className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-
-        <div data-design="Body" className="grid gap-4 px-6 py-4 xl:grid-cols-4">
-          <div className="min-w-0 xl:col-span-3">
-          {detailError ? <Notice tone="danger" message={detailError} onClose={() => setDetailError('')} className="mb-4" /> : null}
-          <section className="mb-6">
-            <div className="bg-success-bg text-success mb-3 w-fit rounded-pill px-3 py-1 text-xs font-semibold">予約が入っています</div>
-            <p className="text-ink-secondary mb-3 text-sm">{formatJpDateTime(b.starts_at)}〜{formatJpTime(b.ends_at)} ／ 担当 {b.staff_name} ／ {isLineBooking(b) ? 'LINEから入りました。' : '電話・店頭で受け付けました。'}</p>
-            <div className="bg-canvas rounded-card border-hairline border p-5">
-            <h3 className="text-ink mb-1 text-base font-semibold">予約の中身</h3>
-            <DetailRow label="メニュー">{b.menu_name}</DetailRow>
-            <DetailRow label="日時">
-              {formatJpDateTime(b.starts_at)} 〜 {formatJpTime(b.ends_at)}
-            </DetailRow>
-            <DetailRow label="担当">{b.staff_name}</DetailRow>
-            <DetailRow label="料金">
-              <span className="tabular-nums">¥{formatNumber(b.price_at_booking)}</span>
-            </DetailRow>
-            <DetailRow label="予約番号">
-              <span className="text-ink-secondary font-mono text-xs">{b.id}</span>
-            </DetailRow>
-            <DetailRow label="お客様からのご希望">{b.customer_note ?? <span className="text-ink-faint">記入なし</span>}</DetailRow>
-            </div>
-          </section>
-
-          <section className="bg-canvas rounded-card border-hairline border p-5">
-            <h3 className="text-ink text-base font-semibold">この方のこれまで</h3>
-            <p className="text-ink-faint mt-1 text-xs">顧客カルテの履歴は、友だち詳細で確認できます。前回のことを覚えていると、話が早くなります。</p>
-            <div className="border-hairline mt-4 grid grid-cols-4 gap-3 border-b pb-2 text-xs text-ink-faint"><span>いつ・何を</span><span>担当</span><span>金額</span><span>メモ</span></div>
-            {(detail?.history.length ? detail.history : [{ id: b.id, startsAt: b.starts_at, menuName: b.menu_name, staffName: b.staff_name, price: b.price_at_booking, customerNote: b.customer_note, handoverNote: null, status: b.status }]).slice(0, 3).map((item) => (
-              <div key={item.id} className="grid grid-cols-4 gap-3 py-3 text-sm"><span>{formatJpDateTime(item.startsAt)} {item.menuName}</span><span>{item.staffName}</span><span>¥{formatNumber(item.price)}</span><span>{item.customerNote ?? '記入なし'}</span></div>
-            ))}
-            {b.friend_id ? <Link href={`/friends/detail?id=${encodeURIComponent(b.friend_id)}`} className="text-action text-xs font-semibold hover:underline focus-visible:underline">顧客カルテで以前の予約を見る →</Link> : null}
-          </section>
-
-          <section className="bg-canvas rounded-card border-hairline border p-5">
-            <h3 className="text-ink text-base font-semibold">この予約で動いたこと</h3>
-            <div className="mt-3 space-y-3 text-sm">
-              <p>✓ {formatJpDateTime(b.requested_at)} 予約を受け付けました</p>
-              {b.decided_at ? <p>✓ {formatJpDateTime(b.decided_at)} 予約を「{statusLabel[b.status] ?? b.status}」にしました</p> : null}
-              {lineOperation ? <p>{lineOperation.status === 'succeeded' ? '✓' : '…'} 予約確認LINE: {lineOperation.status === 'succeeded' ? '送信済み' : lineOperation.status === 'queued' ? '送信中' : lineOperation.status === 'retry_wait' ? '再試行中' : lineOperation.status === 'permanent_failed' ? '失敗' : '送信なし'}</p> : null}
-              {detail?.reminders.map((reminder) => <p key={reminder.id}>{reminder.status === 'sent' ? '✓' : '…'} {formatJpDateTime(reminder.scheduledAt)} リマインダ：{reminderDeliveryStatusLabel(reminder.status)}</p>)}
-              {isLinked ? <p className="text-ink-faint">お知らせの開封状況は、受信箱で確認できます。</p> : null}
-            </div>
-          </section>
-          </div>
-
-          <aside className="space-y-4">
-          <section className="bg-canvas rounded-card border-hairline border p-5">
-            <h3 className="text-ink text-sm font-semibold">お客様とペット</h3>
-            <div className="mt-3 flex items-center gap-3"><span className="bg-action-soft text-action flex h-10 w-10 items-center justify-center rounded-pill font-semibold">{b.friend_name?.charAt(0) ?? '?'}</span><div>{b.friend_id ? <Link href={`/friends/detail?id=${encodeURIComponent(b.friend_id)}`} className="text-ink font-semibold hover:underline">{withHonorific(b.friend_name ?? '名前未設定', 'さま')}</Link> : <span className="text-ink font-semibold">{withHonorific(b.friend_name ?? '名前未設定', 'さま')}</span>}<p className="text-ink-faint text-xs">{b.friend_id ? 'LINEの友だち情報と来店履歴' : '電話受付のお客さま'}</p></div></div>
-            <DetailRow label="ペット">{detail?.customer.petName ?? '登録なし'}</DetailRow>
-            <DetailRow label="連絡先">{detail?.customer.phone ?? '登録なし'}</DetailRow>
-            {detail?.customer.tags.length ? <DetailRow label="タグ">{detail.customer.tags.map((tag) => tag.name).join('、')}</DetailRow> : null}
-            {detail?.customer.mileageBalance !== null && detail?.customer.mileageBalance !== undefined ? <DetailRow label="マイル">{formatNumber(detail.customer.mileageBalance)}</DetailRow> : null}
-          </section>
-          <Notice tone="warn" heading={<> <h3>当日 気をつけること</h3> </>}>
-
-            <p className="mt-3 text-xs">{detail?.previousHandover ?? '前回の申し送りはありません。'}</p>
-          </Notice>
-          <section className="bg-canvas rounded-card border-hairline border p-5">
-            <h3 className="text-ink text-sm font-semibold">つながる先</h3>
-            <div className="mt-3 space-y-2 text-xs"><p><Link href="/booking/menus" className="text-action font-semibold hover:underline focus-visible:underline">→ 予約設定</Link>　メニューと受付枠</p><p><Link href="/reminders" className="text-action font-semibold hover:underline focus-visible:underline">→ リマインダ</Link>　前日・開始前のお知らせ</p>{b.friend_id ? <p><Link href={`/chats?friend=${b.friend_id}`} className="text-action font-semibold hover:underline focus-visible:underline">→ 受信箱</Link>　この方とのやりとり</p> : null}<p><Link href="/mileage" className="text-action font-semibold hover:underline focus-visible:underline">→ マイル</Link>　来店時の付与</p></div>
-          </section>
-          <div className="bg-canvas rounded-card border-hairline border p-5">
-            <p className="text-ink-faint mb-2 text-xs">
-              {isLinked
-                ? '承認するとお客様のLINEに確定のお知らせが届きます。'
-                : 'LINEと結びついていないため、お客様への自動連絡はありません。'}
-            </p>
-            {canOperate ? <ActionButtons status={b.status} onAction={onAction} /> : null}
-            <Link
-              href={`/booking/bookings/detail?id=${encodeURIComponent(b.id)}`}
-              data-qa-open="TnDbq"
-              aria-label={`${b.friend_name ?? 'この予約'}の予約の詳細ページを開く`}
-              className="text-ink-secondary mt-3 inline-block text-xs underline"
-            >
-              予約の詳細ページを開く
-            </Link>
-          </div>
-          </aside>
-        </div>
-        {canOperate ? (
-          <div className="border-hairline sticky bottom-0 z-10 flex items-center justify-between gap-4 border-t bg-canvas px-6 py-3"><p className="text-ink-faint text-xs">{isLinked ? 'ここでの状態変更は、お客様のLINEにも自動で知らせます。' : 'LINEと結びついていないため、お客様への自動連絡はありません。'}</p><div className="flex gap-2"><Button onClick={() => onAction('cancel')}>キャンセル</Button><Button onClick={() => onAction('complete')}>来ていただきました にする</Button></div></div>
-        ) : null}
-      </aside>
-    </div>
-  )
 }

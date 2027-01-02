@@ -72,7 +72,9 @@ const EXISTING_V8_TOKENS: Record<string, string> = {
   '--tpl-rs-inv-ch-method': '142px',
   '--tpl-rs-inv-ch-status': '142px',
   '--tpl-rs-inv-ch-today': '62px',
-  '--tpl-rs-inv-ch-last': '122px',
+  '--tpl-rs-inv-ch-last': '142px',
+  '--tpl-rs-rsv-lc-source': '134px',
+  '--tpl-rs-rsv-lc-time': '122px',
   '--tpl-rs-inv-ch-unread': '92px',
 }
 
@@ -109,7 +111,7 @@ async function measureChannelColumnsAtContainerWidth(html: string, containerPx: 
 }
 
 describe('予約経路の連携表の狭いPC幅での画面内列幅調整（C11）', () => {
-  it('1024px幅（左メニュー開・表の器713px）で全7列と右端の操作「…」が枠内に収まり、1152・1440幅の列幅は変えない', async () => {
+  it('1024px幅（左メニュー開・表の器713px）で全7列と右端の操作「…」が枠内に収まり、どの幅でも時刻と「読めなかった」の数が重ならない', async () => {
     const { container } = render(<ChannelsBoard accountId="account-1" storeId="store-1" date="2026-10-02" canEdit />)
     await screen.findByText('Hot Pepper グルメ')
     const frame = container.querySelector('[data-table-presentation="channels"]') as HTMLElement
@@ -118,8 +120,9 @@ describe('予約経路の連携表の狭いPC幅での画面内列幅調整（C1
 
     // 1) 1024px 画面（左メニュー 240px＋余白を除いた表の親枠 713px）
     const narrowWidths = await measureChannelColumnsAtContainerWidth(frame.outerHTML, 713, 1024)
-    const minAutoBudgets = [140, 88, 130, 48, 100, 88, 56]
-    const minFixedFloors = [60, 88, 130, 48, 100, 88, 56]
+    const minAutoBudgets = [145, 88, 120, 48, 130, 88, 56]
+    // 「最後に届いた」は年月日と時刻（約118px）＋次の列とのすき間。
+    const minFixedFloors = [60, 88, 120, 48, 130, 88, 56]
 
     let fixedTotal = 0
     let autoMinimumTotal = 0
@@ -140,11 +143,18 @@ describe('予約経路の連携表の狭いPC幅での画面内列幅調整（C1
     })
     expect(fixedTotal + autoMinimumTotal).toBeLessThanOrEqual(713)
 
-    // 2) 1152px 画面（表の親枠 852px）と 1440px 画面（表の親枠 1140px）では合格済みの列幅（mVUo3）を一切変えない
+    // 2) 1152px 画面（表の親枠 852px）と 1440px 画面（表の親枠 1140px）では、時刻と件数の間を空けた列幅にする
     for (const [containerPx, viewportPx] of [[852, 1152], [1140, 1440]] as const) {
       const wideWidths = await measureChannelColumnsAtContainerWidth(frame.outerHTML, containerPx, viewportPx)
-      expect(wideWidths.slice(0, 6)).toEqual(['202px', '142px', '142px', '62px', '122px', '92px'])
+      expect(wideWidths.slice(0, 6)).toEqual(['202px', '142px', '142px', '62px', '142px', '92px'])
       expect(['', 'auto']).toContain(wideWidths[6])
+    }
+
+    // 3) 1115px 画面（表の親枠 815px）と、切り替わりの境目でも、時刻の列と操作の列を狭めすぎない
+    for (const containerPx of [815, 840, 841]) {
+      const px = (await measureChannelColumnsAtContainerWidth(frame.outerHTML, containerPx, containerPx + 300)).slice(0, 6).map(Number.parseFloat)
+      expect(px[4]).toBeGreaterThanOrEqual(130)
+      expect(containerPx - px.reduce((total, width) => total + (width || 145), 0)).toBeGreaterThanOrEqual(56)
     }
   })
 })

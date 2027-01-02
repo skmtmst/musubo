@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * 友だち追加時の配信の実行詳細の動作検証。
+ * 友だち追加URLの決まりの実行詳細の動作検証。
  * 失敗の帯は「何つ目で止まったか」／処理の名称は設定の言葉（種類が合うときだけ）／
  * もう一度実行は失敗の処理だけ／閲覧のみには出さない／顧客名が隠された記録はトークへ進ませない／戻り先に絞り込みを残す。
  */
@@ -14,7 +14,7 @@ vi.hoisted(() => {
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings/runs/detail',
+  usePathname: () => '/inflow-links/common/runs/detail',
   useSearchParams: () => new URLSearchParams('id=run-4&status=failed&pages=c2'),
 }))
 
@@ -151,7 +151,7 @@ describe('実行の詳細の画面（N43uVX）', () => {
   it('戻るは上の帯のパンくずで行い、一覧の絞り込みとページを残す', async () => {
     await render()
     expect(Array.from(host.querySelectorAll('a')).some((link) => link.textContent?.includes('実行結果へ'))).toBe(false)
-    expect(chrome.crumbs?.find((crumb) => crumb.label === '実行結果')?.href).toBe('/friend-add-settings/runs?status=failed&pages=c2')
+    expect(chrome.crumbs?.find((crumb) => crumb.label === '実行結果')?.href).toBe('/inflow-links/common/runs?status=failed&pages=c2')
   })
 
   it('「失敗した処理をもう一度」で再試行の口を呼ぶ', async () => {

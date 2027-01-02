@@ -338,7 +338,8 @@ export function useGuideEngine(accountId: string | null, summary: GuideSummary |
     /** 最初から始める時は見送りの記憶も消す（また1段目から案内する）。 */
     start: useCallback(() => { setSkipped(EMPTY_SKIPPED); commit(state.phase === 'active' ? 'advance' : 'start', guideAnchor(summary)?.key ?? null) }, [commit, summary, state.phase]),
     restart: useCallback(() => {
-      const connected = summary?.steps.some(step => step.key === 'accounts' && step.done)
+      /* つながっている LINEアカウントの段は並びに無い。残っているのは、まだつながっていない時だけ。 */
+      const connected = !summary?.steps.some(step => step.key === 'accounts' && !step.done)
       setSkipped(EMPTY_SKIPPED)
       /* 事前確認（A01）がまだなら、そこから始める。 */
       const precheck = scripted && connected && summary?.steps.some(step => step.key === 'precheck' && step.href && !step.done)

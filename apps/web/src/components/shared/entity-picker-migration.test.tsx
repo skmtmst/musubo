@@ -26,14 +26,14 @@ test('選ぶ欄は独立したボタンで開き、空の値も確定できる�
   expect(change).toHaveBeenCalledWith('')
 })
 
-test('札の×は窓を開かずその項目だけ外す。必須の選択は札とまとめて解除の両方で保護する', () => {
+test('札の×は窓を開かずその項目だけ外す。必須の選択は札とまとめて解除の両方で保護する', async () => {
   function Host() {
     const [value, setValue] = useState(['a', 'b'])
     return <EntityPickerField multiple label="配信先" noun="アカウント" value={value} onChange={setValue} items={[{ id: 'a', name: '本店', locked: true, folderId: null }, { id: 'b', name: '支店', folderId: null }]} />
   }
   render(<Host />)
   expect(screen.queryByRole('button', { name: '本店を外す' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '支店を外す' }))
+  fireEvent.click(await screen.findByRole('button', { name: '支店を外す' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.queryByText('支店')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '配信先：変更する' }))
@@ -77,4 +77,21 @@ test('外すがある欄は右端の印からも窓を開ける。使えない�
   view.rerender(<EntitySelect clearable kind="tag" aria-label="付けるタグ" value="tag-a" onChange={vi.fn()} options={options} />)
   fireEvent.click(mark())
   expect(screen.getByRole('dialog')).toBeTruthy()
+})
+
+test.each([false, true])('欄に入り切らない札は「+N」から全部の名前を開ける。変えられない時は外せない（変えられない=%s）', async (locked) => {
+  const names = Array.from({ length: 17 }, (_, index) => `見本タグ${index + 1}`)
+  const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200)
+  const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 90, height: 24, top: 0, left: 0, right: 90, bottom: 24 } as DOMRect)
+  const change = vi.fn()
+  render(<EntityPickerField multiple label="タグ" noun="タグ" value={names} onChange={change} canChangeNow={() => !locked} disabled={locked} items={names.map((name) => ({ id: name, name, folderId: null }))} />)
+  const more = await screen.findByRole('button', { name: /選択中のタグ（ほか\d+件）/ }) as HTMLButtonElement
+  expect(more.disabled).toBe(false)
+  fireEvent.click(more)
+  const dialog = await screen.findByRole('dialog', { name: '選択中のタグ' })
+  for (const name of names) expect(within(dialog).getByText(name)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: '見本タグ17を外す' }))
+  if (locked) expect(change).not.toHaveBeenCalled()
+  else expect(change).toHaveBeenCalledWith(names.slice(0, 16))
+  width.mockRestore(); rect.mockRestore()
 })

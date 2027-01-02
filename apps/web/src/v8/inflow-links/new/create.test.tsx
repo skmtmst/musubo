@@ -45,6 +45,9 @@ import { scrollMotion } from '@/components/shared/overlay-utils'
 
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 const posted: Array<Record<string, unknown>> = []
+/** 受付を始める時に送った中身。 */
+const updated: Array<Record<string, unknown>> = []
+let updateStatus = 200
 let createStatus = 200
 /** 先頭から順に使う発行の応答の状態。空なら createStatus。 */
 const createStatuses: number[] = []
@@ -83,6 +86,8 @@ beforeEach(() => {
   query.value = ''
   push.mockReset()
   posted.length = 0
+  updated.length = 0
+  updateStatus = 200
   createStatus = 200
   createStatuses.length = 0
   createHandler = null
@@ -97,7 +102,12 @@ beforeEach(() => {
       const status = createStatuses.shift() ?? createStatus
       if (status === 409) return json({ success: false, error: 'このrefコードは既に使われています' }, 409)
       const body = posted.at(-1)!
-      return json({ success: true, data: { ...saved, id: 'er-new', name: body.name, refCode: body.refCode } })
+      return json({ success: true, data: { ...saved, id: 'er-new', name: body.name, refCode: body.refCode, isActive: body.isActive } })
+    }
+    if ((method === 'PUT' || method === 'PATCH') && url.pathname === '/api/entry-routes/er-new') {
+      updated.push(JSON.parse(String(init?.body ?? '{}')))
+      if (updateStatus !== 200) return json({ success: false, error: 'conflict' }, updateStatus)
+      return json({ success: true, data: { ...saved, id: 'er-new', isActive: true } })
     }
     if (url.pathname === '/api/entry-routes') return listFails ? json({ success: false, error: 'unavailable' }, 503) : json({ success: true, data: [saved, ...listedRoutes] })
     if (url.pathname === '/api/broadcast-message-assets') return json({ success: true, data: [
@@ -193,6 +203,39 @@ describe('V8 友だち追加URLを作る', () => {
     expect(push).toHaveBeenCalledWith('/inflow-links?highlight=er-new')
   })
 
+  async function publishStopped() {
+    query.value = 'name=秋の店頭POP&ref=autumn-pop'
+    await mount()
+    fireEvent.click(screen.getByRole('switch', { name: '発行したらすぐ使えるようにする' }))
+    fireEvent.click(screen.getByRole('button', { name: /発行して URL を受け取る/ }))
+    await flush()
+    return screen.getByRole('dialog', { name: '公開オフで発行しました' })
+  }
+
+  it('公開オフで発行したら、URLと次の操作を出し、［受付を始める］でQRコードへ進む', async () => {
+    const dialog = await publishStopped()
+    expect((within(dialog).getByLabelText('発行したURL') as HTMLInputElement).value).toMatch(/\/r\/autumn-pop$/)
+    expect(within(dialog).getByRole('button', { name: '発行したURLをコピー' })).toBeTruthy()
+    // 読むだけの欄に「任意」は付けない。URLと［コピー］は同じ1行に置く。
+    expect(within(dialog).queryByText('任意')).toBeNull()
+    const row = within(dialog).getByLabelText('発行したURL').closest<HTMLElement>('[class*="issuedUrl"]')
+    expect(row?.contains(within(dialog).getByRole('button', { name: '発行したURLをコピー' }))).toBe(true)
+    fireEvent.click(within(dialog).getByRole('button', { name: '受付を始める' }))
+    await flush()
+    expect(updated).toEqual([{ isActive: true, expectedUpdatedAt: saved.updatedAt }])
+    expect(screen.getByRole('dialog', { name: '秋の店頭POP の QR コード' })).toBeTruthy()
+  })
+
+  it('公開オフのまま［一覧へ］で戻れ、先に変えられていた時は上書きせず知らせる', async () => {
+    updateStatus = 409
+    const dialog = await publishStopped()
+    fireEvent.click(within(dialog).getByRole('button', { name: '受付を始める' }))
+    await flush()
+    expect(within(dialog).getByText(/ほかの人が先にこのURLを変えています/)).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: '一覧へ' }))
+    expect(push).toHaveBeenCalledWith('/inflow-links?highlight=er-new')
+  })
+
   it('409 で返ると競合の帯を出し、違いを比べる窓は違う項目だけを並べ、最新を取り込んで直すで入力へ写す', async () => {
     createStatus = 409
     query.value = 'name=夏のInstagram投稿&ref=summer-ig'
@@ -207,7 +250,7 @@ describe('V8 友だち追加URLを作る', () => {
     await flush()
     const dialog = screen.getByRole('dialog', { name: '違いを比べる' })
     const rows = Array.from(dialog.querySelectorAll('tbody th')).map((cell) => cell.textContent)
-    expect(rows).toEqual(['フォルダ', '友だちになったら'])
+    expect(rows).toEqual(['フォルダ', 'この入口から来た人に届くもの'])
     expect(dialog.textContent).toContain('タグ「VIP」')
     fireEvent.click(within(dialog).getByRole('button', { name: /最新を取り込んで直す/ }))
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)) })

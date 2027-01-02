@@ -9,6 +9,7 @@ import Checkbox from '@/components/shared/checkbox'
 import { OptionMatch } from './combobox'
 import type { ComboboxOption } from './combobox'
 import MenuPortal from './menu-portal'
+import { searchText } from './search-text'
 import styles from './multi-select.module.css'
 import { isImeComposing } from './ime'
 import { joinDescribedBy, useFieldContext } from './field-context'
@@ -113,8 +114,8 @@ export default function MultiSelect({
   const overflowCount = selected.length - visibleChips.length
 
   const trimmed = query.trim()
-  const loweredQuery = trimmed.toLowerCase()
-  const matches = options.filter((option) => trimmed === '' || option.label.toLowerCase().includes(loweredQuery))
+  const loweredQuery = searchText(trimmed)
+  const matches = options.filter((option) => trimmed === '' || searchText(option.label).includes(loweredQuery))
   const enabled = matches.filter((option) => !option.disabled)
   const active = enabled.length === 0 ? undefined : enabled[Math.min(activeIndex, enabled.length - 1)]
   const activeMatchIndex = active ? matches.findIndex((option) => option.value === active.value) : -1

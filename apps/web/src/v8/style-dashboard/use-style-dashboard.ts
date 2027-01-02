@@ -80,7 +80,9 @@ export function useStyleDashboard(style: IndustryStyle) {
     setPressedView((prev) => (prev && prev.fromParam !== rawViewParam ? null : prev))
   }, [rawViewParam])
   const sessionView = selectedViews.get(sessionViewKey) ?? null
-  const rememberedView =
+  // 飲食店は開くたびに初期の「盤（時間×卓）」から始める。ほかの業種は端末に覚えた表示で開く。
+  const remembersView = style !== 'restaurant'
+  const rememberedView = !remembersView ? null :
     (sessionView && STYLE_CONFIG[style].views.some((v) => v.value === sessionView) ? sessionView : null) ??
     readRememberedDashboardView(viewKey, style)
   const view: DashboardView =
@@ -147,7 +149,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   const [busy, setBusy] = useState('')
   const [rosterId, setRosterId] = useState<string | null | undefined>(undefined)
   const [asideOpen, setAsideOpen] = useState(false)
-  const [floor, setFloor] = useState<RestaurantFloor | null>(null)
+  const [floors, setFloors] = useState<RestaurantFloor[] | null>(null)
   const [loadedAt, setLoadedAt] = useState<Date | null>(null)
 
   // 飲食だけは今の飲食の口（今日の予約・卓・知らせ）も読む。業種の口が無いときはここから組み立てる。
@@ -166,14 +168,14 @@ export function useStyleDashboard(style: IndustryStyle) {
   }, [params, pathname, router])
 
   const selectView = useCallback((next: DashboardView) => {
-    setSelectedViews((prev) => {
+    if (remembersView) setSelectedViews((prev) => {
       if (prev.get(sessionViewKey) === next) return prev
       const copy = new Map(prev)
       copy.set(sessionViewKey, next)
       return copy
     })
     setPressedView({ key: sessionViewKey, fromParam: rawViewParam, view: next })
-    if (viewKey && typeof window !== 'undefined') {
+    if (remembersView && viewKey && typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(viewKey, next)
       } catch {
@@ -181,7 +183,7 @@ export function useStyleDashboard(style: IndustryStyle) {
       }
     }
     setParam({ view: next === cfg.defaultView ? null : next })
-  }, [sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
+  }, [remembersView, sessionViewKey, viewKey, rawViewParam, setParam, cfg.defaultView])
 
   const staffId = staff === 'all' ? undefined : staff
   const compareParam = compare as 'previous' | 'last_year' | 'last_week'
@@ -278,11 +280,11 @@ export function useStyleDashboard(style: IndustryStyle) {
     return () => { active = false; controller.abort() }
   }, [accountId, rosterRow?.id, rosterRow?.reservationId, rosterRevision]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 飲食の「座席表」は今の座席の図（店の 1 枚目の図）を出す。
+  // 飲食の「座席表」は今の座席の図を出す。
   useEffect(() => {
     if (style !== 'restaurant' || view !== 'floor' || !accountId || !store.store) return
     let active = true
-    void reservationBoardApi.floors(accountId, store.store.id).then((r) => { if (active) setFloor(Array.isArray(r.data) ? r.data[0] ?? null : null) }).catch(() => { if (active) setFloor(null) })
+    void reservationBoardApi.floors(accountId, store.store.id).then((r) => { if (active) setFloors(Array.isArray(r.data) ? r.data : null) }).catch(() => { if (active) setFloors(null) })
     return () => { active = false }
   }, [style, view, accountId, store.store])
 
@@ -569,7 +571,7 @@ export function useStyleDashboard(style: IndustryStyle) {
   }
 
 
-  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floor, setFloor, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
+  return { cfg, router, pathname, params, tab, view, selectView, range, subTab, days, selectedAccountId, accountId, role, roleWrite, canWrite, rowWrite, rowLock, showingPrevious, previousAt, date, setDate, staff, setStaff, compare, setCompare, search, setSearch, data, setData, failed, setFailed, analytics, setAnalytics, analyticsFailed, setAnalyticsFailed, layout, layoutFailed, setLayout, applyPresentation, metricSelectionFallback, reloadPresentation, defaultMetrics: data?.kpis ?? fallback?.kpis ?? [], viewOpen, setViewOpen, closureOpen, setClosureOpen, phoneOpen, setPhoneOpen, reservationPreset, setReservationPreset, walkInOpen, setWalkInOpen, busy, setBusy, rosterId, setRosterId, asideOpen, setAsideOpen, floors, loadedAt, setLoadedAt, store, tables, courses, boardRevision, bumpBoardRevision, setParam, staffId, compareParam, load, loadAnalytics, cardDefaults, setCardDefaults, roster, setRoster, rosterRow, fallback, restaurantBand, today, preparing, openPayment, reload, asOf, hours, subtitle, openRow, version, run, bookingId, markVisit, futureVisitDialog: futureVisit.dialog, markNoShow, approve, undoVisit, checkoutRow, openCheckout, closeCheckout, saveCheckout, cancelRow, setCancelRow, refundRow, setRefundRow, resultRow, setResultRow, classRow, setClassRow, menuFor, confirmCancel, saveResult, testMode, setTestMode, alertAction, attend, reloadRoster: () => { setRosterRevision(value => value + 1); void load() }, KIND, saveClosure, addNew }
 }
 
 import { COMPARE } from './dashboard-options'

@@ -135,6 +135,8 @@ export default function BulkRunDialog<T>({ noun, runner, getId, getName, action,
     title={title}
     designWidth={560}
     busy={busy}
+    /* 実行し終えた後は、選んだフォルダを「保存していない変更」と数えない。 */
+    dirty={result ? false : undefined}
     tone={action.destructive && !result ? 'destructive' : 'default'}
     steps={<Steps label="まとめて操作の進み" currentKey={step} steps={[
       { key: 'choose', label: '操作を選ぶ', state: 'done' },

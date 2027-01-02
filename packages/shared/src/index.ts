@@ -16,6 +16,7 @@ export * from "./shipping-schedule";
 export * from "./form-layout";
 export * from "./customer-look";
 export * from "./customer-booking-preview";
+export * from "./customer-menu-preview";
 export * from "./setup-precheck";
 export * from "./flex-content";
 export * from "./tenant";
@@ -89,6 +90,7 @@ export * from './research-form.js';
 export * from './hq-delivery-templates.js';
 export * from './tap-extras.js';
 export * from "./fixed-friend-fields";
+export { HQ_COMMON_INTERPOLATIONS, hqCommonInterpolationToken } from './hq-common-interpolations.js';
 export * from './affiliate-bank.js';
 export * from './affiliate-statement-expiry.js';
 export * from './form-availability.js';
@@ -98,6 +100,7 @@ export * from './restaurant-external-links.js';
 
 export * from './jst-datetime.js';
 export * from './restaurant-followup.js';
+export * from './restaurant-followup-card.js';
 export * from './security-monitor.js';
 export * from './report-period.js';
 
@@ -158,8 +161,8 @@ export { lineMessagePreview } from './line-message-preview.js';
 export { HOURS_WEEKDAYS, HOURS_SERVICE_LABELS, emptyHoursWorkspace, hoursDateAdd, hoursWeekday, validHoursDate, hoursDateRange, hoursPeriodsProblem, effectiveOpeningDate, upcomingHolidayGroups } from './google-hours-workspace.js';
 export type { HoursWeekday, OpeningPeriod, OpeningWeek, OpeningDate, HolidayHoursRule, HoursServiceKind, HoursService, HoursWorkspace, HoursWorkspaceEvent, HoursWorkspaceData } from './google-hours-workspace.js';
 export { RESTAURANT_COURSE_PHOTO_LIMIT, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from './restaurant-course-photos.js';
-export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer, resolveRestaurantReservationAllergyNotice, snapshotAllergyOf, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_OTHER_MAX, RESTAURANT_RESERVATION_ALLERGY_CODES, restaurantReservationAllergiesNeedOptions, mergeRestaurantReservationAllergies, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, restaurantReservationAllergiesFromNote } from './restaurant-reservation-allergies.js';
-export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer, RestaurantReservationAllergyRejection, FriendAllergyReadStatus, AllergyNoticeSourceKind, AllergyNoticeSource, RestaurantReservationAllergyNoticeKind, RestaurantReservationAllergyNoticeInput, RestaurantReservationAllergyNotice } from './restaurant-reservation-allergies.js';
+export { validateRestaurantReservationAllergies, restaurantReservationAllergyLabels, pickRestaurantReservationAllergies, restaurantReservationAllergyAnswer, resolveRestaurantReservationAllergyNotice, reservationAllergyOrigin, customerAllergyAnswerItems, allergyAnswerCovered, snapshotAllergyOf, restaurantReservationOtherProblem, RESTAURANT_RESERVATION_OTHER_MAX, RESTAURANT_RESERVATION_ALLERGY_CODES, restaurantReservationAllergiesNeedOptions, mergeRestaurantReservationAllergies, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, restaurantReservationAllergiesFromNote } from './restaurant-reservation-allergies.js';
+export type { RestaurantReservationAllergy, RestaurantReservationAllergyAnswer, RestaurantReservationAllergyRejection, FriendAllergyReadStatus, AllergyNoticeSourceKind, AllergyNoticeSource, CustomerAllergyAnswer, ReservationAllergyOrigin, RestaurantReservationAllergyNoticeKind, RestaurantReservationAllergyNoticeInput, RestaurantReservationAllergyNotice } from './restaurant-reservation-allergies.js';
 export { CHAT_SUPPORT_STATUS, CHAT_SUPPORT_STATUS_ORDER, type ChatSupportStatus } from './chat-support-status.js';
 
 export * from './line-message-parts.js';

@@ -11,12 +11,11 @@ import { missingInputsReason } from '@/lib/required-input-reason'
 import { useFormErrors } from '@/lib/use-form-errors'
 import { storedStringList } from '@/lib/stored-json'
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Check } from 'lucide-react'
 import { CreatePage } from '@/components/templates/create-page'
-import PreviewLauncher from '@/components/templates/preview-launcher'
 import { CreateSummaryCard } from '@/components/templates/create-parts'
 import { usePageCrumbs, usePageTitle } from '@/components/shell/page-chrome'
 import PageResourceScope, { usePageResourceTask } from '@/components/shell/page-resource-scope'
@@ -40,6 +39,7 @@ import { uploadToMediaLibrary } from '@/components/shared/media-library-upload'
 import AllergyField from '@/components/shared/allergy-field'
 import { allergyValues, parseRestaurantCoursePhotos, readRestaurantCoursePhotos, type RestaurantCoursePhoto } from '@line-crm/shared'
 import CoursePhotos from './course-photos'
+import CustomerSample, { type CustomerSampleValue } from './customer-sample'
 import { COURSE_DURATION_BOOKING_REASON, courseDurationLabel } from './course-duration'
 import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import { TextField } from '@/components/shared/text-field'
@@ -54,13 +54,13 @@ import { datetimeLocalJstToUtcIso } from '@/lib/jst-datetime'
 import { canAdministerRole, useStaffRole } from '@/lib/staff-role'
 import { canEditFeature } from '@/lib/staff-capability'
 import { restaurantTestApi, type RestaurantMenuItem } from '@/lib/restaurant-test-api'
-import { MenuPaymentFields, PaymentConflictError, PaymentSideCard, PaymentUnconnectedSideCard, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
+import { MenuPaymentFields, PaymentConflictError, useMenuPayment } from '@/v8/booking-payments/public/menu-payment/index'
 import { emitGuideSignal, guideProcedureTotal } from '@/v8/onboarding/public/guide-overlay/index'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import styles from './edit.module.css'
 
 /*
- * ★V8 メニュー管理 › コース・単品の編集（修正案 f4bLF の mauOC）。1枚の編集ページ＋右の説明カード。
+ * ★V8 メニュー管理 › コース・単品の編集（修正案 f4bLF の mauOC）。1枚の編集ページ＋右にお客さまのスマホの見本。
  * 前の「追加・変更の窓」は消し、一覧の［変更］［メニューを追加する］はここへ来る。
  * 受け付ける指定：?id=<品目>（変更）・?store=<店舗>（追加）。
  * 送る形は前の窓と同じ（createMenu／updateMenu。価格変更は確認後に確定）。お支払いはコースだけ。
@@ -70,6 +70,17 @@ import styles from './edit.module.css'
 type Period = 'lunch' | 'dinner' | 'both'
 type Draft = { category: string; duration: string; kind: 'course' | 'a_la_carte'; name: string; price: string; period: Period; effectiveAt: string; allergens: string[]; description: string; imageMediaId: string | null; photos: RestaurantCoursePhoto[]; status: 'draft' | 'active' }
 const LIST_HREF = '/restaurant-test/menu'
+const DESCRIPTION_EXAMPLE = '例：前菜・お造り・焼き物・デザートなど全8品。2名さまから承ります。'
+
+/** お支払いの「？」。つないでいない店で何が出るかと、お客さまの進み方をまとめて伝える。 */
+function PaymentHelp({ saved }: { saved: boolean }) {
+  return <HelpTip label="お支払いの説明" block>
+    <p className="text-caption">先払いのときは、予約の 5 段目に「お支払い」が出て、Stripe の支払いページへ進みます。払い終わると予約が決まります。払われないと仮の予約は取り消します。</p>
+    <p className="text-caption">{saved
+      ? 'お支払いをつないでいないときは、この欄に「お支払いをつなぐ」の案内が出ます。つなぐと、コースごとに先払いを選べます。'
+      : '保存すると、このページにお支払いの欄が出ます。つないでいないときは、その欄の「お支払いをつなぐ」からつなぐと、コースごとに先払いを選べます。'}</p>
+  </HelpTip>
+}
 const COURSE_DURATION_MINUTES = Array.from({ length: 12 }, (_, index) => (index + 1) * 30)
 
 function durationOption(minutes: number) {
@@ -396,12 +407,16 @@ function MenuEditBody() {
     }
   }
 
-  const side = useMemo(() => (
-    <div className={styles.side}>
-      {course ? <PaymentUnconnectedSideCard unit="コース" saved={Boolean(editing)} /> : null}
-      <PaymentSideCard title="お客さまの見え方">予約の 5 段目に「お支払い」が出て、Stripe の支払いページへ進みます。払い終わると予約が決まります。払われないと仮の予約は取り消します。</PaymentSideCard>
-    </div>
-  ), [course, editing])
+  const phoneValue: CustomerSampleValue = {
+    kind: draft.kind, name: draft.name.trim() || (course ? 'コースの名前' : 'メニューの名前'),
+    price: draft.price !== '' && Number.isFinite(Number(draft.price)) ? Number(draft.price) : null,
+    description: draft.description.trim() || null,
+    durationMinutes: course && draft.duration !== '' && !durationError ? Number(draft.duration) : null,
+    servicePeriods: draft.period === 'both' ? ['lunch', 'dinner'] : [draft.period],
+    allergens: draft.allergens,
+  }
+  const phonePhotos = course ? draft.photos : draft.imageMediaId ? [{ mediaId: draft.imageMediaId, x: 50, y: 50 }] : []
+  const phone = <CustomerSample key={contextKey} accountId={storeAccountId} storeName={storeIdentity?.name ?? ''} value={phoneValue} photos={phonePhotos} />
 
   if (!selectedAccountId) return <PageLoadFrame title={title}>{<ListState kind="empty" title="アカウントを選択してください。" />}</PageLoadFrame>
   if (state === 'loading') return <PageLoadFrame title={title}>{<ListState kind="loading" title="メニューを読み込んでいます" />}</PageLoadFrame>
@@ -446,9 +461,9 @@ function MenuEditBody() {
         readOnly={!canEdit}
         title={title}
         help={<>コースと単品の名前・値段・提供時間・アレルギーと、お支払いの方法を決めます。価格変更は確認して保存すると確定します。</>}
-        preview={side}
-        previewSurface="plain"
-        previewToggle={<PreviewLauncher title="お支払いの説明" label="お支払いの説明を見る">{side}</PreviewLauncher>}
+        preview={phone}
+        previewLabel="お客さまの見え方を見る"
+        previewTitle="お客さまの見え方"
         destructive={editing ? <Button variant="text" textTone="danger" lockedReason={editLock} onClick={() => { if (!canEdit) return; setConfirmationScope(currentConfirmationScope); setConfirmedRevision(editing.confirmation_revision); setError(null); setDeleting(true) }} disabled={!canEdit || busy || menuConflict}>削除する</Button> : undefined}
         footerActions={<>
           <Button onClick={() => { writeGuideDraft(guideCourseKey, null); router.push(LIST_HREF) }} disabled={busy}>キャンセル</Button>
@@ -493,22 +508,10 @@ function MenuEditBody() {
             </SettingsFormRow>
             {durationMissingNotice}
           </Card>
-          {course ? <CoursePhotos key={JSON.stringify([storeAccountId, editing?.id])} accountId={storeAccountId}
-            photos={draft.photos} disabled={busy} error={imageError} onChange={photos => {
-              setImageError(null)
-              setDraft(current => ({ ...current, photos, imageMediaId: photos[0]?.mediaId ?? null }))
-            }} /> : null}
           <Card variant="form" gap="normal">
-            <SettingsFormRow layout="columns" columns={3}>
-              {!course && deliveryOn ? <Field label="分類" required error={fields.error('category') ?? undefined} note="デリバリーの画面で、料理を分けて出します。お酒はデリバリーに出しません"><SaveErrorField names={['category', 'draft.category']}><span {...fields.bind('category')}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '分類を選ぶ', disabled: true }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></span></SaveErrorField></Field> : null}
-              {periodField}
-
-              <Field label={editing ? '新しい価格の開始日時' : '価格の開始日時'} htmlFor="rs-menu-effective">
-                <SaveErrorField names={['effectiveAt', 'draft.effectiveAt', 'effective_at', 'draft.effective_at']}><DateTimeField id="rs-menu-effective" aria-label={editing ? '新しい価格の開始日時' : '価格の開始日時'} value={draft.effectiveAt} onChange={(next) => setDraft({ ...draft, effectiveAt: next })} /></SaveErrorField>
-              </Field>
-            </SettingsFormRow>
-            <Field label="メニューの説明" htmlFor="rs-menu-description" note="2,000文字まで">
-              <SaveErrorField names={['description', 'draft.description']}><TextArea id="rs-menu-description" aria-label="メニューの説明" rows={3} maxLength={2000} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} /></SaveErrorField>
+            <CardHeader size="stacked" title="お客さまへの説明" />
+            <Field label="メニューの説明" htmlFor="rs-menu-description" note="お客さまがメニューを押すと出ます。コースの内容・品数・何名から、などを書けます（2,000文字まで）">
+              <SaveErrorField names={['description', 'draft.description']}><TextArea id="rs-menu-description" aria-label="メニューの説明" rows={4} maxLength={2000} placeholder={DESCRIPTION_EXAMPLE} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} /></SaveErrorField>
             </Field>
             {!course ? <Field label="メニューの画像" error={imageError ?? undefined}>
               <MediaSlot title="画像を追加" accept="image/png,image/jpeg,image/gif,image/webp" maxBytes={10 * 1024 * 1024}
@@ -527,12 +530,27 @@ function MenuEditBody() {
                 onSelect={media => { setImageError(null); setDraft(current => ({ ...current, imageMediaId: media.id })); setMediaName(media.filename) }}
                 onRemove={() => { setImageError(null); setDraft(current => ({ ...current, imageMediaId: null })) }} />
             </Field> : null}
+          </Card>
+          {course ? <CoursePhotos key={JSON.stringify([storeAccountId, editing?.id])} accountId={storeAccountId}
+            photos={draft.photos} disabled={busy} error={imageError} onChange={photos => {
+              setImageError(null)
+              setDraft(current => ({ ...current, photos, imageMediaId: photos[0]?.mediaId ?? null }))
+            }} /> : null}
+          <Card variant="form" gap="normal">
+            <SettingsFormRow layout="columns" columns={3}>
+              {!course && deliveryOn ? <Field label="分類" required error={fields.error('category') ?? undefined} note="デリバリーの画面で、料理を分けて出します。お酒はデリバリーに出しません"><SaveErrorField names={['category', 'draft.category']}><span {...fields.bind('category')}><Select aria-label="分類" size="full" value={draft.category} onChange={(value) => setDraft({ ...draft, category: value })} options={[{ value: '', label: '分類を選ぶ', disabled: true }, ...MENU_CATEGORIES.map((value) => ({ value, label: value }))]} /></span></SaveErrorField></Field> : null}
+              {periodField}
+
+              <Field label={editing ? '新しい価格の開始日時' : '価格の開始日時'} htmlFor="rs-menu-effective">
+                <SaveErrorField names={['effectiveAt', 'draft.effectiveAt', 'effective_at', 'draft.effective_at']}><DateTimeField id="rs-menu-effective" aria-label={editing ? '新しい価格の開始日時' : '価格の開始日時'} value={draft.effectiveAt} onChange={(next) => setDraft({ ...draft, effectiveAt: next })} /></SaveErrorField>
+              </Field>
+            </SettingsFormRow>
             <Field label="アレルギー">
               <SaveErrorField names={['allergens', 'draft.allergens']}><AllergyField accountId={storeAccountId} value={JSON.stringify(draft.allergens)} onChange={value => setDraft(current => ({ ...current, allergens: allergyValues(value) }))} /></SaveErrorField>
             </Field>
             <p className={styles.note}>{editing
               ? `価格を変える場合は保存時に確認します。開始日時を空欄にすると保存後すぐに反映します。現在の価格は${formatYen(editing.price)}です。`
-              : '追加したメニューは予約台帳で使います。説明と画像は管理画面で確認できます。'}</p>
+              : '公開すると、お客さまのメニューに出ます。コースは、予約のコース選びにも出ます。'}</p>
           </Card>
           {!course && deliveryOn && storeAccountId ? <MenuDeliveryCard accountId={storeAccountId} menuId={editing?.id ?? null} alcohol={draft.category === 'お酒'} /> : null}
         </>) : (
@@ -543,8 +561,6 @@ function MenuEditBody() {
             ...(editing?.pendingPrice != null ? [{ label: '変更予定の価格', value: formatYen(editing.pendingPrice) }] : []),
             { label: '提供時間', value: editing ? periodLabel(storedStringList(editing.service_periods_json)) : emptyValue('unknown') },
             { label: '所要時間', value: editing ? courseDurationLabel(editing) : emptyValue('unknown') },
-            { label: '説明', value: draft.description || emptyValue('unconfigured') },
-            { label: '画像', value: draft.imageMediaId ? (mediaName || '画像名を確認中') : emptyValue('unconfigured') },
             { label: 'アレルギー', value: draft.allergens.join('、') || emptyValue('unconfigured') },
             { label: '変更後の価格の開始日時', value: editing?.pendingEffectiveAt ? polishFormatDateTime(new Date(editing.pendingEffectiveAt)) : emptyValue('unconfigured') },
           ]} />
@@ -552,10 +568,10 @@ function MenuEditBody() {
         )}
         {course && editing ? (
           <Card variant="form" gap="normal">
-            <CardHeader size="stacked" title="お支払い" help={<HelpTip label="お支払いの説明">先払いのときは、予約の最後に Stripe の支払いページへ進みます。</HelpTip>} />
+            <CardHeader size="stacked" title="お支払い" help={<PaymentHelp saved />} />
             <MenuPaymentFields state={payment} name="course" price={draft.price === '' ? editing.price : Number(draft.price)} people={1} readOnly={!canSetPayment} />
           </Card>
-        ) : course && canEdit ? <p className={styles.note}>お支払いの方法は、コースを追加したあとにこのページで決められます。</p> : null}
+        ) : course && canEdit ? <div className={styles.noteRow}><p className={styles.note}>お支払いの方法は、コースを追加したあとにこのページで決められます。</p><PaymentHelp saved={false} /></div> : null}
       </CreatePage>
       <ConfirmDialog open={deleting && confirmationScope === currentConfirmationScope} title="このメニューを削除しますか？" description={`「${editing?.name ?? ''}」を削除します。予約や設定で使われていないメニューだけ削除できます。元に戻せません。`}
         confirmLabel="削除する" destructive busy={busy} onCancel={() => setDeleting(false)} error={error || undefined} onSuccess={() => setDeleting(false)} onConfirm={() => confirmationScope === JSON.stringify([confirmationVersion.current.key, confirmationVersion.current.generation]) ? remove() : confirmScopeMismatch()}><OperationTargetSummary accounts={[{ id: selectedAccountId ?? '' }]} store={{ id: storeId ?? '', name: storeIdentity?.accountId === selectedAccountId && storeIdentity.id === storeId ? storeIdentity.name : null }} /></ConfirmDialog>

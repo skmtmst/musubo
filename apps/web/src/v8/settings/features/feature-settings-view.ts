@@ -41,7 +41,7 @@ export function applyItemOrder(groups: FeatureGroup[], itemOrder: MenuItemOrder)
     /*
      * 保存に無い項目（あとから足した・別の組から移した項目）は、末尾ではなく
      * 定義で前にいた項目のうしろへ入れる。左メニュー（lib/menu の applyItemOrder）と同じ決まりにして、
-     * 並びを保存したことがある店でも「友だち追加URL」が「友だち追加時」のすぐ下に出るようにする。
+     * 並びを保存したことがある店でも「友だち追加URL」が「友だち追加URLの決まり」のすぐ下に出るようにする。
      */
     const saved = new Set(sorted)
     const result = [...sorted]

@@ -172,7 +172,8 @@
 .statRow dt { flex: 1 1 0; color: var(--color-ink-secondary); }
 .statRow dd { margin: 0; color: var(--color-ink); font-weight: 600; }
 
-/* 質問の箱：余白14・間10。問の番号の前に並びを変える印。 */
+/* 質問の箱。並びを変える印は箱の左の余白に置き、問の番号と下の欄の左端をそろえる。 */
+.question > .toggleRow { position: relative; }
 .question {
   display: flex; flex-direction: column; gap: var(--tpl-te-url-gap); width: 100%;
   padding: var(--tpl-body-pad);
@@ -180,7 +181,7 @@
   outline: 1px solid var(--card-edge); outline-offset: -1px;
   box-shadow: var(--card-shadow);
 }
-.grip { display: inline-flex; align-items: center; padding: 0; border: 0; background: transparent; color: var(--color-ink-faint); cursor: pointer; }
+.grip { position: absolute; left: calc(var(--tpl-body-pad) * -1); display: inline-flex; align-items: center; justify-content: center; width: var(--tpl-body-pad); padding: 0; border: 0; background: transparent; color: var(--color-ink-faint); cursor: pointer; }
 .grip:disabled { cursor: not-allowed; opacity: var(--polish-disabled-opacity); }
 .grip:focus-visible { outline: var(--tpl-te-focus) solid var(--color-focus-ring); outline-offset: var(--tpl-te-focus); }
 .questionNo { color: var(--color-ink); font-size: var(--text-caption); font-weight: 700; line-height: var(--tpl-text-sm-lh); }

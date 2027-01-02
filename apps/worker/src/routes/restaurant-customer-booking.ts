@@ -7,7 +7,7 @@ import { restaurantWriteFollowups } from '../services/restaurant-write-followups
 import { restaurantRequestD1 } from '../services/restaurant-request-d1.js';
 import { refreshedDiningSnapshot } from '../services/restaurant-dining-snapshot.js';
 import {accountCustomerLook} from '../services/customer-look.js';
-import { ALLERGY_TEXT_MAX, sameAllergen, mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
+import { ALLERGY_TEXT_MAX, classifyAllergy, sameAllergen, mergeRestaurantReservationAllergies, restaurantReservationAllergiesFromNote, restaurantReservationAllergyLabels, sameRestaurantReservationAllergyAnswer, restaurantReservationAllergiesNoneWithOthers, restaurantReservationAllergyShapeOk, validateRestaurantReservationAllergies, RESTAURANT_RESERVATION_ALLERGY_CODES, type RestaurantReservationAllergy, type RestaurantReservationAllergyRejection } from '@line-crm/shared';
 import { reservationAllergyProjection, validateReservationAllergies } from '../services/restaurant-reservation-allergies.js';
 import { accountAllergyOptions } from '../services/allergy-options.js';
 import { readRestaurantCustomerReservationForm,RestaurantReservationFormError } from '../services/restaurant-reservation-form.js';
@@ -559,6 +559,10 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
         customer_version: row.customer_version + 1,
         hold_expires_at: null,
       };
+      // だれの答えかは、値が変わったかではなく、お客さまが答えを送ったかで決める（お店が足した物と同じ答えもお客さまの答え）。
+      const saidAllergies = requestedAllergies?.ok ? requestedAllergies.values.map(item => item.value) : typeof b.allergyNote === 'string' ? customerDetailValue(b.allergyNote) : null;
+      const answeredAllergies = action === 'confirm' && (classifyAllergy(saidAllergies).state !== 'unset' || next.allergy_note !== row.allergy_note)
+        ? { by: 'customer' as const, row, next, said: saidAllergies } : null;
       const birthdayEnabled = action === 'confirm' && form?.definition.fields.find((field) => field.id === 'birthday')?.enabled !== false;
       const rawBirthday = birthdayEnabled && typeof b.customerBirthday === 'string' ? b.customerBirthday.trim() : '';
       let birthdayWrite: { fieldId: string; value: string } | null = null;
@@ -576,7 +580,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
       // リンクの補完・送信用SQLの組み立ては、空き・コース・席・入力の検査後だけ。
       const confirmation=action==='confirm'?await prepareRestaurantConfirmation(db,{
         accountId:self.accountId,storeId:store.id,storeName:store.name,timezone:store.timezone,
-        reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,
+        reservationId:row.id,version:next.customer_version,startsAt:starts,guestCount:count,to:self.uid,courseName:row.course_name,
       },confirmationContext):null;
       const commit = capacity ? (statements: D1PreparedStatement[]) => capacity.commit(statements, rulesGuard ? [rulesGuard] : []) : db.batch.bind(db);
       const results = await commit([
@@ -596,7 +600,7 @@ for (const action of ['confirm', 'cancel', 'reschedule'] as const) {
             next.customer_phone,
             next.customer_name,next.allergy_note,
             ...(mergedAllergies && action === 'confirm' ? [JSON.stringify(mergedAllergies)] : []),
-            courseId, ...(action==='cancel'?[]:[refreshedDiningSnapshot(row.dining_snapshot_json,{allergy_note:next.allergy_note,guest_count:count,course_id:courseId},action==='confirm' && next.allergy_note!==row.allergy_note),courseId,store.id]),
+            courseId, ...(action==='cancel'?[]:[refreshedDiningSnapshot(row.dining_snapshot_json,{allergy_note:next.allergy_note,guest_count:count,course_id:courseId},answeredAllergies),courseId,store.id]),
             row.id,
             self.uid,
             b.expectedVersion,

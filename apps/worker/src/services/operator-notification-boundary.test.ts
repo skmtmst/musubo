@@ -100,6 +100,7 @@ describe('N-327 #663 運用者通知の境界 — 受信者と鍵', () => {
       executionMode: 'automatic',
     });
     expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
   });
 
   it('停止中の LINE アカウントの鍵では送らない', async () => {
@@ -110,6 +111,7 @@ describe('N-327 #663 運用者通知の境界 — 受信者と鍵', () => {
       executionMode: 'automatic',
     });
     expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
   });
 
   it('回収のとき、積んだ後で無効になった受信者へは送らない', async () => {
@@ -121,6 +123,7 @@ describe('N-327 #663 運用者通知の境界 — 受信者と鍵', () => {
       `SELECT status, error_code FROM notification_deliveries WHERE id = 'delivery-1'`,
     ).get() as { status: string; error_code: string | null };
     expect(pushMessageWithRequestId).not.toHaveBeenCalled();
+    expect(sendOperationEmail).not.toHaveBeenCalled();
     expect(row.status).toBe('excluded');
     expect(row.error_code).toBe('staff_not_available');
   });

@@ -187,7 +187,7 @@ export default function SupportMarkRulesPanel({
     setFailure(null)
     setTouched(false)
     ruleKeyRef.current = crypto.randomUUID()
-  })
+  }, 'switch')
 
   const openEdit = (rule: SupportMarkAutomationRule) => guard.guarded(() => {
     const next = draftOf(rule)
@@ -196,7 +196,7 @@ export default function SupportMarkRulesPanel({
     setDraft(next)
     setFailure(null)
     setTouched(false)
-  })
+  }, 'switch')
 
   const save = async () => {
     if (!accountId || !markId || errors.length > 0) return
@@ -416,7 +416,7 @@ export default function SupportMarkRulesPanel({
           >このルールを動かす</Checkbox></SaveErrorField>
 
           <div className={styles.formActions}>
-            <Button onClick={() => guard.guarded(() => { setEditingId(null); setFailure(null) })} disabled={saving}>
+            <Button onClick={() => guard.guarded(() => { setEditingId(null); setFailure(null) }, 'close')} disabled={saving}>
               キャンセル
             </Button>
             <Button
@@ -446,7 +446,7 @@ export default function SupportMarkRulesPanel({
         error={failure?.message} onSuccess={() => setPendingArchive(null)} onConfirm={() => archive()}
         onCancel={() => { if (!saving) setPendingArchive(null) }}
       ><OperationTargetSummary accounts={[{ id: pendingArchive?.accountId ?? '' }]} externalTarget={{ label: '対応マーク', name: pendingArchive?.markName }} /></ConfirmDialog>
-      <UnsavedLeaveDialog subject="自動変更ルールへの変更" open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
+      <UnsavedLeaveDialog subject="自動変更ルールへの変更" action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
     </section></SaveErrorScope>
   )
 }

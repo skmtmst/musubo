@@ -6,7 +6,6 @@ import { Settings2 } from 'lucide-react'
 import type { RestaurantTableAssignmentSettings } from '@line-crm/shared'
 import Button from '@/components/shared/button'
 import Notice from '@/components/shared/notice'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { isSaveConflict } from '@/components/shared/save-conflict'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
 import { ToggleField } from '@/components/shared/toggle'
@@ -101,6 +100,6 @@ export default function TableAutoAssignmentDialog({ accountId, storeId, canEdit,
       <Notice tone="warn" appearance="caution">ほかのグルメサイトからの予約と、席が重複する（ダブルブッキング）場合がありますので、ご留意ください。</Notice>
     </RsDialog>
     <UnsavedLeaveDialog open={guard.leaveTarget !== null} subject="自動配席の変更" onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} />
-    <ConfirmDialog open={confirmClose} title="保存していない変更があります" description="自動配席の変更を保存せずに閉じますか？" primaryAction="cancel" confirmLabel="保存せずに閉じる" cancelLabel="編集を続ける" onConfirm={onClose} onCancel={() => setConfirmClose(false)} />
+    <UnsavedLeaveDialog open={confirmClose} action="close" subject="自動配席の変更" onConfirm={onClose} onCancel={() => setConfirmClose(false)} />
   </></SaveErrorScope>
 }

@@ -63,12 +63,12 @@
 }
 
 /*
- * ★V8 会話の行（XqSvX「会話 …」）：内側 上下12・左右16、顔34と文の間10、
+ * ★V8 会話の行（XqSvX「会話 …」）：内側 上下12・左16・右12、顔34と文の間8、
  * 名前・内容・札の段の間2、内容は13pxの1行で省略、経路は枠だけの小さな札、
  * 担当の前の丸い頭文字は置かない。互換経路は今までどおり。
  */
 :global(:root) .rowInner {
-  gap: var(--tpl-inbox-row-gap);
+  gap: var(--space-8);
 }
 
 :global(:root) .unreadDot {
@@ -101,7 +101,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  gap: var(--space-8);
+  gap: var(--space-6);
 }
 
 :global(:root) .rowMain {
@@ -137,13 +137,6 @@
 
 :global(:root) .rowAssigneeMark {
   display: none;
-}
-
-/* 一覧の列の幅：PC 幅では 340〜372 の間で、3つの列の幅の 32%（1440 で絵の 372）。 */
-@media (min-width: 1024px) {
-  :global(:root) .listCol {
-    width: clamp(var(--tpl-inbox-list-w-min), var(--tpl-inbox-list-w-ratio), var(--tpl-inbox-list-w));
-  }
 }
 
 /* 状態の切り替えの件数（絵 XqSvX「状態」の「数」：11/600・薄い字・文字との間4）。 */

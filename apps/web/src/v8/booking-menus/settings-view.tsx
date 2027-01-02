@@ -1,5 +1,7 @@
 'use client'
 
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+
 import BookingSetupGuide from './setup-guide'
 import { bookingSetupReadiness } from './setup-readiness'
 import { PreviewFirst } from '@/components/templates/preview-first'
@@ -12,7 +14,6 @@ import PreviewLauncher from '@/components/templates/preview-launcher'
 import { notifyToast } from '@/components/shared/toast'
 import Button from '@/components/shared/button'
 import PermissionGatedButton from '@/components/shared/permission-gated-button'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { Tabs } from '@/components/shared/tabs'
 import { V8TabEditContext, AccountIcon, StateCard } from './tabs/shared'
 import styles from './settings.module.css'
@@ -52,13 +53,7 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
             )} </PreviewFirst>
   </>
 
-  return (
-    <V8TabEditContext.Provider value={registerTabEdit}>
-      <CreatePage
-        boardId={tab === 'menus' && !canEditMenus ? 'C9fv7A' : tabNode}
-        dirty={false}
-        readOnly={Boolean(accountId && tabReadOnly)} title={restaurantPassesOnly ? <>回数券・月謝</> : <>予約設定</>}
-        help={restaurantPassesOnly ? (
+  const help = restaurantPassesOnly ? (
           <>回数券や月謝を作り、店頭のお会計や予約で使えるようにします</>
         ) : (
           <>
@@ -68,8 +63,8 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
             その時間は自動で LINE の予約受付から外れます（いまの作りでできます）。
             Google カレンダーに書き出せない入り口は、予約通知メールを取り込みアドレスへ転送して読み取ります（見本のメールがそろった媒体から順に）。</> : null}
           </>
-        )}
-        tabs={restaurantPassesOnly ? undefined : <>
+        )
+  const tabs = restaurantPassesOnly ? undefined : <>
           {accountId && (canEditMenus || canEditSettings) ? <div className={styles.setupGuide}><BookingSetupGuide key={accountId} tab={tab}
             ready={bookingSetupReadiness({ menus, staff, settings, menusStatus, staffStatus, settingsStatus })}
             failed={[menusStatus, staffStatus, settingsStatus].includes('error')}
@@ -81,10 +76,22 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
                 current: item.key === tab,
                 onClick: () => requestTab(item.key),
               }))}
-            /></>}
+            /></>
+  const title = restaurantPassesOnly ? <>回数券・月謝</> : <>予約設定</>
+  const readOnly = Boolean(accountId && tabReadOnly)
+  /* 回数券・月謝は入力の画面ではなく一覧なので、頭・道具・表を一覧の型で出す。 */
+  const passes = accountId && tab === 'passes'
+    ? <PassesTabV8 accountId={accountId} canEdit={canEditSettings} heading={{ boardId: tabNode, title, help, tabs, readOnly }} />
+    : null
 
-
-        actions={tab === 'passes' ? <PermissionGatedButton allowed={canEditSettings} variant="primary" href="/booking/passes/new">回数券・月謝を作る</PermissionGatedButton> : undefined}
+  return (
+    <V8TabEditContext.Provider value={registerTabEdit}>
+      {passes ?? <CreatePage
+        boardId={tab === 'menus' && !canEditMenus ? 'C9fv7A' : tabNode}
+        dirty={false}
+        readOnly={readOnly} title={title}
+        help={help}
+        tabs={tabs}
         hidePreviewWhenNarrow
         preview={tab === 'payments' && accountId && !paymentsWide ? <PaymentsSideV8 accountId={accountId} menus={menus} connected={paymentsConnected} /> : withoutPreview ? undefined : previewContent}
         previewToggle={tab === 'payments' && accountId && !paymentsWide ? (
@@ -200,8 +207,6 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
               />
             ) : tab === 'photos' ? (
               <PhotosTabV8 key={accountId} accountId={accountId} canEditMenus={canEditMenus} canEditSettings={canEditSettings} onSaved={reloadCore} inFlightSaves={inFlightPhotoSavesRef.current} />
-            ) : tab === 'passes' ? (
-              <PassesTabV8 accountId={accountId} canEdit={canEditSettings} />
             ) : tab === 'payments' ? (
               <PaymentsTabV8 accountId={accountId} canEdit={canEditSettings} onConnectedChange={setPaymentsConnected} />
             ) : (
@@ -216,16 +221,12 @@ export default function BookingSettingsView({ accountId, tab, restaurantPassesOn
                 inFlightAssignAccounts={inFlightChannelAssignAccountsRef.current}
               /></>
             )}
-      </CreatePage>
+      </CreatePage>}
 
       {/* タブをまたぐときの破棄確認（タブ内のデータは外れると消える）。 */}
-      <ConfirmDialog
+      <UnsavedLeaveDialog
         open={switchTarget !== null}
-        title={`${tabEdit?.subject ?? '変更'}を捨てて移りますか？`}
-        description="保存していない変更は消えます。"
-        confirmLabel="捨てて移る"
-        cancelLabel="編集に戻る"
-        primaryAction="cancel"
+        action="switch" subject={tabEdit?.subject ?? '変更'}
         onCancel={() => setSwitchTarget(null)}
         onConfirm={confirmSwitch}
       />

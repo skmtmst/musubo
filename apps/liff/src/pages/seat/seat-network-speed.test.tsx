@@ -14,7 +14,7 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
  const booking={id:'booking',storeId:'store',startsAt:dates[1]+'T09:00:00Z',endsAt:dates[1]+'T11:00:00Z',guestCount:2,status:'confirmed',version:1,holdExpiresAt:null,note:null,customerPhone:null,seatType:'table'};
  const paths:string[]=[];
  setLiffContext({liffId:'liff',lineUserId:'fixture',idToken:'fixture'});
- window.history.replaceState(null,'','/o?page=restaurant&token=entry'+(mine?'&view=mine':''));
+ window.history.replaceState(null,'','/o?page=restaurant&token=entry&guestCount=2'+(mine?'&view=mine':''));
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
   const url=new URL(String(input),window.location.origin);paths.push(url.pathname);
   if(url.pathname==='/api/liff/restaurant/link/entry'){
@@ -29,7 +29,7 @@ it.each([{mine:false,cancel:false},{mine:true,cancel:false},{mine:true,cancel:tr
   if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
   throw new Error('Unexpected request '+url.pathname);
  }));
- render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry'+(mine?'&view=mine':'')]}><SeatReserve/></MemoryRouter>);
+ render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry&guestCount=2'+(mine?'&view=mine':'')]}><SeatReserve/></MemoryRouter>);
  if(mine)await screen.findByText(cancel?'2名・予約済み':'これからのご予約はありません。');else await screen.findByRole('radio',{name:'18:00 空きあり'});
  expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toHaveLength(1);
  if(cancel){
@@ -53,7 +53,7 @@ it.each(['warm','initial-failed','other-account'])('先行取得 %s で確認を
  const data={success:true as const,data:{id:'store',name:'見本の店',timezone:'Asia/Tokyo',initial:{dates:[],courses:[],availability:[],bookings:[],mineOnly:true as const,cancelDeadlineMinutesBefore:60}}};
  const paths:string[]=[];
  setLiffContext({liffId:'liff',lineUserId:'fixture',idToken:'fixture'});
- window.history.replaceState(null,'','/o?page=restaurant&token=entry&view=mine');
+ window.history.replaceState(null,'','/o?page=restaurant&token=entry&guestCount=2&view=mine');
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
   const url=new URL(String(input),window.location.origin);paths.push(url.pathname);
   if(url.pathname==='/api/liff/restaurant/link/entry')return Response.json(data);
@@ -62,7 +62,7 @@ it.each(['warm','initial-failed','other-account'])('先行取得 %s で確認を
   if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
   throw new Error('Unexpected request '+url.pathname);
  }));
- render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry&view=mine']}><SeatReserve accountName="見本の店" initialPrefetch={{liffId:mode==='other-account'?'other':'liff',path:restaurantLinkPath('entry',{guestCount:2,mine:true}),result:Promise.resolve(mode==='initial-failed'?null:data)}}/></MemoryRouter>);
+ render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry&guestCount=2&view=mine']}><SeatReserve accountName="見本の店" initialPrefetch={{liffId:mode==='other-account'?'other':'liff',path:restaurantLinkPath('entry',{guestCount:2,mine:true}),result:Promise.resolve(mode==='initial-failed'?null:data)}}/></MemoryRouter>);
  await screen.findByText('これからのご予約はありません。');
  expect(paths.filter(p=>p.startsWith('/api/liff/restaurant/'))).toEqual(mode==='warm'?[]:['/api/liff/restaurant/link/entry']);
  expect(paths).not.toContain('/api/liff/config');
@@ -78,7 +78,7 @@ it('設定が遅れて届いても予約の画面を先に出し、届いた後�
  const settings=new Promise<Response>(resolve=>{sendSettings=resolve;});
  const availability=dates.map(date=>({storeId:'store',date,guestCount:2,slots:[{startsAt:date+'T09:00:00Z',endsAt:date+'T11:00:00Z',available:true,remainingTables:3,seatTypes:['table']}],cancelDeadlineMinutesBefore:0,cutoffMinutesBefore:0}));
  setLiffContext({liffId:'liff',lineUserId:'fixture',idToken:'fixture'});
- window.history.replaceState(null,'','/o?page=restaurant&token=entry');
+ window.history.replaceState(null,'','/o?page=restaurant&token=entry&guestCount=2');
  vi.stubGlobal('fetch',vi.fn(async(input:RequestInfo|URL)=>{
   const url=new URL(String(input),window.location.origin);
   if(url.pathname==='/api/liff/restaurant/link/entry')return Response.json({success:true,data:{id:'store',name:'見本の店',timezone:'Asia/Tokyo',initial:{dates,courses:[],availability}}});
@@ -88,7 +88,7 @@ it('設定が遅れて届いても予約の画面を先に出し、届いた後�
   if(url.pathname==='/api/liff/customer-look')return Response.json({success:true,data:{settings:{liff_theme:'line'}}});
   throw new Error('Unexpected request '+url.pathname);
  }));
- render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry']}><SeatReserve/></MemoryRouter>);
+ render(<MemoryRouter initialEntries={['/o?page=restaurant&token=entry&guestCount=2']}><SeatReserve/></MemoryRouter>);
  await screen.findByRole('radio',{name:'18:00 空きあり'});
  fireEvent.click(screen.getByRole('button',{name:'日にちを選ぶ'}));
  const next=await screen.findByRole('button',{name:'次の月'});

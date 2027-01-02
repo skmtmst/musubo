@@ -149,6 +149,10 @@ describe('UVnvR 休業日・貸切', () => {
     expect(fixture.closureContactStatus).toHaveBeenCalledWith('account-1', 'cl-1')
     expect(document.querySelector('[data-closure-card="cl-2"]')!.textContent).toContain('18:00〜22:00・個室A・T1')
     expect(screen.getAllByText('定休').length).toBeGreaterThan(1)
+    const thisMonth = screen.getByRole('button', { name: '今月' })
+    expect(thisMonth.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.focus(thisMonth)
+    expect((await screen.findAllByText('今月を表示しています')).length).toBeGreaterThan(0)
     const band = document.querySelector('[data-closure-band]') as HTMLElement
     expect(band.textContent).toContain('他の予約サイトの枠を閉じてください（未対応 2 件）')
     expect(band.textContent).toContain('ホットペッパー・食べログの')

@@ -434,15 +434,22 @@ export function ReminderBasicsFormV8({
         <CardHeader size="stacked" title="ひな形から作る" optional meta={<>基準日・送るタイミング・本文がまとめて入ります</>} />
         <div className={styles.tplGrid}>
           {templates.map((template) => (
-            <Card key={template.id} padding="default" layout="vertical" className={styles.templateCard}>
-              <p className={styles.tplName} title={template.title}>{template.title}</p>
-              <p className={styles.tplMeta} title={`${template.baseLabel}・${template.timingLabel}`}>{template.baseLabel.replace('（友だち情報欄）', '')}・{template.timingLabel}</p>
-              <p className={styles.tplNote}>{template.note}</p>
+            <Card key={template.id} padding="default" layout="vertical" className={styles.templateCard} aria-label={template.title}>
+              <div className={styles.tplHead}>
+                <p className={styles.tplName}>{template.title}</p>
+                <p className={styles.tplMeta}>{template.baseLabel.replace('（友だち情報欄）', '')}・{template.timingLabel}{template.repeatYearly ? '・毎年' : ''}</p>
+              </div>
+              {/* 使う前に、届く文をそのまま読めるようにする。 */}
+              <div className={styles.tplMessage}>
+                <p className={styles.tplNote}>届くメッセージ</p>
+                <p className={styles.tplBubble}>{template.step.messageContent}</p>
+              </div>
               <div className={styles.tplFoot}>
+                <p className={styles.tplNote}>{appliedTemplateId === template.id ? '文と時刻は手順3で直せます' : template.note}</p>
                 <Button
                   type="button"
                   variant="secondary"
-                  size="field"
+                  size="compact"
                   onClick={() => onRequestTemplate(template)}
                   disabled={appliedTemplateId === template.id}
                 >

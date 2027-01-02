@@ -186,8 +186,9 @@ describe('受信箱A-2 右の欄でその場で直す', () => {
     mocks.friendTags = [{ id: 'locked-rank', name: '会員ランク', color: '#8B938D' }, { id: 'archived-tag', name: '保管したタグ', color: '#8B938D' }]
     await renderPanel()
     await act(async () => { host.querySelector<HTMLButtonElement>('section[aria-label="タグ"] button[aria-controls="inbox-panel-tag-picker"]')!.click() })
-    expect(within(tagPicker()).getByRole('group', { name: 'タグ「会員ランク」' })).toBeTruthy()
-    expect(within(tagPicker()).getByRole('group', { name: 'タグ「保管したタグ」' })).toBeTruthy()
+    // 札は欄の外に1組だけ。欄の中に同じ札を二重に出さない。
+    expect(within(tagPicker()).queryByRole('group')).toBeNull()
+    expect(screen.getAllByRole('group', { name: 'タグ「会員ランク」' }).length).toBeGreaterThan(0)
     expect(within(tagPicker()).queryByRole('button', { name: /を外す$/ })).toBeNull()
     expect(within(tagPicker()).queryByText('現在は選べません')).toBeNull()
     fireEvent.click(within(tagPicker()).getByRole('button', { name: /^タグを探して付ける/ }))

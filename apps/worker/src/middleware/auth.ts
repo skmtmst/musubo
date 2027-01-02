@@ -9,7 +9,7 @@ import { STORE_DEVICE_IDLE_LOCK_MS, computeStoreDeviceSessionExpiryMs } from '@l
 import type { Context, Next } from 'hono';
 import { deleteAdminSession, getAdminSessionByTokenHash, getPlatformSetting, getStaffByAdminSession, getStaffByApiKey, touchStoreDeviceSession } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
-import { isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
+import { forbidsConditionalOutbound, hasConditionalOutbound, impersonationDeniedMessage, isForbiddenWhileImpersonating, resolveImpersonation } from './impersonation.js';
 import { isOutputRequest } from './output-request.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { ADMIN_SESSION_BEARER_PREFIX, CSRF_HEADER, adminSessionTokenFromCookie, adminSessionTokenHashFromRequest, csrfTokenFromCookie, sha256Hex } from './auth/credentials/auth.js';
@@ -223,8 +223,11 @@ async function authenticateRequest(c: Context<Env>, next: Next): Promise<Respons
   if (impersonated) {
     staff = impersonated.staff;
     c.set('impersonation', impersonated.context);
-    if (isForbiddenWhileImpersonating(method, path)) {
-      return c.json({ success: false, error: '代理ログイン中はこの操作はできません（解約・権限者の削除・LINEアカウントの削除）' }, 403);
+    const rawConditionalBody: unknown = hasConditionalOutbound(method, path) ? await c.req.raw.clone().json().catch(() => ({})) : {};
+    const conditionalBody: Record<string, unknown> = rawConditionalBody && typeof rawConditionalBody === 'object' && !Array.isArray(rawConditionalBody)
+      ? rawConditionalBody as Record<string, unknown> : {};
+    if (isForbiddenWhileImpersonating(method, path) || forbidsConditionalOutbound(method, path, conditionalBody)) {
+      return c.json({ success: false, error: impersonationDeniedMessage(method, path) }, 403);
     }
   }
 

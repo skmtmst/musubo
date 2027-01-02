@@ -5,7 +5,7 @@ import { PageExplanationProvider, PageExplanationToggle, PageExplanationBody } f
 import { Fragment, useCallback, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import { CollapsedFolderActions, type FolderPanelRow } from '@/components/shared/folder-panel'
 import Select from '@/components/shared/select'
-import { ListToolbarLeading } from '@/components/shared/list-toolbar'
+import { ListToolbarLeading, ListToolbarSingleRowContext } from '@/components/shared/list-toolbar'
 import HelpTip from '@/components/shared/help-tip'
 import { PageFrame, PageHeading, type PageHeadingProps } from './page-frame'
 import styles from './page-templates.module.css'
@@ -41,6 +41,8 @@ export interface ListPageBodyProps {
   folders?: ReactNode
   /** 狭い板でも同じフォルダ選択・作る操作へ到達できる口。渡すと folderNav より優先する。 */
   collapsedFolders?: ReactNode
+  /** collapsedFolders を渡す画面の「作る」。置き場所は型が決めるので、collapsedFolders の中へ混ぜない。 */
+  collapsedCreate?: ReactNode
   /**
    * collapsedFolders を渡さない画面のための口。型が「作る・フォルダを選ぶ欄」を組んで畳んだ段に出す。
    * 左の列に選ぶものが2つある画面（統括のテンプレートの種類と分類など）は配列で渡す。
@@ -84,8 +86,8 @@ export interface ListPageProps extends PageHeadingProps, ListPageBodyProps {
   boardId?: string
   layout?: 'event-list' | 'store-comparison' | 'friends'
   standalone?: boolean
-  /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く（narrow-heading は狭い板でフォルダ列を畳む時だけ）。 */
-  createPlacement?: 'heading' | 'narrow-heading'
+  /** 明示された画面では、フォルダ機能を保ったまま主操作を題の右へ置く。省くと型が決める。フォルダのある一覧は左の列の上、無い一覧は題の右。列を畳む狭い板では、2段の道具なら段の先頭、1行に収める道具（singleRow）なら検索を縮めないよう題の右。 */
+  createPlacement?: 'heading'
   tabs?: ReactNode
 }
 
@@ -102,7 +104,7 @@ export function ListPageStats({ children }: { children: ReactNode }) {
 }
 
 /** 状態・取得処理を持つ子コンポーネントから使う、一覧型の本文。 */
-export function ListPageBody({ readOnly, readOnlyNeed, skeleton, failure, stats, folders, collapsedFolders, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, notice, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
+export function ListPageBody({ readOnly, readOnlyNeed, skeleton, failure, stats, folders, collapsedFolders, collapsedCreate, folderNav, folderInset, folderWidth, contentInset, contentSurface, tableInset, fillWidth, dialogLayout, notice, toolbar, toolbarRowGap, toolbarSpacing, noticeSpacing, explanation, explanationInset = 'notice', listHelp, listHelpPlacement, children, pagination, overlays }: ListPageBodyProps) {
   const [folderActions, setFolderActions] = useState<FolderNarrowAction[]>([])
   const registerFolderAction = useCallback((action: FolderNarrowAction) => {
     setFolderActions(current => [...current.filter(item => item.key !== action.key), action])
@@ -113,7 +115,7 @@ export function ListPageBody({ readOnly, readOnlyNeed, skeleton, failure, stats,
   const hasFolders = hasListFolders({ folderNav, folders, collapsedFolders, children })
   const noFolderChoices = navs.length > 0 && navs.every(nav => nav.rows.length <= 1)
   const visibleNavs = navs.filter(nav => nav.rows.length > 1 || nav.createAction || nav.rows.find(row=>row.id===nav.activeId)?.leadingActions?.length || availableFolderActions.some(action => action.rowIds === folderRowIds(nav.rows)))
-  const collapsedContent = collapsedFolders ?? (visibleNavs.length > 0 ? visibleNavs.map((nav, index) => <CollapsedFolderNav key={nav.label ?? index} {...nav} addFolder={uniqueFolderAction(availableFolderActions, action => action.rowIds === folderRowIds(nav.rows))} />) : null)
+  const collapsedContent = (collapsedCreate ? <>{collapsedCreate}{collapsedFolders}</> : collapsedFolders) ?? (visibleNavs.length > 0 ? visibleNavs.map((nav, index) => <CollapsedFolderNav key={nav.label ?? index} {...nav} addFolder={uniqueFolderAction(availableFolderActions, action => action.rowIds === folderRowIds(nav.rows))} />) : null)
   const collapsed = collapsedContent ? <FolderNarrowActionsContext.Provider value={availableFolderActions}>{collapsedContent}</FolderNarrowActionsContext.Provider> : null
   const help = listHelp ? <HelpTip label="一覧の操作の説明">{listHelp}</HelpTip> : null
   const helpAtEnd = listHelpPlacement === 'end' && Boolean(toolbar)
@@ -153,18 +155,24 @@ function CollapsedFolderNav({ rows, activeId, onSelect, createAction, label = '�
 }
 export function ListPage({ readOnly, readOnlyNeed, readOnlyBand, boardId, layout, heightMode, standalone, createPlacement, tabs, title, help, explanation, explanationKey, titleAccessory, explanationToggle, identity, actions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing, ...body }: ListPageProps) {
   const navs = listFolderNavs(body.folderNav)
-  const narrowHeadingCreate = createPlacement === 'narrow-heading' && hasListFolders(body)
-  const headingCreates = createPlacement === 'heading' || narrowHeadingCreate || !hasListFolders(body) ? navs.filter(nav => nav.createAction) : []
-  const resolvedBody = headingCreates.length ? { ...body, collapsedFolders: undefined, folderNav: navs.map(nav => ({ ...nav, createAction: undefined })) } : body
+  const [singleRowToolbars, setSingleRowToolbars] = useState(0)
+  const reportSingleRow = useCallback(() => {
+    setSingleRowToolbars(count => count + 1)
+    return () => setSingleRowToolbars(count => count - 1)
+  }, [])
+  const creates = [body.collapsedCreate, ...navs.map(nav => nav.createAction)].filter(Boolean)
+  const narrowHeadingCreate = createPlacement !== 'heading' && hasListFolders(body) && singleRowToolbars > 0 && creates.length > 0
+  const headingCreates = createPlacement === 'heading' || narrowHeadingCreate || !hasListFolders(body) ? creates : []
+  const resolvedBody = headingCreates.length ? { ...body, collapsedCreate: undefined, collapsedFolders: navs.length ? undefined : body.collapsedFolders, folderNav: navs.length ? navs.map(nav => ({ ...nav, createAction: undefined })) : undefined } : body
   const headingActions = headingCreates.length
     ? narrowHeadingCreate
-      ? <>{actions}{headingCreates.map((nav, index) => <span key={index} className={styles.narrowHeadingCreate} data-narrow-heading-create>{nav.createAction}</span>)}</>
-      : <>{headingCreates.map((nav,index) => <Fragment key={index}>{nav.createAction}</Fragment>)}{actions}</>
+      ? <>{actions}{headingCreates.map((create, index) => <span key={index} className={styles.narrowHeadingCreate} data-narrow-heading-create>{create}</span>)}</>
+      : <>{headingCreates.map((create, index) => <Fragment key={index}>{create}</Fragment>)}{actions}</>
     : actions
-  const page = <PageFrame kind="list" createPlacement={createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
+  const page = <PageFrame kind="list" createPlacement={narrowHeadingCreate ? 'narrow-heading' : createPlacement} boardId={boardId} layout={layout} heightMode={heightMode} standalone={standalone} skeleton={body.skeleton}>
     <PageHeading readOnlyBand={readOnly || readOnlyBand} readOnlyNeed={readOnlyNeed} noticeRow="full" {...{ title, help, titleAccessory, explanationToggle: explanationToggle !== undefined ? explanationToggle : explanation ? <PageExplanationToggle /> : undefined, identity, actions: headingActions, actionsPresentation, crumbs, subtitle, steps, headingSize, bottomSpacing }} />
     {tabs ? <div className={styles.tabs} data-template-region="tabs">{tabs}</div> : null}
-    <ListPageBody {...resolvedBody} explanation={explanation} />
+    <ListToolbarSingleRowContext.Provider value={reportSingleRow}><ListPageBody {...resolvedBody} explanation={explanation} /></ListToolbarSingleRowContext.Provider>
   </PageFrame>
   return explanation ? <PageExplanationProvider pageKey={explanationKey ?? `list:${typeof title === 'string' ? title : boardId ?? 'screen'}`}>{page}</PageExplanationProvider> : page
 }

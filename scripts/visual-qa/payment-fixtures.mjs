@@ -65,7 +65,7 @@ export const ENTITLEMENTS = [
 ]
 
 const ev = (id, action, at, before, after, reason, actor, actorType = 'staff', extra = {}) => ({
-  id, entitlement_id: 'ent-cut10', action, reason, actor_type: actorType, actor_id: actor,
+  id, entitlement_id: 'ent-cut10', action, reason, actor_type: actorType, actor_id: actor, actor_name: actorType === 'staff' ? actor : null,
   before_json: before === null ? null : JSON.stringify({ remaining: before }), after_json: JSON.stringify({ remaining: after }),
   request_json: JSON.stringify(extra), created_at: at,
 })

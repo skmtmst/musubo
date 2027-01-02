@@ -1,5 +1,5 @@
 import { standardConfirmationChosenSql } from './restaurant-confirmation-scope.js';
-import { reservationInstant } from '@line-crm/shared';
+import { reservationInstant, RESTAURANT_REVIEW_URL_TOKEN } from '@line-crm/shared';
 import { parseScenarioVersionSteps, type ScenarioVersion } from '@line-crm/db';
 
 import type { RestaurantEvent } from './restaurant-event-types.js';
@@ -39,6 +39,8 @@ export async function requestRestaurantFollowupApproval(db: D1Database, storeId:
     if (bindings.filter(b => b.enabled && b.trigger === 'waitlist_invited').length > 1)
         return null;
     if (!bindings.some(b => b.enabled) || bindings.some(b => b.enabled && !steps.some(s => s.live_step_id === b.step_id && !s.is_draft)))
+        return null;
+    if (steps.some(s => bindings.some(b => b.enabled && b.step_id === s.live_step_id) && `${s.message_content}${s.message_bubbles_json ?? ''}`.includes(RESTAURANT_REVIEW_URL_TOKEN)))
         return null;
     // 起点で送るため、購読の質問・分岐や行うことはこの送り方では使用しない。
     if (steps.some(s => bindings.some(b => b.enabled && b.step_id === s.live_step_id) && (s.question_json || s.condition_type || s.target_condition_json || s.on_reach_tag_id)) || JSON.parse(v.actions_snapshot).length)

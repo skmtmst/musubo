@@ -8,8 +8,9 @@ import MonthCalendarGrid from '@/components/shared/month-calendar'
 import CalendarPeriod from '@/components/shared/calendar-period'
 import Button from '@/components/shared/button'
 import IconButton from '@/components/shared/icon-button'
+import SegmentedControl from '@/components/shared/segmented'
 import StatusBadge from '@/components/shared/status-badge'
-import type { StyleMonth, StyleWeek } from './model'
+import type { DashboardRange, StyleMonth, StyleWeek } from './model'
 import styles from './style-dashboard.module.css'
 
 /*
@@ -48,7 +49,18 @@ function Pager({ title, todayLabel, onMove }: { title: string; todayLabel: strin
   )
 }
 
-export function WeekCalendar({ week, canWrite, onMove, onSlot, onOpen, period = 'week', empty }: { empty?: ReactNode; period?: 'day' | 'week'; week: StyleWeek; canWrite: boolean; onMove: (step: -1 | 0 | 1) => void; onSlot: (day: string, start: string) => void; onOpen: (id: string) => void }) {
+const CALENDAR_SCALES: { value: DashboardRange; label: string }[] = [
+  { value: 'today', label: '日' },
+  { value: 'week', label: '週' },
+  { value: 'month', label: '月' },
+]
+
+/** カレンダーの日・週・月。上の［今日・1週間・1か月］と同じ期間をそのまま受け渡し、ここでは状態を持たない。 */
+export function CalendarScale({ range, onRange }: { range: DashboardRange; onRange: (range: DashboardRange) => void }) {
+  return <SegmentedControl fit="content" size="medium" aria-label="カレンダーの表示" value={range} onChange={onRange} options={CALENDAR_SCALES} />
+}
+
+export function WeekCalendar({ scale, week, canWrite, onMove, onSlot, onOpen, period = 'week', empty }: { scale?: ReactNode; empty?: ReactNode; period?: 'day' | 'week'; week: StyleWeek; canWrite: boolean; onMove: (step: -1 | 0 | 1) => void; onSlot: (day: string, start: string) => void; onOpen: (id: string) => void }) {
   const timeScale = useCalendarTimeScale(week.entries, week.free, canWrite)
   const axis = calendarTimeRange([...week.entries, ...(canWrite ? week.free : [])])
   const position = (start: string, end: string, day: number, days: number) => calendarEntryBox(start, end, day, days, axis.from)
@@ -58,6 +70,7 @@ export function WeekCalendar({ week, canWrite, onMove, onSlot, onOpen, period = 
     <section ref={timeScale} className={styles.calendar} aria-label={period === 'day' ? '1日のカレンダー' : '1週間のカレンダー'}>
       <div className={styles.calTools}>
         <Pager title={week.title} todayLabel={period === 'day' ? '今日' : '今週'} onMove={onMove} />
+        {scale}
         <span className={styles.grow} />
         <span className={styles.calLegend}><i data-k="booked" />予約<i data-k="free" />空き<i data-k="off" />休み</span>
       </div>
@@ -81,11 +94,12 @@ export function WeekCalendar({ week, canWrite, onMove, onSlot, onOpen, period = 
   )
 }
 
-export function MonthCalendar({ month, onMove, onDay }: { month: StyleMonth; onMove: (step: -1 | 0 | 1) => void; onDay: (date: string) => void }) {
+export function MonthCalendar({ scale, month, onMove, onDay }: { scale?: ReactNode; month: StyleMonth; onMove: (step: -1 | 0 | 1) => void; onDay: (date: string) => void }) {
   return (
     <section className={styles.calendar} aria-label="1か月のカレンダー">
       <div className={styles.calTools}>
         <Pager title={month.title} todayLabel="今月" onMove={onMove} />
+        {scale}
         <span className={styles.grow} />
         <span className={styles.calLegend}><i data-k="few" />満席に近い<i data-k="full" />満席<i data-k="off" />休み</span>
       </div>

@@ -36,9 +36,9 @@ import AccountHandoverPage from './accounts/handover/page'
 import NenMembersPage from './nen/members/page'
 import EditSupportMarkPage from './tags/marks/edit/page'
 import ReminderDetailPage from './reminders/detail/page'
-import FriendAddSettingsPage from './friend-add-settings/page'
-import FriendAddRunsPage from './friend-add-settings/runs/page'
-import FriendAddRunsDetailPage from './friend-add-settings/runs/detail/page'
+import FriendAddSettingsPage from './inflow-links/common/rules/page'
+import FriendAddRunsPage from './inflow-links/common/runs/page'
+import FriendAddRunsDetailPage from './inflow-links/common/runs/detail/page'
 import AutoRepliesRunsPage from './auto-replies/runs/page'
 
 beforeEach(() => {
@@ -77,9 +77,9 @@ describe('必須パラメータ欠落時のガードの実動作', () => {
 describe('静的書き出し向けに既定の出口が Suspense で包む', () => {
   const suspensePages = [
     ['reminders/detail/page.tsx', ReminderDetailPage],
-    ['friend-add-settings/page.tsx', FriendAddSettingsPage],
-    ['friend-add-settings/runs/page.tsx', FriendAddRunsPage],
-    ['friend-add-settings/runs/detail/page.tsx', FriendAddRunsDetailPage],
+    ['inflow-links/common/rules/page.tsx', FriendAddSettingsPage],
+    ['inflow-links/common/runs/page.tsx', FriendAddRunsPage],
+    ['inflow-links/common/runs/detail/page.tsx', FriendAddRunsDetailPage],
     ['auto-replies/runs/page.tsx', AutoRepliesRunsPage],
   ] as const
 

@@ -49,7 +49,7 @@ const recipes = [
   { source: 'v8/ops/support.tsx', path: '/ops/support', open: async page => { await support(page); await page.getByRole('textbox', { name: '返信', exact: true }).fill('確認用の返信'); await button(page, '返信する').click() } },
   { source: 'v8/forms/list-dialogs.tsx', path: '/form-submissions', open: async page => { await rowMenu(page, 'アーカイブ') } },
   { source: 'v8/hq-templates/saved-distribution-dialog.tsx', path: '/hq/templates?item=visual-hq-tpl-autumn&mode=edit', open: async page => { await page.getByRole('textbox', { name: 'テンプレート名', exact: true }).fill('操作帯の確認'); await button(page, '保存する').click() } },
-  { source: 'v8/restaurant/google/post-media-picker-dialog.tsx', path: '/restaurant-test/google?tab=posts&view=new&kind=standard', open: async page => { await button(page, '登録メディアから選択する').click() } },
+  { source: 'v8/restaurant/google/post-media-picker-dialog.tsx', path: '/restaurant-test/google?tab=posts&view=new&kind=standard', open: async page => { await button(page, '画像を選ぶ').click() } },
   { source: 'v8/contents/media-upload-dialog.tsx', path: '/contents', open: async page => { await button(page, /メディアを登録|ファイルを入れる/).click() } },
   { source: 'v8/contents/list.tsx', path: '/contents', open: async page => { await page.locator('main [data-qa-open="YfTfJ"]').first().click(); await page.getByRole('menuitem', { name: '削除する', exact: true }).click() } },
   { source: 'v8/auto-replies/quick-create.tsx', path: '/auto-replies', open: async page => { await menu(page, /ルールを作る/, 'かんたんに作る') } },

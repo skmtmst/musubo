@@ -244,8 +244,8 @@ describe('N-448 全任意機能の利用状況バッジ', () => {
     // 90日の利用は無いが過去の最終利用はある。
     const mileage = rows.find((row) => rowText(row).includes('マイル'))
     expect(mileage && rowText(mileage)).toContain('最終利用 03/05')
-    // 友だち追加URLは切り替えられる行に入らない（消せない項目）。
-    expect(rows.some((row) => rowText(row).includes('友だち追加URL'))).toBe(false)
+    // 友だち追加URLは切り替えられる行に入らない（消せない項目）。中の「友だち追加URLの決まり」だけは切り替えられる。
+    expect(rows.some((row) => rowText(row).replaceAll('友だち追加URLの決まり', '').includes('友だち追加URL'))).toBe(false)
     // 計測できない機能は 0 にせず未計測＋理由。
     const analytics = rows.find((row) => rowText(row).includes('分析'))
     expect(analytics && rowText(analytics)).toContain('未計測')

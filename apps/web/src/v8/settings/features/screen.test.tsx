@@ -484,3 +484,13 @@ it.each(['unselected', 'failed'])('通知設定は店が%sでも開く入口が�
  await act(async()=>{root.render(<FeatureSettingsScreen/>)});await flush()
  expect(within(host).getByRole('button',{name:'通知の受け取り方'})).toBeTruthy()
 })
+
+it('店舗の機能設定で運用状態を検索しても行や操作を出さない', async () => {
+  await act(async () => { root.render(<FeatureSettingsScreen />) })
+  await flush()
+  const search = within(host).getByRole('searchbox', { name: '機能の名前で探す' })
+  await act(async () => { fireEvent.change(search, { target: { value: '運用状態' } }) })
+  await flush()
+  expect(within(host).queryByText('運用状態', { exact: true })).toBeNull()
+  expect(within(host).queryByRole('button', { name: /運用状態/ })).toBeNull()
+})

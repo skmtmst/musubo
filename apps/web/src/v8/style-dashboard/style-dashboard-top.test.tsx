@@ -323,14 +323,7 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
   vi.spyOn(restaurantTestApi, 'reservationsDay').mockResolvedValue({ success: true, data: { date: '2099-01-01', reservations: [], closures: [] } })
   vi.spyOn(restaurantTestApi, 'customerHistory').mockResolvedValue({ success: true, data: { visitCount: 0, visits: [] } })
   vi.spyOn(reservationBoardApi, 'floors').mockResolvedValue({ success: true, data: [] })
-  vi.spyOn(api.friends, 'list').mockResolvedValue({ success: true, data: { items: [{
-    id: 'dashboard-friend', lineAccountId: 'a', displayName: 'お客さまの見本', tags: [], metadata: {},
-    createdAt: '2026-10-01T00:00:00Z', updatedAt: 'version-1', isFollowing: true,
-  }], total: 1 } } as Awaited<ReturnType<typeof api.friends.list>>)
-  vi.spyOn(api.friendStats, 'get').mockResolvedValue({ success: false } as Awaited<ReturnType<typeof api.friendStats.get>>)
-  vi.spyOn(api.tags, 'list').mockResolvedValue({ success: true, data: [] })
-  vi.spyOn(api.operators, 'list').mockResolvedValue({ success: true, data: [] })
-  vi.spyOn(api.scenarios, 'list').mockResolvedValue({ success: true, data: [] })
+  vi.spyOn(restaurantTestApi, 'upcomingCustomers').mockResolvedValue({ success: true, data: { items: [{ key: booking.id, visitCount: 0, friend: null, reservations: [booking] }], total: 1, reservationTotal: 1, truncated: false, limit: 20, offset: 0 } })
 
   render(<StyleDashboard style="restaurant" />)
   if (tab === 'bookings') {
@@ -345,12 +338,9 @@ it.each(['bookings', 'people'])('飲食の %s タブ内に一覧を表示し、�
     expect(within(detail).getByText('予約の見本 さま')).toBeTruthy()
     expect(within(detail).getByRole('heading', { name: '顧客カルテ' })).toBeTruthy()
   } else {
-    const name = await screen.findByRole('link', { name: 'お客さまの見本' }, { timeout: 10_000 })
-    const row = name.closest('tr')!
-    expect(row.closest('table')).toBeTruthy()
-    expect(name.getAttribute('href')).toBe('/friends/detail?id=dashboard-friend')
-    fireEvent.click(row)
-    expect(state.push).toHaveBeenCalledWith('/friends/detail?id=dashboard-friend')
+    const table = await screen.findByRole('table', { name: '予約済みのお客さま' }, { timeout: 10_000 })
+    fireEvent.click(within(table).getByRole('button', { name: '予約の見本' }).closest('tr')!)
+    expect(await screen.findByRole('dialog', { name: /^予約の見本.*名/ })).toBeTruthy()
   }
   expect(screen.queryByText(/の一覧は専用の画面にあります/)).toBeNull()
   expect(document.body.textContent).not.toContain('条件を変えるか、新しく作成してください。')

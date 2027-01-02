@@ -140,7 +140,7 @@ it('フォルダ名が未保存のとき、情報欄の保存前に確認する'
   fireEvent.click(createButton())
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(fixture.fieldsCreate).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'フォルダを破棄して保存' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   await waitFor(() => expect(fixture.fieldsCreate).toHaveBeenCalledTimes(1))
   expect(fixture.fieldsCreate.mock.calls[0][1]).toMatchObject({ name: '試す名前', fieldKey: '' })
 })

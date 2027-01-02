@@ -584,3 +584,16 @@ it('受け取る場所のLINEとメールを両方外して保存を押すと保
   expect(net.saveDraft).toHaveBeenCalledTimes(1)
   expect(saved().receiveSources).toEqual(['line'])
 })
+
+it('新しく作るルールは、保存する直前の並びのいちばん下の順番で作り、続けて保存しても変わらない',async()=>{
+  net.query='step=basic'
+  net.list.mockResolvedValue({success:true,data:[{id:'a',priority:0,lineAccountId:'shop',createdAt:'2026-01-01'},{id:'b',priority:8,lineAccountId:'shop',createdAt:'2026-01-02'}]})
+  net.createDraft.mockRejectedValueOnce(new ApiError(503,'応答消失'))
+  const view=render(<Page/>);await act(async()=>{})
+  fireEvent.click(screen.getAllByRole('button',{name:/使う/})[0]);view.rerender(<Page/>);await act(async()=>{})
+  await save()
+  net.list.mockResolvedValue({success:true,data:[{id:'made',priority:9,lineAccountId:'shop',createdAt:'2026-01-03'}]})
+  await save()
+  expect(net.createDraft.mock.calls.map(call=>call[0].priority)).toEqual([9,9])
+  expect(screen.getByRole('navigation',{name:'自動応答を作る進み方'}).textContent).not.toMatch(/優先順位 \d/)
+})

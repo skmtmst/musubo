@@ -212,7 +212,7 @@ export default function TemplatePickerView(props: TemplatePickerViewProps) {
                             <span className={styles.tpCardBody} data-lines={props.channel === 'line' ? '2' : undefined} title={props.channel === 'line' ? insertDisplayText(template.content, { names: tokenNames, extra: CHAT_INSERT_TOKENS, markUnknown: true }) : template.content}>{props.channel === 'line' ? insertsOf(template.content) : template.content}</span>
                           </span>
                         </button>
-                        {props.channel === 'line' ? <IconButton ref={node => { if (node) previewTriggers.current.set(template.id, node); else previewTriggers.current.delete(template.id) }} aria-label={`${template.name}の中身を見る`} title="中身を見る" onClick={() => props.onPreview(template.id)}><Search size={16} aria-hidden="true" /></IconButton> : null}
+                        {props.channel === 'line' ? <IconButton ref={node => { if (node) previewTriggers.current.set(template.id, node); else previewTriggers.current.delete(template.id) }} aria-label={`${template.name}をスマホプレビューで見る`} title="スマホプレビューで見る" onClick={() => props.onPreview(template.id)}><Search size={16} aria-hidden="true" /></IconButton> : null}
                       </li>
                     )
                   })}

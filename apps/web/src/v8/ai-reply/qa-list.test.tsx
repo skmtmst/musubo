@@ -75,7 +75,7 @@ it('取り込む窓を閉じて開き直すと保留先を残さない', async (
   const unload = new Event('beforeunload', { cancelable: true })
   window.dispatchEvent(unload); expect(unload.defaultPrevented).toBe(true)
   fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
-  fireEvent.click(within(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).getByRole('button', { name: '破棄する' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: '保存していない変更があります' })).getByRole('button', { name: '保存せずに閉じる' }))
   fireEvent.click(screen.getByRole('button', { name: '取り込む（PDF・Web）' }))
   expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
   expect(screen.getByRole('textbox', { name: /ページの URL/ })).toHaveProperty('value', '')

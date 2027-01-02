@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent } from '@testing-library/react'
 
 const state = vi.hoisted(() => ({ search: 'step=basic', saved: null as any }))
-vi.mock('next/navigation', () => ({ usePathname: () => '/friend-add-settings/new', useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }))
+vi.mock('next/navigation', () => ({ usePathname: () => '/inflow-links/common/rules/new', useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams(state.search) }))
 vi.mock('@/contexts/account-context', () => ({ useAccount: () => ({ selectedAccountId: 'account-a', accounts: [], loading: false }) }))
 vi.mock('@/components/shell/page-chrome', async () => (await import('@/test-utils/page-chrome-mock')).pageChromeMock())
 vi.mock('@/lib/staff-role', async (original) => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner' }))
@@ -29,7 +29,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
 
 const { default: Editor } = await import('@/v8/friend-add/editor')
 let host: HTMLDivElement; let root: Root
-beforeEach(() => { window.history.replaceState(null, '', '/friend-add-settings?view=new&step=basic'); Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); state.search = 'step=basic'; state.saved = null; vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
+beforeEach(() => { window.history.replaceState(null, '', '/inflow-links/common/rules?view=new&step=basic'); Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }); state.search = 'step=basic'; state.saved = null; vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
 afterEach(async () => { await act(async () => { root.unmount() }); host.remove(); vi.restoreAllMocks() })
 async function render() { await act(async () => { root.render(<Editor />); await Promise.resolve(); await new Promise((resolve) => setTimeout(resolve, 0)); await Promise.resolve() }) }
 function button(label: string, exact = false) { const node = [...document.querySelectorAll('button')].find((item) => !item.disabled && (item.getAttribute('aria-label') === label || (exact ? item.textContent === label : item.textContent?.includes(label)))); if (!node) throw new Error(`${label}: ${document.body.textContent?.slice(0, 500)}`); return node }

@@ -35,8 +35,12 @@ describe('手動回数券・月謝APIと原子的な利用',()=>{
   expect((await req(`/${e.id}/operations`,extend,'extend')).status).toBe(200);
   expect((await req(`/${e.id}/operations`,extend,'extend')).status).toBe(200);
   expect((await req(`/${e.id}/operations`,{action:'revoke',expectedVersion:3,reason:'誤付与'},'revoke')).status).toBe(200);
-  const h=await (await req(`/${e.id}/history`)).json<{data:{actor_id:string;reason:string}[]}>();
-  expect(h.data).toHaveLength(4);expect(h.data.every(r=>r.actor_id==='operator'&&!!r.reason)).toBe(true);
+  const history=async()=>(await (await req(`/${e.id}/history`)).json<{data:{actor_id:string;actor_name:string|null;actor_type:string;reason:string}[]}>()).data;
+  const h=await history();
+  expect(h).toHaveLength(4);expect(h.every(r=>r.actor_id==='operator'&&!!r.reason)).toBe(true);
+  expect(h.every(r=>r.actor_name===null)).toBe(true);
+  f.raw.exec("INSERT INTO staff_members(id,name,role,api_key) VALUES('operator','山田 花子','staff','unused-operator-key')");
+  expect((await history()).map(r=>r.actor_name)).toEqual(Array(4).fill('山田 花子'));
  });
  it('古い版・同時更新・閲覧のみ・編集権限なし・別店舗・不正値を拒否',async()=>{
   const e=await issue();const change={action:'adjust',remaining:2,expectedVersion:1,reason:'調整'};
@@ -55,6 +59,8 @@ describe('手動回数券・月謝APIと原子的な利用',()=>{
   expect(()=>f.raw.exec("UPDATE bookings SET status='confirmed' WHERE id='b2'")).toThrow('entitlement_unavailable');
   expect(f.raw.prepare("SELECT status FROM bookings WHERE id='b2'").get()).toEqual({status:'requested'});
   expect(f.raw.prepare("SELECT COUNT(*) n FROM booking_entitlement_events WHERE action='consume'").get()).toEqual({n:1});
+  const used=(await (await req(`/${e.id}/history`)).json<{data:{action:string;actor_type:string;actor_name:string|null}[]}>()).data.find(r=>r.action==='consume');
+  expect(used).toMatchObject({actor_type:'system',actor_name:null});
  });
  it('即時確定の予約と券の選択も同じbatchで減り、他人・期限・メニュー・取消を検査',async()=>{
   const e=await issue({remaining:2,menuId:'m'});booking('auto','f','confirmed');

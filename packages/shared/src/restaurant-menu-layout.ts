@@ -15,7 +15,7 @@ export const RESTAURANT_MENU_LAYOUT = [
 
 export const RESTAURANT_DEFAULT_OFF_FEATURES = [
   'mileage', 'site_tracking', 'analytics',
-  'automations', 'external_integrations', 'webinars', 'events',
+  'external_integrations', 'webinars', 'events',
 ] as const;
 
 /** メイン以外の飲食店専用項目は、機能ごとに表示を切り替えられる。 */

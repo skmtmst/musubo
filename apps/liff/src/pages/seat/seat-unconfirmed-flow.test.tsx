@@ -99,7 +99,7 @@ function gateOnce(state: State) {
 let go: NavigateFunction = () => {};
 let here: Location | null = null;
 function Probe() { go = useNavigate(); here = useLocation(); return null; }
-function open(entry = '/restaurant/reserve/tok') {
+function open(entry = '/restaurant/reserve/tok?guestCount=2') {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
@@ -414,7 +414,7 @@ describe('離れ方 × 予約の状態', () => {
       vi.mocked(seat.mine)
         .mockResolvedValueOnce({ success: true, data: [existing] })
         .mockResolvedValueOnce({ success: true, data: [existing] });
-      open('/restaurant/reserve/tok?view=mine');
+      open('/restaurant/reserve/tok?view=mine&guestCount=2');
       fireEvent.click(await screen.findByRole('button', { name: '日時・人数を変更する' }));
       fireEvent.click(await screen.findByRole('button', { name: 'キャンセル' }));
       expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
@@ -428,7 +428,7 @@ describe('離れ方 × 予約の状態', () => {
         .mockResolvedValueOnce({ success: true, data: [] })
         .mockResolvedValueOnce({ success: true, data: [confirmed] });
       vi.mocked(seat.confirm).mockResolvedValueOnce({ success: true, data: confirmed });
-      open('/restaurant/reserve/tok?view=mine');
+      open('/restaurant/reserve/tok?view=mine&guestCount=2');
       const startBtn = await screen.findByRole('button', { name: '新しく予約する' });
       await waitFor(() => expect(startBtn.hasAttribute('disabled')).toBe(false));
       fireEvent.click(startBtn);
@@ -451,7 +451,7 @@ describe('離れ方 × 予約の状態', () => {
         .mockResolvedValueOnce({ success: true, data: [confirmed] })
         .mockResolvedValueOnce({ success: true, data: [confirmed] });
       vi.mocked(seat.confirm).mockRejectedValueOnce(err(500));
-      open('/restaurant/reserve/tok?view=mine');
+      open('/restaurant/reserve/tok?view=mine&guestCount=2');
       const startBtn = await screen.findByRole('button', { name: '新しく予約する' });
       await waitFor(() => expect(startBtn.hasAttribute('disabled')).toBe(false));
       fireEvent.click(startBtn);
@@ -573,7 +573,7 @@ describe('開き直し × 予約の状態（端末の控えを先に照合する
       // 初回の一覧はまだ仮押さえ、照合後の再取得で確定として返る。
       return { success: true, data: [listCalls === 1 ? rowFor('held') : rowFor('confirmed')] } as never;
     });
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     await waitFor(() => expect(seat.mine).toHaveBeenCalledWith('st', 'h-1'));
     expect(await screen.findByRole('button', { name: '日時・人数を変更する' })).toBeTruthy();
     expect(screen.queryByText('お取りしている途中', { exact: false })).toBeNull();
@@ -1110,7 +1110,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     const cancelsBefore = vi.mocked(seat.cancel).mock.calls.length;
     if (next === '読み込み中') coursesB = deferred();
     if (next === 'B にも控えがある') vi.mocked(seat.mine).mockRejectedValueOnce(err(500));
-    await act(async () => { go('/restaurant/reserve/tok2'); });
+    await act(async () => { go('/restaurant/reserve/tok2?guestCount=2'); });
     if (next === '読み込み済み') await screen.findByRole('radio', { name: '19:00 空きあり' });
     if (next === 'B にも控えがある') await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
     const minesBefore = vi.mocked(seat.mine).mock.calls.length;
@@ -1121,7 +1121,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     expectNoResultOfA();
     // 前の画面の返事で URL も動かさない（次の店の URL のまま）。
     expect(here?.pathname).toBe('/restaurant/reserve/tok2');
-    expect(here?.search).toBe('');
+    expect(here?.search).toBe('?guestCount=2');
     // 前の店の返事の続き（読み直し・返却）は行わない。控えはそれぞれの店に残る。
     expect(vi.mocked(seat.mine).mock.calls.length).toBe(minesBefore);
     expect(vi.mocked(seat.cancel).mock.calls.length).toBe(cancelsBefore);
@@ -1137,7 +1137,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
     }
     // A を開き直すと、A の控えを照合して A の結果が分かる。
     mineOnce(result);
-    await act(async () => { go('/restaurant/reserve/tok'); });
+    await act(async () => { go('/restaurant/reserve/tok?guestCount=2'); });
     await waitFor(() => expect(seat.mine).toHaveBeenLastCalledWith('st', 'h-1'));
     if (result === 'confirmed') {
       expect(await screen.findByText('ご予約を受け付けました')).toBeTruthy();
@@ -1190,7 +1190,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
         fireEvent.click(screen.getByRole('button', { name: '予約を確定する' }));
         await waitFor(() => expect(screen.getByRole('button', { name: '予約を確定する' }).hasAttribute('disabled')).toBe(false));
       }
-      await act(async () => { go('/restaurant/reserve/tok2'); });
+      await act(async () => { go('/restaurant/reserve/tok2?guestCount=2'); });
       await screen.findByRole('radio', { name: '19:00 空きあり' });
       if (lateHold) await act(async () => { lateHold!.resolve({ success: true, data: booking() }); });
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -1201,7 +1201,7 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
 
   it('一覧から新しく予約して確定 503 の照合を待つ間に、履歴で一覧へ直接戻ったら、古い照合の受付済みで受け付けましたへ進まない', async () => {
     vi.mocked(seat.mine).mockResolvedValueOnce({ success: true, data: [] });
-    open('/restaurant/reserve/tok?view=mine');
+    open('/restaurant/reserve/tok?view=mine&guestCount=2');
     fireEvent.click(await screen.findByRole('button', { name: '新しく予約する' }));
     fireEvent.click(await screen.findByRole('radio', { name: '19:00 空きあり' }));
     fireEvent.click(screen.getByRole('button', { name: 'この時刻で進む' }));
@@ -1254,12 +1254,12 @@ describe('店の切り替え × 返事の遅れ × 結果（前の店の返事�
       const deliver = await referOnA();
       if (next === '読み込み中') coursesB = deferred();
       if (next === 'B にも控えがある') vi.mocked(seat.mine).mockRejectedValueOnce(err(500));
-      await act(async () => { go('/restaurant/reserve/tok2'); });
+      await act(async () => { go('/restaurant/reserve/tok2?guestCount=2'); });
       if (next === '読み込み済み') await screen.findByRole('radio', { name: '19:00 空きあり' });
       if (next === 'B にも控えがある') await waitFor(() => expect(alertText()).toContain(TEXT.blocked));
       if (when === 'A に戻ってから届く') {
         if (coursesB) await act(async () => { coursesB!.resolve({ success: true, data: [] }); });
-        await act(async () => { go('/restaurant/reserve/tok'); });
+        await act(async () => { go('/restaurant/reserve/tok?guestCount=2'); });
         await screen.findByRole('button', { name: 'この店で予約する' });
       }
       await act(async () => { deliver(); });

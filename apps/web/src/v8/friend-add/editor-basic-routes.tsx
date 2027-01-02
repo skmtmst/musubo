@@ -132,41 +132,13 @@ export function BasicStep({ rule, setRule, definition, setDefinition, options, c
   )
 }
 
-/* ===== 作る② 友だち追加URL（板 ・1152 ） ===== */
-export function RoutesStep({ rule, definition, setDefinition, options, routeUses, toggleRoute, canEdit, routeError }: {
-  rule: EditorRule
+/** 有効期間（はじめ・おわり）。 */
+export function PeriodFields({ definition, setDefinition, canEdit }: {
   definition: FriendAddRuleDefinition
   setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
-  options: FriendAddRuleOptions
-  routeUses: Map<string, RouteUse>
-  toggleRoute: (id: string) => void
   canEdit: boolean
-  routeError?: string
 }) {
-  const [query, setQuery] = useState('')
-  const [conditionOpen, setConditionOpen] = useState(false)
-  const [conditionsDialogOpen, setConditionsDialogOpen] = useState(false)
-  const narrow = useNarrowViewport()
-  // 選択不足のときは検索で隠れた候補を戻し、最初の選択欄へ移れるようにする。
-  useEffect(() => { if (routeError) setQuery('') }, [routeError])
-  const keyword = query.trim()
-  /* 選んだリンクを上に。並びは選んだ順ではなく、口の並びのまま。 */
-  const visibleRoutes = useMemo(() => {
-    const filtered = keyword ? options.routes.filter((route) => route.name.includes(keyword)) : options.routes
-    const chosen = filtered.filter((route) => definition.routeIds.includes(route.id))
-    return [...chosen, ...filtered.filter((route) => !definition.routeIds.includes(route.id))]
-  }, [definition.routeIds, keyword, options.routes])
-  const selectedCount = definition.routeIds.length
-  /* 友だち追加URLを選ばず、どの入口から友だちになった人にも動く。選ぶとリンクの一覧は畳む。 */
-  const allRoutes = !rule.isFallback && definition.allRoutes === true
-  const chooseAllRoutes = (next: boolean) => setDefinition((current) => ({ ...current, allRoutes: next, routeIds: next ? [] : current.routeIds }))
-  const raw = definition.friendCondition ?? ''
-  const parsed = parseFriendConditionJson(raw)
-  const legacy = raw.trim() !== '' && parsed === null
-  const conditionLine = legacy ? '友だち条件：確認できません' : conditionSummary(parsed, options.tags)
-  const conditionName = parsed && parsed.rules.length + (parsed.groups?.length ?? 0) > 0 ? conditionLine.replace(/^友だち条件：/, '') : ''
-  const conditions = (<>
-      <p className={styles.subDesc}>{allRoutes ? '空のままなら、友だち追加した全員に送ります。' : '空のままなら、選んだリンクから来た全員に送ります。'}</p>
+  return (
       <div className={styles.datePair}>
         <div className={styles.field}><Field label="有効期間 はじめ" htmlFor="fa-from"><SaveErrorField names={["activeFrom","definition.activeFrom","active_from","definition.active_from"]}><DateTimeField
             id="fa-from"
@@ -181,6 +153,24 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
             onChange={(next) => setDefinition((current) => ({ ...current, activeUntil: next || null }))}
           /></SaveErrorField></Field></div>
       </div>
+  )
+}
+
+/** 友だちの条件で対象をしぼる。 */
+export function FriendConditionFields({ definition, setDefinition, tags, canEdit }: {
+  definition: FriendAddRuleDefinition
+  setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
+  tags: FriendAddRuleOptions['tags']
+  canEdit: boolean
+}) {
+  const [conditionOpen, setConditionOpen] = useState(false)
+  const raw = definition.friendCondition ?? ''
+  const parsed = parseFriendConditionJson(raw)
+  const legacy = raw.trim() !== '' && parsed === null
+  const conditionLine = legacy ? '友だち条件：確認できません' : conditionSummary(parsed, tags)
+  const conditionName = parsed && parsed.rules.length + (parsed.groups?.length ?? 0) > 0 ? conditionLine.replace(/^友だち条件：/, '') : ''
+  return (
+    <>
       {legacy ? (
         <Notice tone="warn" role="alert">保存された条件を表示できないため、今は配信を止めています。下の条件を作り直してください。</Notice>
       ) : null}
@@ -214,6 +204,43 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           showCount={false}
         />
       ) : null}
+    </>
+  )
+}
+
+/* ===== 作る② 友だち追加URL（板 ・1152 ） ===== */
+export function RoutesStep({ rule, definition, setDefinition, options, routeUses, toggleRoute, canEdit, routeError, showConditions = true }: {
+  rule: EditorRule
+  definition: FriendAddRuleDefinition
+  setDefinition: Dispatch<SetStateAction<FriendAddRuleDefinition>>
+  options: FriendAddRuleOptions
+  routeUses: Map<string, RouteUse>
+  toggleRoute: (id: string) => void
+  canEdit: boolean
+  routeError?: string
+  /** 右の欄で入口だけを変える時は、しぼる欄を出さない。 */
+  showConditions?: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const [conditionsDialogOpen, setConditionsDialogOpen] = useState(false)
+  const narrow = useNarrowViewport() && showConditions
+  // 選択不足のときは検索で隠れた候補を戻し、最初の選択欄へ移れるようにする。
+  useEffect(() => { if (routeError) setQuery('') }, [routeError])
+  const keyword = query.trim()
+  /* 選んだリンクを上に。並びは選んだ順ではなく、口の並びのまま。 */
+  const visibleRoutes = useMemo(() => {
+    const filtered = keyword ? options.routes.filter((route) => route.name.includes(keyword)) : options.routes
+    const chosen = filtered.filter((route) => definition.routeIds.includes(route.id))
+    return [...chosen, ...filtered.filter((route) => !definition.routeIds.includes(route.id))]
+  }, [definition.routeIds, keyword, options.routes])
+  const selectedCount = definition.routeIds.length
+  /* 友だち追加URLを選ばず、どの入口から友だちになった人にも動く。選ぶとリンクの一覧は畳む。 */
+  const allRoutes = !rule.isFallback && definition.allRoutes === true
+  const chooseAllRoutes = (next: boolean) => setDefinition((current) => ({ ...current, allRoutes: next, routeIds: next ? [] : current.routeIds }))
+  const conditions = (<>
+      <p className={styles.subDesc}>{allRoutes ? '空のままなら、友だち追加した全員に送ります。' : '空のままなら、選んだリンクから来た全員に送ります。'}</p>
+      <PeriodFields definition={definition} setDefinition={setDefinition} canEdit={canEdit} />
+      <FriendConditionFields definition={definition} setDefinition={setDefinition} tags={options.tags} canEdit={canEdit} />
   </>)
   return (
     <>
@@ -293,7 +320,7 @@ export function RoutesStep({ rule, definition, setDefinition, options, routeUses
           {allRoutes ? null : <span className={styles.countNote}>{selectedCount > 0 ? `${selectedCount}つ選んでいます` : '選んでいません'}</span>}
         </div> : null}
         {routeError ? <p id="fa-routes-error" className={styles.fieldError} role="alert">{routeError}</p> : null}
-        {!narrow ? (
+        {!narrow && showConditions ? (
           <div className={styles.narrowBox} aria-label="対象をしぼる" role="group">
             <CardHeader headingLevel={3} size="stacked" title="対象をしぼる" optional />
             {conditions}

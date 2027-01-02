@@ -116,8 +116,8 @@ test('見本リンクの選択を初回読込後も保ち、実アカウント�
   // V8 はモーダルなので、背面のヘッダーを操作する前に窓を閉じる。
   // 開いたままの実アカウント切替は webhooks.test.tsx でも守る。
   await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click()
-  await page.getByRole('dialog', { name: '入力を破棄しますか？', exact: true })
-    .getByRole('button', { name: '破棄する', exact: true }).click()
+  await page.getByRole('dialog', { name: '保存していない変更があります', exact: true })
+    .getByRole('button', { name: '保存せずに閉じる', exact: true }).click()
   await expect(dialog).toBeHidden()
   await expect(page).toHaveURL(url => !url.searchParams.has('source'))
   await switchAccount(page)

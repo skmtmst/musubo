@@ -19,7 +19,7 @@ import { TextField } from '@/components/shared/text-field'
 import CouponSettings from './coupon-settings'
 import { focusField } from './focus-field'
 import RouteNameField from './name-field'
-import { NOTHING_DELIVERED_MESSAGE, ROUTE_SLUG_FORMAT_MESSAGE, ROUTE_SLUG_PATTERN, deliversNothing, type RouteCandidates } from './route-form'
+import { NOTHING_DELIVERED_MESSAGE, RUN_COMMON_LABEL, RUN_COMMON_NOTE, ROUTE_SLUG_FORMAT_MESSAGE, ROUTE_SLUG_PATTERN, deliversNothing, type RouteCandidates } from './route-form'
 import { usePoolOptions } from './use-pool-members'
 
 /**
@@ -106,28 +106,28 @@ export default function RegisterRouteDialog({ pools, scenarios, templates, tags,
             onChange={(event) => change({ refCode: event.target.value }, 'route-ref')} /></SaveErrorField>
           {initialRefCode ? <p id="route-ref-lock-reason" className="text-ink-faint mt-1 text-xs">既に流入があった識別子を登録中のため、URLに出る識別子は変更できません。</p> : null}
         </Field>
-        <Field label="自動付与タグ" note="友だち追加時にこのタグを自動付与します。タグ未作成の場合は先にタグを作成してください。">
-          <SaveErrorField names={['tagId', 'form.tagId', 'tag_id', 'form.tag_id']}><EntitySelect {...picker} kind="tag" aria-label="自動付与タグ" value={form.tagId ?? ''}
-            onChange={(next) => change({ tagId: next || null })}
-            options={tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))} /></SaveErrorField>
-        </Field>
         <Field label="追加先のアカウントグループ">
           <SaveErrorField names={['poolId', 'form.poolId', 'pool_id', 'form.pool_id']}><EntitySelect aria-label="追加先のアカウントグループ" size="full" value={form.poolId ?? ''}
             onChange={(next) => change({ poolId: next || null })} options={poolOptions} /></SaveErrorField>
         </Field>
-        <Field label="起動シナリオ">
-          <SaveErrorField names={['scenarioId', 'form.scenarioId', 'scenario_id', 'form.scenario_id']}><EntitySelect {...picker} kind="scenario" aria-label="起動シナリオ" value={form.scenarioId ?? ''}
-            onChange={(next) => change({ scenarioId: next || null })}
-            options={scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))} /></SaveErrorField>
+        <Field label="付けるタグ" optional note="タグが無い時は、先にタグを作ってください。">
+          <SaveErrorField names={['tagId', 'form.tagId', 'tag_id', 'form.tag_id']}><EntitySelect {...picker} kind="tag" aria-label="付けるタグ" value={form.tagId ?? ''}
+            onChange={(next) => change({ tagId: next || null })}
+            options={tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))} /></SaveErrorField>
         </Field>
-        <Field label="追加直後に送るテンプレート">
-          <SaveErrorField names={['introTemplateId', 'form.introTemplateId', 'intro_template_id', 'form.intro_template_id']}><EntitySelect {...picker} kind="template" aria-label="追加直後に送るテンプレート" value={form.introTemplateId ?? ''}
+        <Field label="最初のメッセージ" optional>
+          <SaveErrorField names={['introTemplateId', 'form.introTemplateId', 'intro_template_id', 'form.intro_template_id']}><EntitySelect {...picker} kind="template" aria-label="最初のメッセージ" value={form.introTemplateId ?? ''}
             onChange={(next) => change({ introTemplateId: next || null })}
             options={templates.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
         </Field>
+        <Field label="始めるシナリオ" optional>
+          <SaveErrorField names={['scenarioId', 'form.scenarioId', 'scenario_id', 'form.scenario_id']}><EntitySelect {...picker} kind="scenario" aria-label="始めるシナリオ" value={form.scenarioId ?? ''}
+            onChange={(next) => change({ scenarioId: next || null })}
+            options={scenarios.map((scenario) => ({ ...entityOptionMetadata(scenario), value: scenario.id, label: scenario.name }))} /></SaveErrorField>
+        </Field>
         <SaveErrorField names={['runAccountFriendAddScenarios', 'form.runAccountFriendAddScenarios', 'run_account_friend_add_scenarios', 'form.run_account_friend_add_scenarios']}><Checkbox
           checked={form.runAccountFriendAddScenarios ?? true} onCheckedChange={(checked) => change({ runAccountFriendAddScenarios: checked })}
-          description="外すと、お店の友だち追加時のシナリオを使わず、このリンクの設定だけを実行します。">お店の友だち追加時のシナリオも実行する</Checkbox></SaveErrorField>
+          description={RUN_COMMON_NOTE}>{RUN_COMMON_LABEL}</Checkbox></SaveErrorField>
         {warning ? <Notice tone="warn" message={NOTHING_DELIVERED_MESSAGE}
           action={<Button onClick={() => save(true)} disabled={saving} busy={saving} busyLabel="処理中…">それでも保存する</Button>} /> : null}
       </div>

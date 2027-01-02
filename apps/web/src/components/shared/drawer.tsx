@@ -180,7 +180,7 @@ export default function Drawer({
       {hasDetailActions(actions) ? <footer className={styles.actionFooter} data-window-actions><DetailActions {...actions} /></footer> : actions ? null : footer ? <footer className={footerLayout === 'actions' ? styles.actionFooter : styles.footer} data-window-actions>{footer}</footer> : null}
     </aside>
   )
-  const discardDialog = discard.confirming ? <Dialog open title="入力を破棄しますか？" description="保存していない入力が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="破棄する" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
+  const discardDialog = discard.confirming ? <Dialog open title="保存していない変更があります" headerIcon={false} description="このまま閉じると、入力した内容が消えます。" primaryAction="cancel" cancelLabel="編集を続ける" confirmLabel="保存せずに閉じる" onCancel={discard.continueEditing} onConfirm={discard.discard} busy={busy} confirmation compact /> : null
   if (!modal) return <OverlayDepthContext.Provider value={depth + 1}>{panel}{discardDialog}</OverlayDepthContext.Provider>
   const overlay = <div className={styles.overlay} data-width={width} role="presentation" data-closing={leaving || undefined} style={{ zIndex: layer }} onMouseDown={(event) => {
     if (!busy && event.target === event.currentTarget) discard.requestClose()

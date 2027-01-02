@@ -61,8 +61,8 @@ export const DELIVERY_SCREENS: readonly AiScreen[] = [
     ],
   },
   {
-    key: 'friend_add', title: '友だち追加時の案内', purpose: '友だち追加した人へ、すぐ届く挨拶を作る',
-    path: '/friend-add-settings?view=new', featureId: 'friend_add_routing', permissionKey: '/friend-add-settings',
+    key: 'friend_add', title: '友だち追加の案内', purpose: '友だち追加した人へ、すぐ届く挨拶を作る',
+    path: '/inflow-links/common/rules?view=new', featureId: 'friend_add_routing', permissionKey: '/friend-add-settings',
     fields: [
       { key: 'name', label: '設定名（お客さまには見えない）', kind: 'text', max: 60, required: true },
       { key: 'kind', label: 'だれへの案内か', kind: 'choice', options: ['はじめて友だち追加した人', '以前からの友だち・ブロック解除した人'], required: true },

@@ -219,7 +219,7 @@ const AUTO_REFS: Array<[keyof TagDeleteImpactReferences, string]> = [
   ['automations', 'オートメーション'],
   ['commonActions', '共通アクション'],
   ['reminders', 'リマインダ'],
-  ['friendAddSettings', '友だち追加時の配信'],
+  ['friendAddSettings', '友だち追加URLの決まり'],
 ]
 
 /** 「一斉配信3・回答フォーム1」。**0件のものは出さない。** */

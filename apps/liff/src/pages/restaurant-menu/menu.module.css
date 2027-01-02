@@ -6,90 +6,64 @@
 
 .content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 
-.item { padding: calc(var(--liff-space-4) - 1px); }
-.cardWithPhoto {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(36%, var(--liff-photo-cover-max-width));
-  gap: 0 var(--liff-space-4);
-  align-items: start;
-}
-.course { min-height: var(--liff-course-summary-min-height); }
-.course.cardWithPhoto { min-height: var(--liff-course-with-photo-min-height); }
-.course:not(.cardWithPhoto) {
+.item {
   display: flex;
-  flex-direction: column;
-  padding-bottom: var(--liff-space-2);
+  align-items: flex-start;
+  gap: var(--liff-space-4);
+  padding: calc(var(--liff-space-4) - 1px);
 }
-.course:not(.cardWithPhoto) .itemDetails {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.course:not(.cardWithPhoto) .itemMeta { margin-top: auto; align-items: center; }
-.course:not(.cardWithPhoto) .price {
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.2;
-}
+.body { flex: 1; min-width: 0; }
 
-.dish:not(.cardWithPhoto) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--liff-space-3);
-  min-height: var(--liff-dish-summary-min-height);
+/* 一覧の説明は3行まで。続きは詳細で読む。 */
+.summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 6px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
-.dish:not(.cardWithPhoto) .name { grid-column: 1; grid-row: 1; }
-.dish:not(.cardWithPhoto) .itemDetails { display: contents; }
-.dish:not(.cardWithPhoto) .itemMeta { grid-column: 2; grid-row: 1; margin-top: 0; }
-.dish:not(.cardWithPhoto) .description { grid-column: 1 / -1; grid-row: 2; }
-.name { grid-column: 1 / -1; }
-.itemDetails { min-width: 0; }
-.itemMeta {
+.meta {
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 4px 12px;
   flex-wrap: wrap;
-  margin-top: 12px;
-}
-.courseMeta {
-  border-top: 1px solid var(--color-liff-line);
-  padding-top: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px var(--liff-space-3);
+  margin-top: 10px;
 }
 .price {
-  margin-inline-start: auto;
   display: flex;
-  align-items: baseline;
-  justify-content: end;
-  gap: 0 10px;
   flex-wrap: wrap;
-  text-align: end;
+  align-items: baseline;
+  gap: 6px 8px;
+  line-height: 1.3;
 }
 .perGuest {
   font-size: var(--liff-caption-font-size);
   color: var(--color-liff-sub);
+  white-space: nowrap;
+}
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 10px;
+  color: var(--color-liff-primary);
 }
 
-.cardWithPhoto .itemMeta { display: block; border: 0; padding: 0; }
-.cardWithPhoto .price {
-  border-top: 1px solid var(--color-liff-line);
-  padding-top: 4px;
-  margin-top: 3px;
-  justify-content: start;
-  text-align: start;
-}
-
-.coverPlacement {
-  position: relative;
-  top: -3px;
-  margin-top: 7px;
-}
+.detail { display: grid; gap: var(--liff-space-4); padding: var(--liff-space-4) 0; color: var(--color-ink); }
+.facts { display: grid; gap: 8px; }
+.fact { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: var(--liff-space-3); }
+.fact dt { color: var(--color-liff-sub); }
+.fact dd { overflow-wrap: anywhere; }
+.description { white-space: pre-line; overflow-wrap: anywhere; }
+.count { margin-top: 8px; color: var(--color-liff-sub); text-align: center; }
 
 .photoStrip {
   display: flex;
   width: 100%;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 4px;
   overflow-x: auto;
   padding: 4px;
   overscroll-behavior-inline: contain;

@@ -60,6 +60,7 @@ export default function InboxFilterPanel({
   slaEnabled = false,
   quickCounts,
   emailInboxEnabled = true,
+  showUnavailableConditions = true,
   auxiliaryActions,
   anchorRef,
   onChange,
@@ -76,11 +77,14 @@ export default function InboxFilterPanel({
   unassignedUnreadCount?: number | null
   /** 担当者ごとの未読数。未取得・失敗時は名前の後ろを「—」にする。 */
   assigneeUnread?: InboxStats['assigneeUnread'] | null
-  assigneeUnreadStatus?: 'error' | 'ready' | 'loading'
+  /** 'unsupported' は担当者ごとの未読を数える口が無い受信箱。名前だけを出す。 */
+  assigneeUnreadStatus?: 'error' | 'ready' | 'loading' | 'unsupported'
   /** 実際の対応期限を使う場合は「期限超過」、それ以外は「1時間以上待ち」。 */
   slaEnabled?: boolean
   quickCounts?: { all: number; reply: number; overdue: number | null } | null
   emailInboxEnabled?: boolean
+  /** 仕組みがまだ無い条件を畳んで見せるか。使える条件だけを出す受信箱は false。 */
+  showUnavailableConditions?: boolean
   /** 対応ルールなど、画面が持つ補助操作。 */
   auxiliaryActions?: ReactNode
   anchorRef?: RefObject<HTMLElement | null>
@@ -97,6 +101,7 @@ export default function InboxFilterPanel({
 
   if (!open) return null
   const set = (patch: Partial<InboxFilterValue>) => onChange({ ...value, ...patch })
+  const unreadSupported = assigneeUnreadStatus !== 'unsupported'
   const unassignedCount = unassignedUnreadCount ?? (assigneeUnreadStatus === 'error' ? null : unreadLookup(assigneeUnread)(UNASSIGNED))
   const unassignedDescription = unassignedCount === null ? '未読 —' : `未読 ${unassignedCount}件`
 
@@ -156,11 +161,11 @@ export default function InboxFilterPanel({
                 value={value.assignee === 'all' ? '' : value.assignee}
                 onChange={(next) => set({ assignee: next || 'all' })}
                 options={[
-                  { value: 'unassigned', label: '未割り当て', description: unassignedDescription },
+                  { value: 'unassigned', label: '未割り当て', ...(unreadSupported ? { description: unassignedDescription } : {}) },
                   ...operators.map((operator) => {
                     // 未読数は集計の口から渡す。画面の行から数えない（ページ送りで落ちる）。
                     const unread = assigneeUnreadStatus === 'error' ? null : unreadLookup(assigneeUnread)(operator.id)
-                    return { ...entityOptionMetadata(operator), value: operator.id, label: `${operator.name}（${unread === null ? '—' : unread}）` }
+                    return { ...entityOptionMetadata(operator), value: operator.id, label: unreadSupported ? `${operator.name}（${unread === null ? '—' : unread}）` : operator.name }
                   }),
                 ]}
                 className="w-full"
@@ -205,7 +210,7 @@ export default function InboxFilterPanel({
             狭い画面では閉じる操作まで画面外へ追いやられる。
             仕組みができたら畳みを外して有効化する。
           */}
-          <details className="border-hairline rounded-control border px-3 py-2.5">
+          {showUnavailableConditions ? <details className="border-hairline rounded-control border px-3 py-2.5">
             <summary className="text-ink-faint cursor-pointer text-xs font-medium">
               まだ使えない条件（メッセージ種別）
             </summary>
@@ -220,7 +225,7 @@ export default function InboxFilterPanel({
                 <p className="text-ink-faint mt-1 text-micro">メッセージ種別での絞り込みには対応していません</p>
               </div>
             </div>
-          </details>
+          </details> : null}
 
           <span className="border-hairline inline-flex flex-col border-t pt-3 align-top"><Checkbox
             checked={value.unreadOnly}

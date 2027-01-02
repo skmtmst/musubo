@@ -117,7 +117,7 @@ it('入力した登録内容は、キャンセル時に捨てる前の確認を�
   expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' }).textContent).toContain('アカウントの登録内容への変更')
   expect((screen.getByDisplayValue('変更した名前') as HTMLInputElement).value).toBe('変更した名前')
-  fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+  fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
   expect(props.onClose).toHaveBeenCalledOnce()
 })
 

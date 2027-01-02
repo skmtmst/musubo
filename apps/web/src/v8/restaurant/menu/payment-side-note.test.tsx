@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { verifiedStaffRole } from '@/test-utils/verified-staff-role'
 import React from 'react'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 // 日付の見本を作る前に日本時間で固定し、待ち合わせのタイマーは動かす。
@@ -53,23 +53,30 @@ async function openMenu(query: string) {
   render(<MenuEditPage />)
   await screen.findByLabelText('価格（税込）')
 }
-const unconnected = () => screen.queryByRole('heading', { name: 'お支払いをつないでいないとき' })?.closest('section')?.textContent ?? null
+const help = () => {
+  const button = screen.queryByRole('button', { name: 'お支払いの説明' })
+  if (!button) return null
+  fireEvent.click(button)
+  return document.body.textContent ?? ''
+}
 
 it('新しいコースでは、保存するとお支払いの欄が出ることを伝える', async () => {
   await openMenu('store=store-1')
-  expect(unconnected()).toContain('保存すると、このページにお支払いの欄が出ます。')
+  expect(help()).toContain('保存すると、このページにお支払いの欄が出ます。')
   expect(document.body.textContent).toContain('お支払いの方法は、コースを追加したあとにこのページで決められます。')
 })
 
-it('保存済みのコースでは、お支払いの欄に出る案内の名前を伝える', async () => {
+it('保存済みのコースでは、お支払いの「？」で案内の名前と、お客さまの進み方を伝える', async () => {
   await openMenu('id=m1')
   await screen.findByRole('heading', { name: 'お支払い' })
-  expect(unconnected()).toContain('お支払いの欄に「お支払いをつなぐ」の案内が出ます。')
-  expect(unconnected()).not.toContain('保存すると')
+  const text = help()
+  expect(text).toContain('この欄に「お支払いをつなぐ」の案内が出ます。')
+  expect(text).toContain('払われないと仮の予約は取り消します。')
+  expect(text).not.toContain('保存すると')
 })
 
-it('単品にはお支払いの欄が無いので、つないでいないときの説明を出さない', async () => {
+it('単品にはお支払いの欄が無いので、お支払いの説明を出さない', async () => {
   await openMenu('id=m2')
   expect(screen.queryByRole('heading', { name: 'お支払い' })).toBeNull()
-  expect(unconnected()).toBeNull()
+  expect(help()).toBeNull()
 })

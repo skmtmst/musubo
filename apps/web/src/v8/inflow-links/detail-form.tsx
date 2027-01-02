@@ -23,12 +23,13 @@ import { SettingsFormRow } from '@/components/shared/settings-form-card'
 import StickyBar from '@/components/shared/sticky-bar'
 import { AffixedTextField, TextField } from '@/components/shared/text-field'
 import { notifySaved } from '@/components/shared/toast'
+import { EntryRulesSection, deliveryLines, entrySelections, useEntryRules } from '@/v8/friend-add/public/entry-rules/index'
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
 import CouponSettings from './coupon-settings'
 import { focusField } from './focus-field'
 import RouteNameField from './name-field'
 import {
-  NOTHING_DELIVERED_MESSAGE, ROUTE_SLUG_FORMAT_MESSAGE, ROUTE_SLUG_PATTERN, ROUTE_SLUG_TAKEN_MESSAGE,
+  ENTRY_DELIVERY_TITLE, NOTHING_DELIVERED_MESSAGE, RUN_COMMON_LABEL, RUN_COMMON_NOTE, ROUTE_SLUG_FORMAT_MESSAGE, ROUTE_SLUG_PATTERN, ROUTE_SLUG_TAKEN_MESSAGE,
   deliversNothing, routeSettingDifferences, routeSettings, sameRouteSettings,
   type RouteCandidates, type RouteSettings,
 } from './route-form'
@@ -41,13 +42,15 @@ const URL_PREFIX = `${(process.env.NEXT_PUBLIC_API_URL ?? '').replace(/\/$/, '')
 
 type FieldId = 'route-name' | 'route-slug' | 'route-coupon'
 
-export default function RouteSettingsForm({ route, candidates, candidatesStatus, onRetryCandidates, folderNames, accountName, canEdit, onRouteChange }: {
+export default function RouteSettingsForm({ route, candidates, candidatesStatus, onRetryCandidates, folderNames, accountName, accountId, canEdit, onRouteChange }: {
   route: EntryRoute
   candidates: RouteCandidates
   candidatesStatus: 'loading' | 'ready' | 'error'
   onRetryCandidates: () => void
   folderNames: string[]
   accountName: string
+  /** 共通の決まりを読むアカウント。 */
+  accountId: string | null
   canEdit: boolean
   /** 保存や再読み込みで得た最新の経路を、画面全体へ返す。 */
   onRouteChange: (route: EntryRoute) => void
@@ -72,6 +75,7 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
     setFieldErrors({})
     setWarning(false)
     setError('')
+    setRulesChanged(false)
     onRouteChange(next)
   }
   const conflict = useSaveConflict<EntryRoute>({
@@ -114,6 +118,15 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
   const guard = useUnsavedGuard({ dirty: dirty || saving, busy: saving, onDiscard: () => setForm(saved) })
   const slugProblem = useSlugCheck(route.id, form.urlSlug, saved.urlSlug)
   const poolOptions = usePoolOptions(candidates.pools)
+  const rules = useEntryRules(accountId)
+  const [rulesChanged, setRulesChanged] = useState(false)
+  const nameOf = (list: Array<{ id: string; name: string }>, id: string | null) => id ? list.find((item) => item.id === id)?.name ?? '名前を確認できません' : null
+  // いま選んでいる物が候補に無い時も、名前を出して選んだまま残す。
+  const messages = route.introTemplateId && !candidates.templates.some((item) => item.id === route.introTemplateId)
+    ? [{ id: route.introTemplateId, name: route.introTemplateName ?? '名前を確認できません' }, ...candidates.templates] : candidates.templates
+  const delivery = !route.isActive ? ['受付を止めているので、このURLからは何も届きません。'] : deliveryLines(
+    rules.state === 'ready' ? entrySelections(rules.rules, route.id) : null, form.runAccountFriendAddScenarios,
+    { message: nameOf(messages, form.introTemplateId), scenario: nameOf(candidates.scenarios, form.scenarioId), coupon: form.couponEnabled })
 
   const change = (next: Partial<RouteSettings>, field?: FieldId) => {
     setForm((current) => ({ ...current, ...next }))
@@ -212,8 +225,8 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
         </Card>
 
         <Card variant="form" gap="normal" aria-labelledby="route-after">
-          <CardHeader size="stacked" titleId="route-after" title="友だちになったら"
-            help={<HelpTip label="友だちになったらの説明">変えると、これから友だちになる人に効きます。もう友だちの人には効きません。何も選ばないと、来た人を数えるだけになります。</HelpTip>} />
+          <CardHeader size="stacked" titleId="route-after" title={ENTRY_DELIVERY_TITLE}
+            help={<HelpTip label="この入口から来た人に届くものの説明">変えると、これから友だちになる人に効きます。もう友だちの人には効きません。何も選ばないと、共通のあいさつ・シナリオだけが届きます。</HelpTip>} />
           {candidatesStatus === 'error' ? <ListState density="compact" kind="error" title="候補を読み込めませんでした" onRetry={onRetryCandidates} /> : null}
           <div className={styles.afterRow}>
             <Field label="付けるタグ" optional>
@@ -221,10 +234,10 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
                 onChange={(value) => change({ tagId: value || null })}
                 options={candidates.tags.map((tag) => ({ ...entityOptionMetadata(tag), value: tag.id, label: tag.name }))} /></SaveErrorField>
             </Field>
-            <Field label="送るメッセージ" optional>
-              <SaveErrorField names={['introTemplateId', 'intro_template_id']}><EntitySelect {...picker} id="route-message" kind="template" aria-label="送るメッセージ" value={form.introTemplateId ?? ''}
+            <Field label="最初のメッセージ" optional>
+              <SaveErrorField names={['introTemplateId', 'intro_template_id']}><EntitySelect {...picker} id="route-message" kind="template" aria-label="最初のメッセージ" value={form.introTemplateId ?? ''}
                 onChange={(value) => change({ introTemplateId: value || null })}
-                options={candidates.templates.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
+                options={messages.map((template) => ({ ...entityOptionMetadata(template), value: template.id, label: template.name }))} /></SaveErrorField>
             </Field>
             <Field label="始めるシナリオ" optional>
               <SaveErrorField names={['scenarioId', 'scenario_id']}><EntitySelect {...picker} id="route-scenario" kind="scenario" aria-label="始めるシナリオ" value={form.scenarioId ?? ''}
@@ -235,8 +248,10 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
           <SaveErrorField names={['runAccountFriendAddScenarios', 'run_account_friend_add_scenarios']}><Checkbox
             checked={form.runAccountFriendAddScenarios} {...text}
             onCheckedChange={(checked) => change({ runAccountFriendAddScenarios: checked })}
-            description="外すと、お店の友だち追加時のシナリオを使わず、このリンクの設定だけを実行します。"
-          >お店の友だち追加時のシナリオも実行する</Checkbox></SaveErrorField>
+            description={RUN_COMMON_NOTE}
+          >{RUN_COMMON_LABEL}</Checkbox></SaveErrorField>
+          <Notice tone="info">{delivery.map((line) => <span key={line} className={styles.deliveryLine}>{line}</span>)}</Notice>
+          <EntryRulesSection entryId={route.id} rules={rules} runsCommon={form.runAccountFriendAddScenarios} onChanged={() => setRulesChanged(true)} />
         </Card>
 
         <Card variant="form" gap="normal" aria-label="クーポン">
@@ -247,7 +262,7 @@ export default function RouteSettingsForm({ route, candidates, candidatesStatus,
 
         {warning ? <Notice tone="warn" message={NOTHING_DELIVERED_MESSAGE}
           action={<Button onClick={() => save(true)} disabled={saving} busy={saving}>それでも保存する</Button>} /> : null}
-        {error ? <Notice tone="danger" role="alert" message={error} onClose={() => setError('')} /> : null}
+        {error ? <Notice tone="danger" role="alert" message={rulesChanged ? `${error} 詳しい決まりの変更は保存できています。残っているのは、この入口の設定だけです。入力は残っています。` : error} onClose={() => setError('')} /> : null}
         <StickyBar actions={<>
           <Button href={LIST_HREF}>キャンセル</Button>
           <PermissionGatedButton allowed={canEdit} variant="primary" busy={saving} disabled={saving || conflict.conflict !== null}

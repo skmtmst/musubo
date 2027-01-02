@@ -31,6 +31,7 @@ export default function ConfirmDialog({
   busyLabel = '処理中…',
   cancelLabel = '閉じる',
   destructive = false,
+  primaryAction = 'confirm',
   busy = false,
   confirmDisabled = false,
   error,
@@ -40,20 +41,17 @@ export default function ConfirmDialog({
   onCancel,
   surface = 'dialog',
   footer,
-  titleAside,
-  appearance,
 }: {
   open: boolean;
   surface?: 'dialog' | 'sheet';
   footer?: ReactNode;
-  titleAside?: ReactNode;
-  appearance?: 'photo' | 'photo-with-thumbnails';
   title: string;
   description?: string;
   confirmLabel?: string;
   busyLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  primaryAction?: 'confirm' | 'cancel';
   busy?: boolean;
   confirmDisabled?: boolean;
   error?: string;
@@ -144,9 +142,8 @@ export default function ConfirmDialog({
   };
 
   if (!open) return null;
-  const panelAppearance = appearance ? styles.photoPanel : surface === 'sheet' ? 'px-5 pt-3' : 'p-5';
-  const footerSpacing = surface === 'sheet' ? styles.sheetFooter : appearance === 'photo-with-thumbnails' ? styles.galleryFooter
-    : appearance === 'photo' ? styles.photoFooter : 'mt-4';
+  const panelAppearance = surface === 'sheet' ? 'px-5 pt-3' : 'p-5';
+  const footerSpacing = surface === 'sheet' ? styles.sheetFooter : 'mt-4';
   return (
     <div
       className={surface === 'sheet' ? "fixed inset-0 z-50 m-0 flex items-end justify-center bg-ink/60" :"fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"}
@@ -177,7 +174,6 @@ export default function ConfirmDialog({
           <p className="min-w-0 flex-1 text-sm font-bold leading-6 text-ink [word-break:auto-phrase]">
             {title}
           </p>
-          {titleAside}
         </div>
         {description !== undefined && (
           <p className="mt-2 text-sm leading-6 text-ink-secondary [word-break:auto-phrase]">
@@ -191,11 +187,12 @@ export default function ConfirmDialog({
           </p>
         )}
         {footer ??
-        <div className={footerSpacing}><ActionGroup>
-          <Button variant="secondary" ref={cancelRef} onClick={onCancel} disabled={busy}>
+        <div className={footerSpacing}><ActionGroup equalWidth={primaryAction === 'cancel'}>
+          {primaryAction === 'cancel' && onConfirm ? <Button data-dialog-action="secondary" className={styles.discard} variant="secondary" busy={busy} onClick={onConfirm} disabled={busy || confirmDisabled}>{busy ? busyLabel : confirmLabel}</Button> : null}
+          <Button data-dialog-action={primaryAction === 'cancel' ? 'primary' : 'secondary'} variant={primaryAction === 'cancel' ? 'primary' : 'secondary'} ref={cancelRef} onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </Button>
-          {onConfirm ? (
+          {primaryAction !== 'cancel' && onConfirm ? (
             <Button variant={destructive ? 'danger' : 'primary'} busy={busy} onClick={onConfirm} disabled={busy || confirmDisabled}>
               {busy ? busyLabel : confirmLabel}
             </Button>

@@ -134,7 +134,7 @@ describe('支払い条件の未保存', () => {
     expect((screen.getByRole('textbox', { name: '紹介者の名前を直す' }) as HTMLInputElement).value).toBe('新しい名前')
     link.remove()
   })
-  test('名前と支払いを両方編集してタブを移ると、確認一回で両方の変更を破棄する', async () => {
+  test('名前と支払いを両方編集してタブを移ると、確認一回で両方の変更を保存せずに閉じる', async () => {
     render(<AffiliateDrawerV8 affiliate={{ ...row, commissionRate: 10 }} accountId="acc-1" readonly={false} startInEdit linkBaseUrl="https://example.invalid" onClose={() => {}} onChanged={() => {}} onStopRequest={() => {}} />)
     const email = await screen.findByLabelText('連絡先')
     fireEvent.change(email, { target: { value: 'draft@example.invalid' } })
@@ -184,8 +184,8 @@ describe('支払い条件の未保存', () => {
     const email = await screen.findByLabelText('連絡先') as HTMLInputElement
     fireEvent.change(email, { target: { value: 'draft@example.invalid' } })
     fireEvent.click(screen.getByRole('button', { name: '閉じる' }))
-    expect(await screen.findByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
-    expect(screen.queryByRole('dialog', { name: '保存していない変更があります' })).toBeNull()
+    expect(await screen.findByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '保存せずに移る' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
     expect(email.value).toBe('draft@example.invalid')
     expect(close).not.toHaveBeenCalled()

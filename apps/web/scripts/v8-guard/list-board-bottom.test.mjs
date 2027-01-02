@@ -30,8 +30,8 @@ function unwrapGlobal(css) {
 const compiled = await build({
   stdin: { resolveDir: webRoot, loader: 'tsx', contents: `
 import React from 'react';import {createRoot} from 'react-dom/client';
-import { ListPage, ListPager } from './src/components/templates/list-page';
-import { ListToolbarEnd, ListToolbarFrame, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, FavoriteFiltersMenu } from './src/components/shared/list-toolbar';
+import { ListPage, ListPager, ListPageSection } from './src/components/templates/list-page';
+import ListToolbar, { ListToolbarEnd, ListToolbarFrame, ListToolbarOptional, ListToolbarRow, ListToolbarSearchSlot, ListToolbarSort, FavoriteFiltersMenu } from './src/components/shared/list-toolbar';
 import SearchField from './src/components/shared/search-field';
 import Select from './src/components/shared/select';
 import FilterChip from './src/components/shared/filter-chip';
@@ -43,6 +43,9 @@ import ListState from './src/components/shared/list-state';
 import EmptyList from './src/components/shared/empty-list';
 import FolderPanel from './src/components/shared/folder-panel';
 import Pagination from './src/components/shared/pagination';
+import { Tabs } from './src/components/shared/tabs';
+import { EntityPickerField } from './src/components/shared/entity-picker';
+import shell from './src/components/app-shell.module.css';
 const noop=()=>{};
 function Toolbar(){const extras=globalThis.fixture.extras;return <><ListToolbarFrame>
   <ListToolbarRow as="form" onSubmit={e=>e.preventDefault()}>
@@ -64,8 +67,27 @@ function Toolbar(){const extras=globalThis.fixture.extras;return <><ListToolbarF
 {extras?<p data-fixture-failed className="text-caption">絞り込みの選択肢を読み込めませんでした。<button type="button">もう一度読み込む</button></p>:null}
 </>}
 function Table({rows}){return <DataTable aria-label="一覧"><thead><TableHeadRow><Th>名前</Th><Th>状態</Th></TableHeadRow></thead><tbody>{Array.from({length:rows},(_,i)=><Tr key={i}><Td>見本 {i+1}</Td><Td>有効</Td></Tr>)}</tbody></DataTable>}
+/* 本物の外側（板・本文）の中に一覧の型を置く。banner は板の上に出るお知らせ、wrapped は型の外に包みが1段ある画面。 */
+function ShellFixture(){
+  const {rows,banner,wrapped}=globalThis.fixture;
+  const list=<ListPage heightMode="content" skeleton title="一覧" pagination={<ListPager><Pagination page={1} pageCount={3} onPageChange={noop} summary={rows+'人'}/></ListPager>}><Table rows={rows}/></ListPage>;
+  return <div className={shell.shell}><div className={shell.workspace}><div className={shell.side}><main className={shell.main}>
+    {banner?<p style={{height:60,margin:0}}>お知らせ</p>:null}<div className={shell.content}>{wrapped?<div>{list}</div>:list}</div>
+  </main></div></div></div>}
+function NarrowFixture(){
+  const end=<><FavoriteFiltersMenu groups={[{id:'s',heading:'状態',items:[{id:'u',label:'有効',selected:false,onSelect:noop}]}]}/><ListToolbarSort aria-label="並び順" value="n" onChange={noop} options={[{value:'n',label:'新しい順'}]}/><PageSizeSelect label={null} options={[10,20,50]} value={20} onChange={noop}/></>;
+  const search=<SearchField aria-label="探す" value="" onChange={noop} onClear={noop} placeholder="名前で探す"/>;
+  return <main data-fixture-board style={{width:'100vw',boxSizing:'border-box',padding:24}}><ListPage heightMode="content" skeleton title="一覧" folders={<FolderPanel rows={[{id:'all',label:'すべて',count:3}]} activeId="all" onSelect={noop}/>} toolbar={globalThis.fixture.single
+    ? <ListToolbar singleRow search={{placeholder:'名前で探す',width:160,value:'',onChange:noop}} trailing={globalThis.fixture.optional?<ListToolbarOptional>{end}</ListToolbarOptional>:end}/>
+    : <ListToolbarFrame layout="stacked"><ListToolbarRow><ListToolbarSearchSlot>{search}</ListToolbarSearchSlot></ListToolbarRow><ListToolbarRow><ListToolbarEnd>{end}</ListToolbarEnd></ListToolbarRow></ListToolbarFrame>}><Table rows={3}/></ListPage></main>}
+function TabGapFixture(){return <main data-fixture-board style={{width:'100vw'}}><ListPage heightMode="content" skeleton title="友だち" explanation="説明" tabs={<Tabs label="見る物" items={[{label:'一覧',onClick:noop},{label:'移行',current:true,onClick:noop}]}/>}><ListPageSection inset="parent"><p data-fixture-first style={{margin:0}}>本文</p></ListPageSection></ListPage></main>}
+function PillsFixture(){const names=Array.from({length:17},(_,i)=>'見本のタグ'+(i+1));return <div data-page-template="list" style={{width:240}}><EntityPickerField multiple label="タグ" noun="タグ" value={names} onChange={noop} items={names.map(name=>({id:name,name,folderId:null}))}/></div>}
 function Fixture(){
-  const {folders,state,rows}=globalThis.fixture;
+  const {folders,state,rows,kind}=globalThis.fixture;
+  if(kind==='shell')return <ShellFixture/>;
+  if(kind==='narrow')return <NarrowFixture/>;
+  if(kind==='tab-gap')return <TabGapFixture/>;
+  if(kind==='pills')return <PillsFixture/>;
   const body=state==='loading'?<ListState kind="loading"/>:state==='empty'?<EmptyList title="まだありません" description="作るとここに並びます"/>:<Table rows={rows}/>;
   const folderPanel=folders?<FolderPanel rows={[{id:'all',label:'すべて',count:rows},{id:'a',label:'見本のフォルダ',count:1}]} activeId="all" onSelect={noop}/>:undefined;
   return <main data-fixture-board style={{marginLeft:'auto',width:'calc(100vw - 206px)',boxSizing:'border-box',padding:'20px 24px 24px',borderRadius:16,overflow:'auto',height:'100vh',background:'var(--color-board-tint)'}}>
@@ -248,5 +270,90 @@ test('道具の段の外の帯（絞り込み中・読めなかった知らせ�
     await paint(page)
     const broken = await facts()
     assert.ok(broken.applied < broken.inner - 1, '帯を全幅にする決まりを外した故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('本物の外側の中で、一覧の板は行が少なくても画面の下まで届き、送りは1つだけ', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const facts = () => page.evaluate(() => {
+      const main = document.querySelector('main'), frame = main.querySelector('[data-page-template="list"]'), bottom = e => e.getBoundingClientRect().bottom
+      const pager = frame.querySelector('[data-template-region="body"] tbody')
+      return { below: Math.round(innerHeight - bottom(main)), inside: Math.round(bottom(main) - bottom(frame)), over: main.scrollHeight - main.clientHeight, page: document.documentElement.scrollHeight - innerHeight, tableTop: Math.round(pager.getBoundingClientRect().top) }
+    })
+    for (const wrapped of [false, true]) for (const banner of [false, true]) for (const [width, height] of [[1440, 900], [1152, 900], [1024, 900], [1440, 700]]) {
+      await mount(page, width, height, { kind: 'shell', rows: 2, banner, wrapped })
+      const few = await facts(), label = `${width}×${height} 包み${wrapped} お知らせ${banner} ${JSON.stringify(few)}`
+      assert.ok(few.below >= 0 && few.below <= 14, `板が画面の下まで届かない ${label}`)
+      assert.ok(Math.abs(few.inside) <= 2, `白い面が板の下まで届かない ${label}`)
+      assert.ok(few.over <= 0 && few.page <= 0, `行が少ないのに送りが出る ${label}`)
+      await mount(page, width, height, { kind: 'shell', rows: 60, banner, wrapped })
+      const many = await facts()
+      assert.ok(many.over > 0 && many.page <= 0, `行が多い時の送りが板の中の1つではない ${width}×${height} ${JSON.stringify(many)}`)
+      assert.equal(many.tableTop, few.tableTop, `行の数で表の位置が動く ${label}`)
+    }
+    // 故障の検出：板を中身の高さで止めると、下に地が残る。
+    await mount(page, 1440, 900, { kind: 'shell', rows: 2 })
+    await page.addStyleTag({ content: 'html body main{flex:0 1 auto!important}' })
+    await paint(page)
+    assert.ok((await facts()).below > 100, '板が途中で終わる故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('幅390の道具の段は、どの道具も板の中に収まり、段のすき間がそろう', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const facts = () => page.evaluate(() => {
+      const box = document.querySelector('[data-template-region="toolbar"]').getBoundingClientRect()
+      const items = [...document.querySelectorAll('[data-template-region="toolbar"] :is(button, input)')].map(e => e.closest('[data-choice-field], [data-search-field]') ?? e).filter((e, i, all) => all.indexOf(e) === i).map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 20)
+      const rows = items.map(r => [Math.round(r.top), Math.round(r.bottom)]).sort((a, b) => a[0] - b[0]).reduce((list, r) => (list.length && r[0] < list.at(-1)[1] ? (list.at(-1)[1] = Math.max(list.at(-1)[1], r[1]), list) : [...list, r]), [])
+      return { out: items.filter(r => r.left < box.left - 1 || r.right > box.right + 1).length, count: items.length, gaps: rows.slice(1).map((r, i) => r[0] - rows[i][1]) }
+    })
+    for (const [single, optional] of [[true, false], [true, true], [false, false]]) {
+      await mount(page, 390, 844, { kind: 'narrow', single, optional })
+      const f = await facts(), label = `1行指定=${single} 補助の道具=${optional} ${JSON.stringify(f)}`
+      assert.ok(f.count >= 4, `道具が足りない ${label}`)
+      assert.equal(f.out, 0, `道具が板の外へ切れる ${label}`)
+      assert.ok(f.gaps.every(gap => gap >= 6 && gap <= 14), `段がくっつく・離れすぎる ${label}`)
+    }
+    await mount(page, 390, 844, { kind: 'narrow', single: true })
+    await page.addStyleTag({ content: '[data-toolbar-layout] *{flex-wrap:nowrap!important;flex-shrink:0!important}' })
+    await paint(page)
+    assert.ok((await facts()).out > 0, '折り返しを止めた故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('畳んだ説明だけがある画面でも、タブの線と本文の間は12あく', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    const gap = () => page.evaluate(() => { const first = document.querySelector('[data-fixture-first]'), tabs = document.querySelector('[role="tablist"]'); return Math.round(first.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom) })
+    for (const width of [1440, 1152]) {
+      await mount(page, width, 900, { kind: 'tab-gap' })
+      const value = await gap()
+      assert.ok(value >= 11 && value <= 16, `タブの線と本文の間 ${value}（幅${width}）`)
+    }
+    await page.addStyleTag({ content: ':has(> [data-fixture-first]){padding-top:0!important}' })
+    await paint(page)
+    assert.ok(await gap() < 8, 'すき間を無くした故障を検出する')
+  } finally { await browser.close() }
+})
+
+test('選んだ札が17個あっても、見えている札は名前が読める幅で、残りは「+N」になる', async () => {
+  const browser = await connectGuardBrowser()
+  try {
+    const page = await browser.newPage()
+    await mount(page, 1440, 900, { kind: 'pills' })
+    await page.locator('[data-tag-overflow] button[aria-haspopup="dialog"]').waitFor()
+    const f = await page.evaluate(() => {
+      const line = document.querySelector('[data-tag-overflow]'), field = line.closest('[data-entity-picker-field]').getBoundingClientRect(), more = line.querySelector('button[aria-haspopup="dialog"]')
+      const shown = [...line.children].filter(e => e.tagName === 'SPAN' && !e.hasAttribute('data-tag-overflow-measure')), r = more.getBoundingClientRect()
+      return { widths: shown.map(e => Math.round(e.getBoundingClientRect().width)), rest: Number(more.textContent.slice(1)), inside: r.right <= field.right && shown.every(e => e.getBoundingClientRect().right <= r.left), hit: document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2) === more }
+    })
+    assert.ok(f.widths.length >= 1 && f.widths.every(width => width >= 60), `札がつぶれる ${JSON.stringify(f)}`)
+    assert.equal(f.widths.length + f.rest, 17, `札の数が合わない ${JSON.stringify(f)}`)
+    assert.ok(f.inside && f.hit, `「+N」が欄の中で押せない ${JSON.stringify(f)}`)
   } finally { await browser.close() }
 })

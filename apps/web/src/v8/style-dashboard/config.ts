@@ -36,7 +36,7 @@ export const STYLE_CONFIG: Record<IndustryStyle, StyleConfig> = {
   restaurant: {
     title: styleTerm('restaurant', 'V02'),
     help: 'お店の予約と、今日やることをまとめて見る画面です。数える日は来店日です。予約が入った日で数えるのは「新着予約」だけです。',
-    tabs: { main: styleTerm('restaurant', 'V03'), bookings: styleTerm('restaurant', 'V06'), people: styleTerm('restaurant', 'V11'), analytics: '分析' },
+    tabs: { main: styleTerm('restaurant', 'V03'), bookings: styleTerm('restaurant', 'V06'), people: `予約済みの${styleTerm('restaurant', 'V11')}`, analytics: '分析' },
     views: [
       { value: 'board', label: '盤（時間×卓）' },
       { value: 'floor', label: '座席表' },

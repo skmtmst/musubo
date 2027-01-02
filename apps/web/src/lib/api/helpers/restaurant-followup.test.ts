@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { initialFollowupBubbles } from '@/lib/restaurant-followup-initial'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../transport/errors'
 
@@ -111,7 +112,7 @@ describe('中身の読み替え', () => {
 })
 
 
-it('本体がまだない店は行の初期文を読み、架空のシナリオを取得しない', async () => {
+it('本体がまだない店は初期のカードを使い、架空のシナリオを取得しない', async () => {
   fixture.fetchApi.mockResolvedValue({ success: true, data: {
     template: null, bindings: [], jobs: [], editor: 'common_scenario',
     rows: [{ store_id: 'new', trigger: 'reservation_24h', initial_key: 'reservation_24h', step_id: null,
@@ -122,7 +123,7 @@ it('本体がまだない店は行の初期文を読み、架空のシナリオ�
   expect(live).toMatchObject({ scenarioId: null, templateVersion: null, sendingStatus: 'stopped' })
   expect(live.steps).toHaveLength(7)
   expect(live.steps[1]).toMatchObject({ binding: null, step: null, row: { version: 1 }, offsetMinutes: -1440, state: 'stopped' })
-  expect(live.steps[1]!.bubbles[0]!.content).toEqual({ text: '明日のご予約です' })
+  expect(live.steps[1]!.bubbles).toEqual(initialFollowupBubbles('reservation_24h'))
 })
 
 it('初回オンの口にもアカウントと行の版を渡す', async () => {

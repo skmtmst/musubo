@@ -1,14 +1,15 @@
+import {seedRestaurantStaffMailFixture} from '../test-utils/restaurant-staff-mail-fixture.js';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {saveRestaurantInventoryRules} from '@line-crm/db';
 import {createTestD1,type SqliteD1} from '../test-utils/d1-sqlite.js';
 import {reconcileRestaurantInventory,dispatchRestaurantInventoryNotices} from './restaurant-inventory-rules.js';
-import {sendAutomaticBookingLine} from '../features/booking/booking-automatic-line.js';
+
 import type {Env} from '../worker-env.js';
-vi.mock('../features/booking/booking-automatic-line.js',()=>({sendAutomaticBookingLine:vi.fn(async()=>false)}));
+const staffMail=vi.hoisted(()=>vi.fn(async(_env:unknown,_input:{accountId:string;to:string;retryKey:string;[key:string]:unknown})=>false));
 let fixture:SqliteD1;
 const env=()=>({DB:fixture.db} as Env['Bindings']);
 beforeEach(async()=>{
- fixture=createTestD1();
+ fixture=createTestD1();seedRestaurantStaffMailFixture(fixture,'account');
  fixture.raw.exec(`INSERT INTO rt_organizations(id,account_id,name) VALUES('org','account','見本');
   INSERT INTO rt_stores(id,organization_id,name,code,line_account_id) VALUES('store','org','見本店','test','account');
   INSERT INTO rt_tables(id,store_id,code,label,seat_type,max_capacity) VALUES('table','store','t','卓','table',4);
@@ -49,12 +50,12 @@ it('タスクの保存失敗では起点を残し、再実行しても通知を�
  await reconcileRestaurantInventory(env(),'store','booking');
  const outbox=fixture.raw.prepare('SELECT id,retry_key,sent_at FROM rt_inventory_notification_outbox').all() as Array<{id:string;retry_key:string;sent_at:string|null}>;
  expect(outbox).toHaveLength(1);expect(outbox[0]).toMatchObject({sent_at:null});
- const firstKey=vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey;
+ const firstKey=vi.mocked(staffMail).mock.calls.at(-1)?.[1].retryKey;
  fixture.raw.exec("UPDATE rt_inventory_notification_outbox SET lease_until=NULL");
- vi.mocked(sendAutomaticBookingLine).mockResolvedValueOnce(true);
+ vi.mocked(staffMail).mockResolvedValueOnce(true);
  await dispatchRestaurantInventoryNotices(env(),'store');
  expect(fixture.raw.prepare('SELECT id,retry_key FROM rt_inventory_notification_outbox').all()).toEqual(outbox.map(({id,retry_key})=>({id,retry_key})));
- expect(vi.mocked(sendAutomaticBookingLine).mock.calls.at(-1)?.[1].retryKey).toBe(firstKey);
+ expect(vi.mocked(staffMail).mock.calls.at(-1)?.[1].retryKey).toBe(firstKey);
  expect(fixture.raw.prepare('SELECT sent_at FROM rt_inventory_notification_outbox').get()).not.toEqual({sent_at:null});
 });
 
@@ -91,3 +92,10 @@ it('キュー照会の応答が遅くても、後から入った予約の起点�
  expect(fixture.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_queue').get()).toEqual({n:1});
  expect((fixture.raw.prepare('SELECT COUNT(*) n FROM rt_inventory_rule_source_events').get() as {n:number}).n).toBeGreaterThan(0);
 });
+
+vi.mock('./restaurant-staff-notice-mail.js',()=>({sendRestaurantStaffNotice:async(env:{DB:D1Database},input:{membershipId:string;noticeId:string;accountId:string;retryKey:string;text:string})=>{
+ const member=await env.DB.prepare('SELECT line_uid FROM rt_memberships WHERE id=?').bind(input.membershipId).first<{line_uid:string|null}>();
+ await env.DB.prepare("INSERT OR IGNORE INTO notifications(id,event_type,title,body,channel,status,line_account_id,category,created_at) VALUES(?,'fixture','試験',?,'dashboard','sent',?,'info',datetime('now'))").bind(input.noticeId,input.text,input.accountId).run();
+ if(!member?.line_uid)return false;
+ return staffMail(env as never,{accountId:input.accountId,to:member.line_uid,text:input.text,retryKey:input.retryKey});
+}}));

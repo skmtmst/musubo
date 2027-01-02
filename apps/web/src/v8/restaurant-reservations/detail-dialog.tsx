@@ -153,7 +153,7 @@ export default function ReservationDetailDialog({ reservation, accountId, tables
     if (!phone && !lineUid) { setHistory({ state: 'none' }); return }
     let current = true
     setHistory({ state: 'loading' })
-    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id })
+    restaurantTestApi.customerHistory(accountId, storeId, { reservationId: id, excludeReservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data

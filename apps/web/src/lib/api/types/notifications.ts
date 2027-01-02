@@ -13,6 +13,9 @@ export type OperatorNotificationRule = NotificationRule & {
   status: 'draft' | 'published'
   recipientCount: number
   lineRecipientCount: number
+  emailRecipientCount: number
+  /** 受け取る人のうち、メールが届かない人の数。管理画面のお知らせには出る。 */
+  emailUnavailableCount: number
   occurredToday: number
   acceptedToday: number
   excludedToday: number
@@ -25,7 +28,10 @@ export type OperatorRecipientPreviewItem = {
   lineLinked: boolean
   emailVerified: boolean
   channels: { line: boolean; email: boolean; dashboard: boolean }
+  /** メールで届かない理由（運用者に見せる文）。届くときは null。 */
+  emailUnavailableReason: string | null
   canReceive: boolean
+  canReceiveEmail: boolean
 }
 
 export type OperatorRecipientPreview = {
@@ -44,6 +50,8 @@ export type OperatorDeliveryResult = {
   accepted: number
   excluded: number
   failed: number
+  /** まだ送れておらず、あとで自動で送り直す数。 */
+  pending: number
   duplicate: number
 }
 

@@ -1,14 +1,15 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Button from '@/components/shared/button'
+import { CONFIRM_WIDTH } from '@/components/shared/destination-policy'
 import ConfirmDialog from '@/components/shared/confirm-dialog'
 import Dialog, { DialogActions } from '@/components/shared/dialog'
 import { otherUnsavedChanges, otherUnsavedGuardBusy, otherUnsavedGuardSnapshot } from './unsaved-guard-registry'
 
 interface UnsavedLeaveDialogProps {
   open: boolean
-  title?: string
+  action?: 'move' | 'close' | 'switch'
   /**
    * 文の真ん中の名詞。「入力した共通情報」「カルーセルの変更」のように渡す。
    * 省いたときは「入力した内容」になる。
@@ -19,10 +20,6 @@ interface UnsavedLeaveDialogProps {
    * 定型文では意味が足りない画面用）。通常は subject で足りる。
    */
   description?: string
-  /**
-   * 例外的に残る側の文言を変えるときだけ使う（通常は「編集を続ける」）。
-   */
-  cancelLabel?: string
   /** 未指定なら従来の保存・破棄の文言を使う。 */
   saveLabel?: string
   discardLabel?: string
@@ -66,12 +63,11 @@ interface UnsavedLeaveDialogProps {
  */
 export function UnsavedLeaveDialog({
   open,
-  title = '保存していない変更があります',
+  action = 'move',
   subject = '入力した内容',
   description,
-  cancelLabel = '編集を続ける',
   saveLabel = '保存して移る',
-  discardLabel = '保存せずに移る',
+  discardLabel,
   discardDisabled = false,
   discardLockedReason,
   error,
@@ -84,6 +80,11 @@ export function UnsavedLeaveDialog({
   onConfirm,
   onCancel,
 }: UnsavedLeaveDialogProps) {
+  const title = '保存していない変更があります'
+  const cancelLabel = '編集を続ける'
+  const safeActionId = useId()
+  const verb = action === 'close' ? '閉じる' : action === 'switch' ? '切り替える' : '移る'
+  const discardText = discardLabel ?? `保存せずに${verb}`
   const [savingLeave, setSavingLeave] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [, refreshChanges] = useState(0)
@@ -99,7 +100,7 @@ export function UnsavedLeaveDialog({
     const current = otherUnsavedGuardSnapshot()
     return otherUnsavedGuardBusy() || current.length !== shownGuards.length || current.some((guard, i) => guard !== shownGuards[i]) || otherUnsavedChanges().join('\u0000') !== others.join('\u0000')
   }
-  const body = (description ?? `このまま移ると、${subject}が消えます。`) + (others.length ? ` ${others.join('、')}は保存されず消えます。` : '') + (open && otherUnsavedGuardBusy() ? ' ほかの入力を保存中です。終わるまでお待ちください。' : '')
+  const body = (description ?? `このまま${verb}と、${subject}が消えます。`) + (others.length ? ` ${others.join('、')}は保存されず消えます。` : '') + (open && otherUnsavedGuardBusy() ? ' ほかの入力を保存中です。終わるまでお待ちください。' : '')
 
   // 「保存して移る」があるとき: 移る系の2択だけ出し、残る口は右上の×（UI-25）
   if (onSave) {
@@ -125,6 +126,9 @@ export function UnsavedLeaveDialog({
     return (
       <Dialog
         open={open}
+        initialFocusId={safeActionId}
+        headerIcon={false}
+        designWidth={CONFIRM_WIDTH}
         title={title}
         description={body}
         error={error || (saveFailed ? (saveFailureReason || `保存できませんでした。${others.join('、')}の編集を閉じて、元の画面の理由を確認してください。`) : undefined)}
@@ -133,11 +137,11 @@ export function UnsavedLeaveDialog({
         confirmation
         compact
         footer={
-          <DialogActions>
+          <DialogActions align="center" layout={others.length ? 'columns' : 'inline'}>
             <Button variant="secondary" onClick={discardAndLeave} disabled={busy || savingLeave || discardDisabled} lockedReason={discardLockedReason}>
-              {others.length ? 'すべて保存せずに移る' : discardLabel}
+              {others.length ? 'すべて保存せずに移る' : discardText}
             </Button>
-            <Button variant="primary" onClick={() => void saveAndLeave()} disabled={busy || saveDisabled} lockedReason={saveLockedReason} busy={savingLeave} busyLabel="保存中…">
+            <Button id={safeActionId} variant="primary" onClick={() => void saveAndLeave()} disabled={busy || saveDisabled} lockedReason={saveLockedReason} busy={savingLeave} busyLabel="保存中…">
               {others.length ? `${subject}だけ保存して移る` : saveLabel}
             </Button>
           </DialogActions>
@@ -153,7 +157,7 @@ export function UnsavedLeaveDialog({
       title={title}
       description={body}
       error={error}
-      confirmLabel={others.length ? 'すべて保存せずに移る' : discardLabel}
+      confirmLabel={others.length ? 'すべて保存せずに移る' : discardText}
       cancelLabel={cancelLabel}
       busy={busy}
       onConfirm={discardAndLeave}

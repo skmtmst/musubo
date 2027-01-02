@@ -68,6 +68,11 @@ export function dashboardNotificationDestination(
     const scenarioId = item.metadata?.scenarioId
     return typeof scenarioId === 'string' && scenarioId ? `/scenarios/detail?id=${encodeURIComponent(scenarioId)}` : '/scenarios'
   }
+  // 最初のメッセージを送れなかった知らせは、選び直せる友だち追加URLの詳細へ。
+  if (item.eventType === 'entry_first_message_unavailable') {
+    const routeId = item.metadata?.entryRouteId
+    return typeof routeId === 'string' && routeId ? `/inflow-links/detail?id=${encodeURIComponent(routeId)}` : '/inflow-links'
+  }
   // 支払えなかった知らせは、その場で支払える「請求」へ。
   if (item.eventType === 'billing_payment_failed') return '/hq/billing'
   // マニュアル導線の切断は正本表へ。直す場所が押してすぐ分かるようにする。

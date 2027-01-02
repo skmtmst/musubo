@@ -271,7 +271,7 @@ function PassCreateInner() {
     patch({ targetKind, storeId: '' })
   }
 
-  const body = (): BookingPassPlanWrite | null => {
+  const validationErrors = (): Errors => {
     const found: Errors = {}
     const price = Number(form.price)
     const count = Number(form.kind === 'ticket' ? form.count : form.monthlyLimit)
@@ -288,6 +288,12 @@ function PassCreateInner() {
     if (form.kind === 'ticket' && form.lineSalesEnabled && !disclosureSaved) {
       found.lineSales = 'LINEで売るには、先に特定商取引法に基づく事業者の表記を保存してください。'
     }
+    return found
+  }
+  const body = (): BookingPassPlanWrite | null => {
+    const found = validationErrors()
+    const price = Number(form.price)
+    const count = Number(form.kind === 'ticket' ? form.count : form.monthlyLimit)
     setErrors(found)
     if (found.name || found.price || found.count) { setOpen(1); return null }
     if (found.storeId) { setOpen(2); return null }
@@ -381,8 +387,9 @@ function PassCreateInner() {
   const footer = canEdit ? (
     <>
       <Button onClick={() => router.push(PASS_LIST_HREF)} disabled={busy !== null}>キャンセル</Button>
-      <Button variant="secondary" onClick={() => void submit(false)} busy={busy === 'draft'} disabled={busy !== null}>下書き保存</Button>
+      <Button variant="secondary" missingInput={{ reason: Object.values(validationErrors())[0] ?? null, onPress: () => { body() } }} onClick={() => void submit(false)} busy={busy === 'draft'} disabled={busy !== null}>下書き保存</Button>
       <Button
+        missingInput={{ reason: Object.values(validationErrors())[0] ?? null, onPress: () => { body() } }}
         variant={anyModalOpen ? 'secondary' : 'primary'}
         onClick={() => {
           if (body()) {

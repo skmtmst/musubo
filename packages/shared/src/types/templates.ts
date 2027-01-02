@@ -22,6 +22,7 @@ export interface TemplateUsages {
     label: string | null;
   }>;
   trackedLinks: Array<{ id: string; name: string }>;
+  entryRoutes?: Array<{ id: string; name: string }>;
 }
 
 // -----------------------------------------------------------------------------

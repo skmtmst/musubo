@@ -167,8 +167,8 @@ export type FriendUpcoming = {
   items?: FriendUpcomingItem[]
   itemsError?: boolean
   nextBooking: {
-    kind: 'booking' | 'event_booking' | 'meet_consultation'
-    /** booking は予約ID、event_booking はイベントID、meet_consultation は相談ID */
+    kind: 'booking' | 'event_booking' | 'meet_consultation' | 'restaurant_reservation'
+    /** booking は予約ID、event_booking はイベントID、meet_consultation は相談ID、restaurant_reservation は席予約ID */
     id: string
     title: string
     startsAt: string

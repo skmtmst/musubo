@@ -21,7 +21,7 @@ const rule = (definition: Partial<FriendAddRule['definition']> = {}, patch: Part
   ...patch,
 }) as FriendAddRule
 
-describe('友だち追加時の配信の確認（V8）の決まり', () => {
+describe('友だち追加URLの決まりの確認（V8）の決まり', () => {
   it('有効にできるのは、サーバの確認が通り・最後のテストが成功しているときだけ', () => {
     expect(canPublish({ validation: validation(), busy: false })).toBe(true)
     expect(canPublish({ validation: validation(), busy: true })).toBe(false)

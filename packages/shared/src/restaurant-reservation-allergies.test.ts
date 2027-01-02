@@ -386,3 +386,29 @@ describe('3画面と盤の注意判定（予約×友だち情報×控え×コー
     },
   );
 });
+
+describe('お店が後から食事の情報を変えた予約', () => {
+  const sources = (customerAnswer: readonly string[] | string | null | undefined, now: string | null, friendAllergy: string | null = null) => {
+    const allergies = now?.split('、').map((value) => ({ kind: 'option' as const, value })) ?? [];
+    const notice = resolveRestaurantReservationAllergyNotice({ allergies, customerAnswer, friendAllergy });
+    return { kind: notice.kind, combined: notice.combinedValues, edited: notice.storeEdited, rows: notice.sources.map((item) => `${item.longLabel}：${item.text}`) };
+  };
+  it('足した品目だけを「お店で足した」に分け、最初の答えを残す', () => {
+    expect(sources('卵', '卵、乳')).toEqual({ kind: 'danger', combined: ['卵', '乳'], edited: true, rows: ['予約で答えた：卵', 'お店で足した：乳'] });
+    expect(sources(['卵', 'その他の、長い文'], '卵、乳').rows[0]).toBe('予約で答えた：卵・その他の、長い文');
+    expect(sources('卵、えび', '卵、えび、乳').rows).toEqual(['予約で答えた：卵・えび', 'お店で足した：乳']);
+    expect(sources(null, '乳')).toMatchObject({ kind: 'danger', rows: ['予約で答えた：未回答', 'お店で足した：乳'] });
+    expect(sources('卵', '卵、乳', '["そば"]').rows).toEqual(['予約で答えた：卵', 'お店で足した：乳', '友だち情報：そば']);
+  });
+  it('答えを外した・置き換えた時は、今の内容を「お店で直した」で出し、注意は今の内容だけで判定する', () => {
+    expect(sources('卵', null)).toEqual({ kind: 'unset', combined: [], edited: true, rows: ['予約で答えた：卵', 'お店で直した：未回答'] });
+    expect(sources('卵', 'なし')).toMatchObject({ kind: 'none', rows: ['予約で答えた：卵', 'お店で直した：なし'] });
+    expect(sources('卵', '乳')).toMatchObject({ kind: 'danger', combined: ['乳'], rows: ['予約で答えた：卵', 'お店で直した：乳'] });
+    expect(sources('なし', '乳')).toMatchObject({ kind: 'danger', rows: ['予約で答えた：なし', 'お店で直した：乳'] });
+  });
+  it('書き方だけの違いと、変えていない予約は分けない', () => {
+    expect(sources('海老', 'えび')).toMatchObject({ edited: false, rows: ['予約で答えた：えび'] });
+    expect(sources(undefined, '卵、乳')).toMatchObject({ edited: false, rows: ['予約で答えた：卵・乳'] });
+    expect(sources(null, null)).toMatchObject({ kind: 'unset', edited: false, rows: [] });
+  });
+});

@@ -71,12 +71,26 @@ type RunItem = EcNotificationRun & {
 
 const STATUS: Record<EcNotificationRun['status'], { label: string; tone: 'good' | 'info' | 'muted' | 'danger' }> = {
   pending: { label: '送信処理中', tone: 'info' },
-  accepted: { label: 'LINEが受け付けました', tone: 'good' },
+  accepted: { label: '受け付けました', tone: 'good' },
   excluded: { label: '送信対象外', tone: 'muted' },
   failed: { label: '送れなかった', tone: 'danger' },
 }
 
-function statusView(status: string): { label: string; tone: 'good' | 'info' | 'muted' | 'danger' } {
+/** 受け付けた相手は届け方ごとに違うので、届け方の言葉で伝える。 */
+const ACCEPTED_LABEL: Record<EcNotificationRun['channel'], string> = {
+  line: 'LINEが受け付けました',
+  email: 'メールを送りました',
+  in_app: '管理画面に出しました',
+}
+
+function acceptedLabel(channel: string): string {
+  return Object.prototype.hasOwnProperty.call(ACCEPTED_LABEL, channel)
+    ? ACCEPTED_LABEL[channel as keyof typeof ACCEPTED_LABEL]
+    : STATUS.accepted.label
+}
+
+function statusView({ status, channel }: Pick<EcNotificationRun, 'status' | 'channel'>): { label: string; tone: 'good' | 'info' | 'muted' | 'danger' } {
+  if (status === 'accepted') return { ...STATUS.accepted, label: acceptedLabel(channel) }
   return Object.prototype.hasOwnProperty.call(STATUS, status)
     ? STATUS[status as keyof typeof STATUS]
     : { label: '状態不明', tone: 'muted' }
@@ -234,7 +248,7 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
           </thead>
           <tbody>
             {visibleItems.map((item) => {
-              const status = statusView(item.status)
+              const status = statusView(item)
               const who = item.recipientType === 'customer' ? `顧客${item.orderNumber ? `・${item.orderNumber}` : ''}` : '運用者'
               const reason = reasonWords(item)
               return <Tr key={item.id} data-row-id={item.id}>
@@ -272,13 +286,13 @@ export default function RunsTab({ lineAccountId, mode }: { lineAccountId: string
     >
       {detail ? (
         <div className={styles.runDetail}>
-          <LogEntryCopy canCopy={canResolve} entry={{ occurredAt: detail.receivedAt, target: detail.friendName || '名前は未取得', status: statusView(detail.status).label, reason: reasonWords(detail) }} />
-          <p className={styles.minor}>{`状態：${statusView(detail.status).label}／理由：${reasonWords(detail)}`}</p>
+          <LogEntryCopy canCopy={canResolve} entry={{ occurredAt: detail.receivedAt, target: detail.friendName || '名前は未取得', status: statusView(detail).label, reason: reasonWords(detail) }} />
+          <p className={styles.minor}>{`状態：${statusView(detail).label}／理由：${reasonWords(detail)}`}</p>
           {detail.resolved ? <p className={styles.minor}>{`対応済み ${shortJst(detail.resolvedAt)}${detail.resolvedBy ? `／${detail.resolvedBy}` : ''}`}</p> : null}
           {(detail.attemptHistory?.length ?? 0) > 0 ? (
             <ul className={styles.runAttempts} aria-label="試行の履歴">
               {detail.attemptHistory!.map((attempt) => (
-                <li key={`${detail.id}-${attempt.number}`}>{`${attempt.number} 回目 ${shortJst(attempt.attemptedAt)}／${attempt.outcome === 'provider_accepted' ? 'LINEが受け付けました' : attempt.error || '送信失敗'}`}</li>
+                <li key={`${detail.id}-${attempt.number}`}>{`${attempt.number} 回目 ${shortJst(attempt.attemptedAt)}／${attempt.outcome === 'provider_accepted' ? acceptedLabel(detail.channel) : attempt.error || '送信失敗'}`}</li>
               ))}
             </ul>
           ) : <p className={styles.minor}>試行の履歴はまだありません。</p>}

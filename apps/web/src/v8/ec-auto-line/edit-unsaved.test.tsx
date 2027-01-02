@@ -21,7 +21,7 @@ it('本文を変更してキャンセルすると確認し、編集へ戻れば�
   const input = screen.getByLabelText('本文')
   input.textContent = '新しい本文'; fireEvent.input(input)
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-  expect(screen.getByRole('dialog', { name: '入力を破棄しますか？' })).toBeTruthy()
+  expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   expect(close).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
   expect(input.textContent).toBe('新しい本文')

@@ -6,7 +6,7 @@ import { reservation, snapshotOf } from '../restaurant/booking-kit/test-data'
 import { resetListUrlState, flushListUrlState } from '@/components/shared/list-url-state'
 import { forgetSessionSnapshot } from '@/lib/session-snapshot'
 
-const fx = vi.hoisted(() => ({ replace: vi.fn(), snapshot: vi.fn(), friends: vi.fn() }))
+const fx = vi.hoisted(() => ({ replace: vi.fn(), snapshot: vi.fn(), customers: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: fx.replace, prefetch: vi.fn() }),
   usePathname: () => '/', useSearchParams: () => new URLSearchParams(window.location.search),
@@ -17,16 +17,6 @@ vi.mock('@/contexts/account-context', () => ({
 }))
 vi.mock('@/components/shell/page-chrome', () => ({ usePageTitle: vi.fn(), usePageCrumbs: vi.fn() }))
 vi.mock('@/lib/staff-role', async original => ({ ...await original<typeof import('@/lib/staff-role')>(), useStaffRole: () => 'owner', useStaffIdentity: () => ({ id: 'owner' }) }))
-vi.mock('@/lib/api', async original => {
-  const actual = await original<typeof import('@/lib/api')>()
-  const list = async () => ({ success: true, data: [] })
-  return { ...actual, api: { ...actual.api,
-    friends: { ...actual.api.friends, list: fx.friends },
-    friendStats: { get: async () => ({ success: false }) },
-    tags: { list }, scenarios: { list }, supportMarks: { list }, friendFields: { list },
-    folders: { ...actual.api.folders, list }, operators: { list },
-  } }
-})
 vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: {
   get: async () => ({ success: true, data: { style: 'restaurant', styleSelected: true, cards: [], version: 1, metricIds: [] } }),
   summary: async () => { throw new Error('summary unavailable') },
@@ -36,6 +26,7 @@ vi.mock('@/lib/api/helpers/styles', () => ({ styleApi: {
 } }))
 vi.mock('@/lib/restaurant-test-api', () => ({ restaurantTestApi: {
   snapshot: fx.snapshot,
+  upcomingCustomers: fx.customers,
   storeContext: async () => ({ data: { selectedStore: { id: 'store-1' } } }),
   reservationsDay: async () => ({ data: { reservations: [], closures: [] } }),
   channelCloseTasks: async () => ({ data: [] }),
@@ -55,20 +46,20 @@ beforeEach(() => {
     reservations: query?.limit === 20 ? [reservation('r1', { customer_name: '結合確認の予約' })] : [],
     reservationTotal: 50,
   }) }))
-  fx.friends.mockReset().mockResolvedValue({ success: true, data: { items: [{ id: 'friend-1', displayName: '結合確認の友だち', chatStatus: 'resolved', tags: [], isFollowing: true, createdAt: '2026-12-11T00:00:00Z' }], total: 50 } })
+fx.customers.mockReset().mockResolvedValue({ success: true, data: { items: [{ key: 'u1', visitCount: 0, friend: null, reservations: [reservation('u1', { customer_name: '結合確認のお客さま' })] }], total: 50, reservationTotal: 50, truncated: false, limit: 20, offset: 0 } })
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: [] }), { status: 200 })))
 })
 afterEach(() => { cleanup(); resetListUrlState(); forgetSessionSnapshot(); vi.unstubAllGlobals() })
 
 it('本物の一覧とダッシュボードを結合し、タブを移るたび両一覧の先頭を取得する', async () => {
   const view = render(<StyleDashboard style="restaurant" />)
-  await screen.findByText('結合確認の友だち')
+  await screen.findByText('結合確認のお客さま')
   fireEvent.click(screen.getByRole('button', { name: '次のページ' }))
-  await waitFor(() => expect(fx.friends).toHaveBeenCalledWith(expect.objectContaining({ offset: '20' })))
+  await waitFor(() => expect(fx.customers).toHaveBeenCalledWith('account-1', expect.objectContaining({ storeId: 'store-1', offset: 20 })))
   flushListUrlState()
   view.rerender(<StyleDashboard style="restaurant" />)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-  expect(screen.queryByRole('heading', { name: '友だち' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: '予約済みのお客さま' })).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name: '予約' }))
   const bookingsUrl = fx.replace.mock.calls.at(-1)![0]
   await act(async () => {
@@ -80,19 +71,19 @@ it('本物の一覧とダッシュボードを結合し、タブを移るたび�
   expect(await screen.findByText('結合確認の予約')).toBeTruthy()
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
   expect(screen.queryByRole('heading', { name: '予約台帳' })).toBeNull()
-  fx.friends.mockClear()
+  fx.customers.mockClear()
   await act(async () => {
     window.history.replaceState(null, '', '/?tab=bookings&page=2')
     window.dispatchEvent(new PopStateEvent('popstate'))
     view.rerender(<StyleDashboard style="restaurant" />)
   })
-  fireEvent.click(screen.getByRole('tab', { name: 'お客さま' }))
+  fireEvent.click(screen.getByRole('tab', { name: '予約済みのお客さま' }))
   await act(async () => {
     window.history.replaceState(null, '', fx.replace.mock.calls.at(-1)![0])
     window.dispatchEvent(new PopStateEvent('popstate'))
     view.rerender(<StyleDashboard style="restaurant" />)
   })
-  await waitFor(() => expect(fx.friends).toHaveBeenCalledWith(expect.objectContaining({ offset: '0' })))
+  await waitFor(() => expect(fx.customers).toHaveBeenCalledWith('account-1', expect.objectContaining({ offset: 0 })))
   flushListUrlState()
   expect(new URLSearchParams(window.location.search).has('page')).toBe(false)
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)

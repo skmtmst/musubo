@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useSearchParams: () => new URLSearchParams(''),
 }))
 
@@ -94,7 +94,7 @@ const sampleData = {
   options: { routes: [], scenarios: [], tags: [], folders: [{ id: 'f1', name: '店頭', color: '#16a34a' }] },
 }
 
-describe('友だち追加時の配信一覧：失敗・権限不足・読み込み中のKPIと再読込表示', () => {
+describe('友だち追加URLの決まり一覧：失敗・権限不足・読み込み中のKPIと再読込表示', () => {
   beforeEach(() => {
     forgetSessionSnapshot()
     verifiedStaffRole('admin')

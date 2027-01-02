@@ -21,9 +21,6 @@ vi.mock('@/components/shared/button', async importOriginal => {
 })
 
 import { UnsavedLeaveDialog } from './unsaved-leave-dialog'
-import Button from '@/components/shared/button'
-import Dialog, { DialogActions } from '@/components/shared/dialog'
-import ConfirmDialog from '@/components/shared/confirm-dialog'
 
 afterEach(cleanup)
 
@@ -139,34 +136,28 @@ it('保持した保存口は後から付いたロックを守り、解除後の�
 })
 
 
-// 追加前の2通りの窓そのものと比べる。自動採番のIDだけ順番に置き換え、
-// 題・説明・操作・属性・要素の順序は比較から外さない。
-function dialogDOM() {
-  const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')!.cloneNode(true) as HTMLElement
-  const nodes = [dialog, ...dialog.querySelectorAll<HTMLElement>('*')]
-  const ids = new Map(nodes.filter(node => node.id).map((node, index) => [node.id, `dialog-id-${index}`]))
-  for (const node of nodes) for (const attribute of [...node.attributes]) {
-    if (attribute.name === 'id' || attribute.name === 'aria-labelledby' || attribute.name === 'aria-describedby') {
-      node.setAttribute(attribute.name, attribute.value.split(' ').map(value => ids.get(value) ?? value).join(' '))
-    }
-  }
-  return dialog.outerHTML
-}
-
-for (const withSave of [false, true]) it(`任意の口を省略したDOMは追加前と同じ（保存あり=${withSave}）`, () => {
+it.each([
+  ['move', false, '保存せずに移る', '編集を続ける'],
+  ['close', false, '保存せずに閉じる', '編集を続ける'],
+  ['switch', false, '保存せずに切り替える', '編集を続ける'],
+  ['move', true, '保存せずに移る', '保存して移る'],
+] as const)('%s・保存あり=%sはDOM順に灰・緑、安全な方へ焦点を置く', async (action, withSave, discardLabel, safeLabel) => {
   const onConfirm = vi.fn(), onCancel = vi.fn(), onSave = vi.fn(async () => true)
-  const description = 'このまま移ると、入力した内容が消えます。'
-  // 追加前の呼び出しをそのまま保存する。関数の中身はDOMには現れない。
-  const legacy = render(withSave ? <Dialog open title="保存していない変更があります" description={description} busy={false} onCancel={onCancel} confirmation compact footer={
-    <DialogActions>
-      <Button variant="secondary" onClick={onConfirm} disabled={false}>保存せずに移る</Button>
-      <Button variant="primary" onClick={() => void onSave()} disabled={false} lockedReason={undefined} busy={false} busyLabel="保存中…">保存して移る</Button>
-    </DialogActions>
-  } /> : <ConfirmDialog primaryAction="cancel" open title="保存していない変更があります" description={description} confirmLabel="保存せずに移る" cancelLabel="編集を続ける" busy={false} onConfirm={onConfirm} onCancel={onCancel} />)
-  const expected = dialogDOM()
-  legacy.unmount()
-  render(<UnsavedLeaveDialog open onSave={withSave ? onSave : undefined} onConfirm={onConfirm} onCancel={onCancel} />)
-  expect(dialogDOM()).toBe(expected)
+  render(<UnsavedLeaveDialog open action={action} onSave={withSave ? onSave : undefined} onConfirm={onConfirm} onCancel={onCancel} />)
+  const dialog = screen.getByRole('dialog', { name: '保存していない変更があります' })
+  const actions = within(dialog).getAllByRole('button').filter(button => button.textContent === discardLabel || button.textContent === safeLabel)
+  expect(actions.map(button => button.textContent)).toEqual([discardLabel, safeLabel])
+  expect(actions.map(button => button.getAttribute('data-variant'))).toEqual(['secondary', 'primary'])
+  expect(dialog.querySelectorAll('[data-variant="primary"]').length).toBe(1)
+  await waitFor(() => expect(document.activeElement).toBe(actions[1]))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(onCancel).toHaveBeenCalledTimes(1)
+  expect(onConfirm).not.toHaveBeenCalled()
+  expect(onSave).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByRole('button', { name: '閉じる' }))
+  expect(onCancel).toHaveBeenCalledTimes(2)
+  fireEvent.click(actions[0])
+  expect(onConfirm).toHaveBeenCalledTimes(1)
 })
 
 it('保存成功は専用の移動だけを実行し、下書きを消す処理を通らない', async () => {

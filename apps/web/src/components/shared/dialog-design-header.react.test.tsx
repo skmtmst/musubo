@@ -69,7 +69,7 @@ describe('窓の頭の余白・高さを絵から渡す', () => {
   })
 
   it('取消を主にした未保存の確認へ成功の印を足さない', () => {
-    render(<ConfirmDialog open title="入力を破棄しますか？" description="入力が消えます" primaryAction="cancel" onCancel={vi.fn()} onConfirm={vi.fn()} />)
+    render(<ConfirmDialog open title="保存していない変更があります" description="入力が消えます" primaryAction="cancel" onCancel={vi.fn()} onConfirm={vi.fn()} />)
     const panel = screen.getByRole('dialog')
     expect(panel.querySelectorAll('svg')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'キャンセル' })).toBeTruthy()

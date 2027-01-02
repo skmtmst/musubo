@@ -1,7 +1,7 @@
 import { jstDate as japanDate } from '@/lib/jst-datetime'
 import { type BookingRequest } from '@/lib/api'
 
-import { formatDate, formatDateTime, formatDay, formatTime } from '@/lib/format'
+import { formatDate, formatDateTime, formatTime } from '@/lib/format'
 
 /**
  * 予約管理（設計 V2 8-1 / node EAYvf）。
@@ -74,16 +74,6 @@ export const SOURCE_VALUE_LABELS: Record<string, string> = {
   import: '取り込み',
 }
 
-export const statusBadgeColor: Record<string, string> = {
-  requested: 'bg-warning-bg text-warning',
-  confirmed: 'bg-success-bg text-success',
-  rejected: 'bg-canvas-sunken text-ink-secondary',
-  expired: 'bg-canvas-sunken text-ink-secondary',
-  cancelled: 'bg-canvas-sunken text-ink-secondary',
-  completed: 'bg-info-bg text-info',
-  no_show: 'bg-danger-bg text-danger',
-}
-
 /** 表の予約経路（LINE 以外）。古い応答は「電話」。 */
 export function sourceLabel(b: BookingRequest): string {
   return SOURCE_VALUE_LABELS[b.source ?? ''] ?? '電話'
@@ -125,15 +115,6 @@ export function formatJpDateTime(iso: string): string {
 export function formatJpTime(iso: string): string {
   if (Number.isNaN(new Date(iso).getTime())) return '—'
   return formatTime(iso)
-}
-
-/**
- * R316: 予約の日付（9/30(火)）。詳細パネルの見出しで使う。
- * 「今日」と固定すると、別の日の予約を開いても今日に見える。
- */
-export function formatJpDay(iso: string): string {
-  if (Number.isNaN(new Date(iso).getTime())) return '—'
-  return formatDay(iso)
 }
 
 export function jstDay(iso: string): string {

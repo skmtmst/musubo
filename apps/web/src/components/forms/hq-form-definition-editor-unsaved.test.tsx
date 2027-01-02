@@ -54,7 +54,7 @@ describe('統括の回答フォーム編集の未保存確認', () => {
     fireEvent.click(screen.getByRole('button', { name: '編集を続ける' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存せずに閉じる' }))
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 

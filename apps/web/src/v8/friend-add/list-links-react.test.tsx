@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 /*
- * V8 友だち追加時の配信の一覧から先への行き先の試験。
+ * V8 友だち追加URLの決まりの一覧から先への行き先の試験。
  * - 行の名前を押すと、その設定の編集へ進む
  * - 頭の「実行結果を見る」は全部の記録へ、行の「実行結果を見る」はその設定の記録だけへ進む
  */
@@ -15,7 +15,7 @@ vi.hoisted(() => {
 const nav = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: nav.push, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
-  usePathname: () => '/friend-add-settings',
+  usePathname: () => '/inflow-links/common/rules',
   useSearchParams: () => new URLSearchParams(''),
 }))
 
@@ -56,7 +56,7 @@ let host: HTMLDivElement
 
 beforeEach(() => {
   nav.push.mockClear()
-  window.history.replaceState(null, '', '/friend-add-settings')
+  window.history.replaceState(null, '', '/inflow-links/common/rules')
   document.documentElement.dataset.theme = 'v8'
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -90,22 +90,22 @@ async function render() {
   for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
 }
 
-describe('友だち追加時の配信の一覧の行き先', () => {
+describe('友だち追加URLの決まりの一覧の行き先', () => {
   it('行の名前を押すと、その設定の編集へ進む', async () => {
     await render()
     const name = Array.from(host.querySelectorAll<HTMLAnchorElement>('[data-row-id="rule/shop"] a'))
       .find((link) => link.textContent?.includes('店頭QRの初回案内'))
-    expect(name?.getAttribute('href')).toBe('/friend-add-settings?view=edit&id=rule%2Fshop')
+    expect(name?.getAttribute('href')).toBe('/inflow-links/common/rules?view=edit&id=rule%2Fshop')
   })
 
   it('頭の「実行結果を見る」は全部の記録へ、行の「実行結果を見る」はその設定の記録だけへ進む', async () => {
     await render()
     const header = Array.from(host.querySelectorAll<HTMLAnchorElement>('a')).find((link) => link.textContent?.trim() === '実行結果を見る')
-    expect(header?.getAttribute('href')).toBe('/friend-add-settings/runs')
+    expect(header?.getAttribute('href')).toBe('/inflow-links/common/runs')
     const menu = host.querySelector<HTMLButtonElement>('button[aria-label="設定「店頭QRの初回案内」の操作"]')
     await act(async () => { menu!.click() })
     const runs = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent?.trim() === '実行結果を見る')
     await act(async () => { runs!.click() })
-    expect(nav.push).toHaveBeenCalledWith('/friend-add-settings/runs?rule_id=rule%2Fshop')
+    expect(nav.push).toHaveBeenCalledWith('/inflow-links/common/runs?rule_id=rule%2Fshop')
   })
 })

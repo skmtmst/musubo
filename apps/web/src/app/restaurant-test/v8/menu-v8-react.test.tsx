@@ -41,15 +41,15 @@ afterEach(() => { cleanup(); nav.params = new URLSearchParams('id=m1'); vi.resto
 
 /*
  * ★V8-B メニュー管理（板 ）の契約。
- * 数5・決まりの帯・一覧の表（行末は「…」・アーカイブだけ再開）が出て、
+ * 数4・決まりの帯・一覧の表（行末は「…」・アーカイブだけ再開）が出て、
  * 操作が今の口へ届くことを固定する。
  */
 describe('MJoJR メニュー管理のV8', () => {
-  it('数5と決まりの帯・一覧が出る', async () => {
+  it('数4と決まりの帯・一覧が出る', async () => {
     render(<MenuV8 />)
     await screen.findByText('メニュー一覧')
     const board = document.querySelector('[data-design-node="MJoJR"]')!
-    for (const label of ['全メニュー', 'コース', '単品', '開始待ち', 'アレルギー登録']) {
+    for (const label of ['全メニュー', 'コース', '単品', '開始待ち']) {
       expect(board.textContent).toContain(label)
     }
     expect(board.textContent).not.toContain('要承認')
@@ -66,11 +66,11 @@ describe('MJoJR メニュー管理のV8', () => {
     expect(screen.getAllByRole('button', { name: '再開' })).toHaveLength(1)
   })
 
-  it('編集ページの右の説明は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
+  it('お支払いの「？」は、決済のつなぎ方を利用者向けの言葉で伝える', async () => {
     render(<MenuEditV8 />)
     await screen.findByDisplayValue('秋の鹿肉コース')
-    const card = screen.getByRole('heading', { name: 'お支払いをつないでいないとき' }).closest('section')
-    expect(card?.textContent).toContain('「お支払いをつなぐ」')
+    fireEvent.click(screen.getByRole('button', { name: 'お支払いの説明' }))
+    expect(document.body.textContent).toContain('「お支払いをつなぐ」')
     expect(document.body.textContent).not.toContain('押せない形にしない')
   })
 
@@ -175,7 +175,7 @@ describe('MJoJR メニュー管理のV8', () => {
     fireEvent.click(screen.getByRole('button', { name: '写真を外す' }))
     expect(screen.queryByText(warning)).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '登録メディアから選択する' }))
+    fireEvent.click(screen.getByRole('button', { name: '画像を選ぶ' }))
     const gallery = within(screen.getByRole('dialog', { name: 'コースの写真を選ぶ' }))
     const photo = await gallery.findByRole('checkbox', { name: '料理.png' })
     expect(gallery.queryByRole('checkbox', { name: '別の店舗.png' })).toBeNull()

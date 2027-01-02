@@ -151,7 +151,7 @@ test('v8 の下では Pencil Q5le3 の詳細に切り替わる', async () => {
   const band = host.querySelector('[data-kpi-strip]')!
   for (const text of ['クリック', '友だち追加', 'いま残っている', '成果', '購入', '¥19,200']) expect(band.textContent).toContain(text)
   // 設定と配る物
-  for (const name of ['基本', '友だちになったら', 'お客さまに配る']) expect(getByRole(host, 'heading', { name })).toBeTruthy()
+  for (const name of ['基本', 'この入口から来た人に届くもの', 'お客さまに配る']) expect(getByRole(host, 'heading', { name })).toBeTruthy()
   expect(getByRole(host, 'button', { name: '保存する' }).getAttribute('data-variant')).toBe('primary')
   expect(getByRole(host, 'button', { name: 'QRを保存' })).toBeTruthy()
   // 来た友だち・月別・注文

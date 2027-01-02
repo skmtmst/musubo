@@ -95,7 +95,7 @@ test('未保存の入力を閉じる前に確認する', async () => {
   expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
   expect((screen.getByRole('button', { name: '保存する' }) as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(screen.getAllByRole('button', { name: '閉じる' }).at(-1)!)
-  await screen.findByText('入力を破棄しますか？'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
+  await screen.findByText('保存していない変更があります'); fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })); expect((screen.getByLabelText('開始') as HTMLInputElement).value).toBe('21 : 00')
 })
 
 test('再描画前の同期連打も登録を一回にする', async () => {

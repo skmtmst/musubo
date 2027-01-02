@@ -150,8 +150,8 @@ it('編集窓に無い状態欄の理由は推測せず共通の1行へ出す', 
 it('閉じて同じ予約を開き直すと局所理由と入力は残らない', async () => {
   const { dialog } = await rejectEdit()
   await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' })) })
-  const discard = screen.getByRole('dialog', { name: '入力を破棄しますか？' })
-  await act(async () => { fireEvent.click(within(discard).getByRole('button', { name: '破棄する' })) })
+  const discard = screen.getByRole('dialog', { name: '保存していない変更があります' })
+  await act(async () => { fireEvent.click(within(discard).getByRole('button', { name: '保存せずに閉じる' })) })
   expect(screen.queryByRole('dialog')).toBeNull()
   const row = screen.getByRole('button', { name: '見本 114', exact: true }).closest('tr')!
   fireEvent.click(within(row).getByRole('button', { name: '見本 114のその他操作' }))

@@ -71,7 +71,7 @@ export const get__api_friends_id_upcoming_2 = async (c: Context<Env, "/api/frien
     const nowIso = new Date().toISOString();
 
     type BookingCandidate = {
-      kind: 'booking' | 'event_booking' | 'meet_consultation';
+      kind: 'booking' | 'event_booking' | 'meet_consultation' | 'restaurant_reservation';
       id: string;
       title: string;
       startsAt: string;
@@ -106,6 +106,18 @@ export const get__api_friends_id_upcoming_2 = async (c: Context<Env, "/api/frien
             status: booking.status,
           });
         }
+        // LINE UID はアカウントごとに照合し、他店の友だちの予約を混ぜない。
+        const restaurant = await db.prepare(`SELECT r.id,strftime('%Y-%m-%dT%H:%M:%fZ',r.starts_at) AS starts_at,r.status,s.name AS title
+          FROM rt_reservations r JOIN rt_stores s ON s.id=r.store_id
+          JOIN friends f ON f.line_platform_user_id=r.line_uid AND f.line_account_id=s.line_account_id
+          WHERE f.id=? AND s.line_account_id=? AND r.status='confirmed'
+            AND r.departed_at IS NULL AND r.starts_at>=date(?,'-1 day')
+            AND julianday(r.starts_at)>julianday(?)
+          ORDER BY julianday(r.starts_at),r.id LIMIT 1`)
+          .bind(friendId,accountId,nowIso,nowIso)
+          .first<{id:string;starts_at:string;status:string;title:string}>();
+        if(restaurant) candidates.push({kind:'restaurant_reservation',id:restaurant.id,
+          title:restaurant.title,startsAt:restaurant.starts_at,status:restaurant.status});
         // イベント予約。開催時刻は予約枠（event_slots）側にある。
         const eventBooking = await db
           .prepare(
@@ -154,7 +166,7 @@ export const get__api_friends_id_upcoming_2 = async (c: Context<Env, "/api/frien
           status: meet.status,
         });
       }
-      candidates.sort((a, b) => (a.startsAt < b.startsAt ? -1 : a.startsAt > b.startsAt ? 1 : 0));
+      candidates.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
       return candidates[0] ?? null;
     };
 

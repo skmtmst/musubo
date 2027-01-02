@@ -391,7 +391,7 @@ export default function StoreDeviceDetailDrawer({
     let current = true
     setHistory({ state: 'loading' })
     restaurantTestApi
-      .customerHistory(accountId, storeId, { reservationId: id })
+      .customerHistory(accountId, storeId, { reservationId: id, excludeReservationId: id })
       .then((res) => {
         if (!current) return
         const data = res?.data
@@ -665,12 +665,9 @@ export default function StoreDeviceDetailDrawer({
       : []),
   ]
 
-  const allergyPills: string[] = []
-  if (allergyNotice.reservationValues.length > 0) {
-    allergyPills.push(`予約で答えた：${allergyNotice.reservationValues.join('・')}`)
-  } else if (allergyNotice.reservationState === 'none') {
-    allergyPills.push('予約で答えた：なし')
-  }
+  const allergyPills: string[] = allergyNotice.sources
+    .filter((item) => item.source === 'reservation' || item.source === 'store')
+    .map((item) => `${item.longLabel}：${item.text}`)
   if (allergyNotice.friendValues.length > 0) {
     allergyPills.push(`友だち情報：${allergyNotice.friendValues.join('・')}`)
   }

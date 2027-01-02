@@ -13,7 +13,7 @@ import { lineDeliveryApi, type UberDirectConnection } from '@/lib/api/helpers/li
 import { shoppingApi, type ShoppingConnection } from '@/lib/api/helpers/shopping'
 import type { ConnectionState } from './list'
 
-/** 予約サイト以外の、つなぎ具合。`hidden` は、この店・この環境では使えないので行を出さない。 */
+/** サービスのつなぎ具合。`hidden` は、この店・この環境では使えないので行を出さない。 */
 export type ServiceState = ConnectionState | 'hidden'
 interface Loaded { states: Record<string, ServiceState>; stripe: StripeConnection | null; ecShop: 'ec_cube' | null; shopify: ShoppingConnection | null; uberDirect: UberDirectConnection | null }
 

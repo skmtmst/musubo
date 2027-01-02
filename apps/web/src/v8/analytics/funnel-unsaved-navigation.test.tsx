@@ -43,7 +43,7 @@ it('ファネルの窓を閉じるときは内容を確認し、続けると保�
   render(<FunnelFormV8 accountId="a" onCancel={f.close} onCreated={vi.fn()} />)
   fireEvent.change(screen.getByLabelText('名前', { exact: true }), { target: { value: '下書きの名前' } })
   fireEvent.click(screen.getByRole('button', { name: 'キャンセル', exact: true }))
-  const local = screen.getByRole('dialog', { name: '入力を破棄しますか？' })
+  const local = screen.getByRole('dialog', { name: '保存していない変更があります' })
   fireEvent.click(within(local).getByRole('button', { name: '編集を続ける' }))
   expect(screen.getByLabelText('名前', { exact: true })).toHaveProperty('value', '下書きの名前')
   expect(f.close).not.toHaveBeenCalled()

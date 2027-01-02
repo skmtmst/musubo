@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import TextLink from '@/components/shared/text-link'
 
 import { useListNavigationRouter as useRouter } from '@/components/shared/list-navigation';
-import { CalendarClock, Check, Timer } from 'lucide-react';
+import { ArrowRight, CalendarClock, Timer } from 'lucide-react';
 import type { DeliveryMode, Folder, Scenario } from '@line-crm/shared';
 import { ApiError, api } from '@/lib/api';
 import { CreatePage } from '@/components/templates';
@@ -39,7 +39,7 @@ import ReadOnlyNotice from '@/components/shared/read-only-notice'
  * ★V8 シナリオを作る①：シナリオ情報・配信方式（Pencil ）。
  *
  * 型（CreatePage）に、戻る・題・手順の輪と、左の段（シナリオ情報・配信方式）、
- * 下の帯（キャンセル・あとで決める・この方式で保存する）を渡す。右の列は無い。
+ * 下の帯（キャンセル・あとで決める・次へ：1通目を設定する）を渡す。右の列は無い。
  *
  * 動き（読み込み・保存・失敗時）は旧画面（app/scenarios/mode-v8.tsx・app/scenarios/mode/page.tsx）と
  * 同じ判定のため、変えるときは両方を同じに変える。作成ページの共通テンプレートで構成している。
@@ -497,7 +497,7 @@ export default function ScenarioCreateV8() {
             busy={saving !== null}
             busyLabel="作成中…"
           >
-            <Check size={16} aria-hidden="true" />この方式で保存する
+            次へ：1通目を設定する<ArrowRight size={16} aria-hidden="true" />
           </Button>
         </>
       )}

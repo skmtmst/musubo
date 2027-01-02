@@ -100,7 +100,7 @@ export default function AccountEditModal({
     setIconUrl(initial.iconUrl)
     setTimezone(initial.timezone)
   } })
-  const requestClose = () => guard.guarded(onClose)
+  const requestClose = () => guard.guarded(onClose, 'close')
 
 
   /*
@@ -344,6 +344,6 @@ export default function AccountEditModal({
         </form>
       </div>
       {stepUp && <StepUpPrompt request={stepUp} onDone={() => setStepUp(null)} onClose={() => setStepUp(null)} />}
-    </div><UnsavedLeaveDialog subject="アカウントの登録内容への変更" open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></></SaveErrorScope>
+    </div><UnsavedLeaveDialog subject="アカウントの登録内容への変更" action={guard.leaveTarget?.kind === 'action' ? guard.leaveTarget.intent : undefined} open={guard.leaveTarget !== null} busy={saving} onConfirm={guard.confirmLeave} onCancel={guard.cancelLeave} /></></SaveErrorScope>
   )
 }

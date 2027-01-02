@@ -1,5 +1,5 @@
 import SegmentedControl from '../../components/ui/segmented-control.js';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DeferredSheet from '../../components/deferred-sheet.js';
 import { usePreloadWhenIdle } from '../../lib/deferred-load.js';
 import Icon from '../../components/ui/icon.js';
@@ -113,6 +113,12 @@ export default function SeatPick({
   const [manualPeriod, setManualPeriod] = useState<{ date: string; period: SeatServicePeriod } | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   usePreloadWhenIdle(loadCalendarSheet);
+  const dates = useRef<HTMLDivElement>(null);
+  const hadGuests = useRef(guestCount > 0);
+  useEffect(() => {
+    if (guestCount > 0 && !hadGuests.current && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) dates.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    hadGuests.current = guestCount > 0;
+  }, [guestCount]);
   const day = days[date];
   const hasFullSlot = (v: DaySlots | undefined) =>
     Array.isArray(v) && v.some((s) => !s.available && (!s.unavailableReason || s.unavailableReason === 'full'));
@@ -161,13 +167,14 @@ export default function SeatPick({
 
   return (
     <div className="space-y-3" data-design-node="KRppA">
-      <h2 className="text-xl font-bold text-ink">人数と日時を選んでください</h2>
+      <h2 className="text-xl font-bold text-ink">何名さまですか？</h2>
       <div className="flex items-center gap-2">
         <span id="seat-guest" className="flex-1 text-xs leading-[18px] font-semibold text-liff-sub">{guestLabel}</span>
         <Button variant="restaurant-control" aria-label="人数を減らす" disabled={guestCount <= 1} onClick={() => onGuest(guestCount - 1)}>−</Button>
-        <span aria-live="polite" className="text-[15px] leading-[23px] font-bold text-ink">{`${guestCount}名`}</span>
+        <span aria-live="polite" className="text-[15px] leading-[23px] font-bold text-ink">{guestCount ? `${guestCount}名` : '未選択'}</span>
         <Button variant="restaurant-control" aria-label="人数を増やす" disabled={guestCount >= 100} onClick={() => onGuest(guestCount + 1)}>＋</Button>
       </div>
+      {!guestCount ? <p className="text-[13px] leading-5 text-liff-sub">人数を選ぶと、空いている日が出ます</p> : <div ref={dates} className="space-y-3">
       <p className="text-xs leading-[18px] font-semibold text-liff-sub">{dateLabel}</p>
       <BookingDateNavigation date={date} today={today} max={lastDate} onDate={onDate} onOpenCalendar={() => setCalendarOpen(true)} />
       <RestaurantDayChoices
@@ -313,6 +320,7 @@ export default function SeatPick({
         <p className="text-[13px] leading-5 text-liff-sub">この日は空いている時刻がありません。</p>
       )}
       {note && <p className="sr-only">{note}</p>}
+      </div>}
       {error && <FieldError>{error}</FieldError>}
     </div>
   );

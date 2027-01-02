@@ -1,5 +1,7 @@
 'use client'
 
+import { UnsavedLeaveDialog } from '@/lib/unsaved-leave-dialog'
+
 import { useListSnapshot } from '@/lib/use-list-snapshot'
 import { useInboxInterpolation } from '@/components/shared/use-inbox-interpolation'
 import InterpolationPicker from '@/components/shared/interpolation-picker'
@@ -102,7 +104,7 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
         <Notice tone="warn" message={`最新の社内メモ：${overwriteMemo?.notes || 'なし'}`} />
         <Notice tone="info" message={`今回の下書き：${overwriteMemo?.draft || 'なし'}`} />
       </ConfirmDialog>
-      <ConfirmDialog open={discardMemo} title="入力を破棄しますか？" description="保存していない社内メモを破棄して返信に戻ります。" confirmLabel="破棄する" cancelLabel="編集を続ける" primaryAction="cancel" onCancel={() => setDiscardMemo(false)} onConfirm={() => { setDiscardMemo(false); closeMemoEditor() }} />
+      <UnsavedLeaveDialog open={discardMemo} action="close" subject="入力した社内メモ" onCancel={() => setDiscardMemo(false)} onConfirm={() => { setDiscardMemo(false); closeMemoEditor() }} />
     </InboxInputBox> : <InboxComposerPanel id="inbox-compose-reply" role="tabpanel" aria-labelledby="inbox-compose-reply-tab">
     {/* INBOX-12: 定期更新が連続失敗で止まったときの理由と再試行 */}
     {chatPollStalled && (
@@ -144,16 +146,6 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           <FileText aria-hidden="true" size={16} />
           テンプレートを選択
         </InboxToolButton>
-        <InboxToolButton
-          variant="secondary"
-          size={'compact'}
-          data-active={showComposerOptions ? '' : undefined}
-          aria-expanded={showComposerOptions}
-          type="button"
-          onClick={() => setShowComposerOptions((v) => !v)}>
-          {(<Settings2 aria-hidden="true" size={16} />)}
-          送信の設定
-        </InboxToolButton>
         <InterpolationPicker
           triggerVariant="inbox-tool"
           catalog={interpolation.catalog}
@@ -164,6 +156,16 @@ export default function InboxReplyComposer({ dropOver, setDropOver, handlePickAt
           title={busyToolTitle}
           canChangeNow={interpolation.canChangeNow}
         />
+        <InboxToolButton
+          variant="secondary"
+          size={'compact'}
+          data-active={showComposerOptions ? '' : undefined}
+          aria-expanded={showComposerOptions}
+          type="button"
+          onClick={() => setShowComposerOptions((v) => !v)}>
+          {(<Settings2 aria-hidden="true" size={16} />)}
+          送信の設定
+        </InboxToolButton>
 
         {/* ★V8 B-6：［添付］の道具はやめ、入力欄の左下のクリップから選ぶ（M0393「7. 添付」）。v7 は今までの［画像］。 */}
         {(null)}

@@ -13,6 +13,7 @@ import { missingInputsReason } from '@/lib/required-input-reason'
 import { focusFieldById } from '@/lib/use-form-errors'
 import { isImeComposing } from '@/components/shared/ime'
 import styles from './quick-create.module.css'
+import { forgetBottomPriority, readBottomPriority } from './bottom-priority'
 import { Field } from '@/components/shared/form-controls'
 import { describeApiFailure } from '@/components/shared/api-error-message'
 import { SaveErrorField, SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
@@ -89,6 +90,7 @@ export default function QuickCreateV8({
 
   const acknowledgedRef = useRef<string[]>([])
   const draftKeyRef = useRef<string>(crypto.randomUUID())
+  const priorityRef = useRef<number | null>(null)
   const publishKeyRef = useRef<string>(crypto.randomUUID())
 
   useEffect(() => {
@@ -154,7 +156,7 @@ export default function QuickCreateV8({
   }
   const blurReply = () => { if (canEditNow() && !saveLock.current) setReplyError(validateReply(reply) ?? '') }
 
-  const buildInput = (words: string[], text: string): AutoReplyDraftInput => ({
+  const buildInput = (words: string[], text: string, priority: number): AutoReplyDraftInput => ({
     keyword: words[0] ?? '',
     matchType: 'contains',
     responseType: 'text',
@@ -165,7 +167,7 @@ export default function QuickCreateV8({
     activeUntil: null,
     cooldownMinutes: null,
     skipWhenOperatorActive: false,
-    priority: 0,
+    priority,
     messageKinds: null,
     receiveSources: ['line'],
     friendConditions: null,
@@ -225,13 +227,16 @@ export default function QuickCreateV8({
     setSaveError('')
     let completed = false
     try {
-      const input = buildInput(words, reply)
+      priorityRef.current ??= await readBottomPriority(accountId, draftKeyRef.current)
+      if (interrupted()) return
+      const input = buildInput(words, reply, priorityRef.current)
       const snapshot = JSON.stringify(input)
       let id = draftIdRef.current
       const changed = snapshot !== savedInputRef.current
       if (!id) {
         const created = await api.autoReplies.createDraft(input, draftKeyRef.current)
         if (!created.success) throw new Error(created.error || '下書きを作れませんでした')
+        forgetBottomPriority(draftKeyRef.current)
         id = created.data.autoReplyId
         draftIdRef.current = id
         draftVersionRef.current = created.data.versionNumber

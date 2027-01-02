@@ -352,7 +352,7 @@ describe('はじめの設定ガイドの6つの窓の遅延読み込み', () => 
 
     // 閉じた後のフォーカスが開始前のボタンへ戻る
     fireEvent.click(within(precheckDialog).getByRole('button', { name: 'キャンセル' }))
-    fireEvent.click(await screen.findByRole('button', { name: '破棄する' }))
+    fireEvent.click(await screen.findByRole('button', { name: '保存せずに閉じる' }))
     await waitFor(() => expect(state.guide.pause).toHaveBeenCalledTimes(1))
     view.rerender(<Shell />)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '事前確認' })).toBeNull())

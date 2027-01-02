@@ -10,7 +10,7 @@ import { useSearchParams } from 'next/navigation'
 import TextLink from '@/components/shared/text-link'
 import Button from '@/components/shared/button'
 import Card, { CardHeader } from '@/components/shared/card'
-import Notice from '@/components/shared/notice'
+import Notice, { NoticeStack } from '@/components/shared/notice'
 import { useSharedGuide } from '@/v8/onboarding/public/guide-shared/index'
 import { emitGuideSignal } from '@/v8/onboarding/public/guide-signal/index'
 import { useAccount } from '@/contexts/account-context'
@@ -252,11 +252,11 @@ function GoogleInner({ mediaUpload }: { mediaUpload?: MediaUploadHelpers }) {
       description={draftOpen ? HELP_BASE : TAB_HELP[tab]}
       actions={postsListOpen ? <PostCreateButton go={go} /> : undefined}
     >
-      <div className={styles.noticeStack} data-google-notices>
+      <NoticeStack flush data-google-notices>
         {tab !== 'hours' && !accountLoading && !loading && !error && Boolean(data) && known && !canEdit
           ? <ReadOnlyNotice need="feature" /> : null}
         <BoundaryBanner note={boardId === 'j0Wcg' ? REVIEWS_BANNER_NOTE : undefined} noteAlways={boardId === 'j0Wcg'} />
-      </div>
+      </NoticeStack>
       {googleTabs}
       {tab === 'hours' && hoursConnected && selectedAccountId && !loading && !accountLoading && !error
         ? <HoursPage key={selectedAccountId} accountId={selectedAccountId} tabs={null} embedded initialMode={searchParams.get('mode')} initialDate={searchParams.get('date')} />
