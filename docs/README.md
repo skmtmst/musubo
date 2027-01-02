@@ -2566,6 +2566,8 @@
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
+- [公式サイトの新しいトップの反映履歴](release-log/unreleased/754-kenta-hp-1231.md) — 反映履歴、確認 2026-12-31。
+- [公式サイトの見出しの書体の利用条件（M PLUS 1）](../sites/musubo/public/assets/fonts/OFL-mplus1.txt) — 書体の利用許諾、確認 2027-01-01。
 - [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
 - [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
 - [ショッピングのお支払い・郵便番号の反映履歴](release-log/unreleased/757-claude-shopping-checkout.md) — 反映履歴、確認 2027-01-02。
