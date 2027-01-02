@@ -242,22 +242,22 @@ const analytics = {
 }
 
 describe('Issue #674 ウェビナー編集の実挙動', () => {
-  it('公開前の確認の失敗を表示し、操作で再試行して成功状態へ復帰する', async () => {
+  it('視聴後の動きの読み込みに失敗しても押せて、確かめられない間は公開せず理由を出す', async () => {
     navigationMocks.query = 'id=webinar-1&pane=review'
-    apiMocks.publishValidation
-      .mockRejectedValueOnce(new Error('temporary'))
-      .mockResolvedValueOnce({ data: { version: 3, checks: [], blockers: [], warnings: [] } })
+    apiMocks.publishValidation.mockRejectedValueOnce(new Error('temporary')).mockRejectedValueOnce(new Error('temporary'))
+      .mockResolvedValue({ data: { version: 3, checks: [], blockers: [], warnings: [] } })
 
     const view = await mount(<EditWebinarPage />)
-    expect(view.container.textContent).toContain('公開前の確認を読み込めませんでした。このままでは公開できません。')
+    expect(view.container.textContent).toContain('視聴後の動きを読み込めませんでした。')
     const publishButton = () => [...view.container.ownerDocument.querySelectorAll('button')].find(button => button.textContent === 'この版を公開') as HTMLButtonElement
-    expect(publishButton().disabled).toBe(true)
+    expect(publishButton().disabled).toBe(false)
+    await act(async () => { publishButton().click() })
+    expect(view.container.textContent).toContain('まだ公開できません。足りない所が無いか確かめられませんでした。')
 
     await clickButton(view.container, 'もう一度読み込む')
 
-    expect(apiMocks.publishValidation).toHaveBeenCalledTimes(2)
-    expect(publishButton().disabled).toBe(false)
-    expect(view.container.textContent).not.toContain('公開前の確認を読み込めませんでした。')
+    expect(apiMocks.publishValidation).toHaveBeenCalledTimes(3)
+    expect(view.container.textContent).not.toContain('視聴後の動きを読み込めませんでした。')
   })
 
   it('フォーム候補の失敗を表示し、操作で再試行して候補を描画する', async () => {

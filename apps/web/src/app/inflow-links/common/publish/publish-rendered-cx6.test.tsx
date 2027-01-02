@@ -60,7 +60,7 @@ describe('公開確認画面', () => {
     const preview = screen.getByRole('region', { name: 'LINEでの見え方' })
     expect(within(preview).getByText('ご登録ありがとうございます')).toBeTruthy()
     expect(screen.getByText(/テストで判定が通っています/).textContent).toContain('2026-11-28 10:30')
-    expect(screen.getByText(/未送信・二重送信・シナリオ開始失敗を知らせます/).textContent).toContain('接続済み')
+    expect(screen.queryByText('有効にする前の確認')).toBeNull()
     expect(fixture.test).not.toHaveBeenCalled()
   })
 

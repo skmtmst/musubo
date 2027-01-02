@@ -64,10 +64,7 @@ test.each(ACCOUNT_STYLES)('%s：スタイルを選ぶと受け皿に下書きだ
   const selection = await published();
   expect(selection.selected?.definition).toMatchObject({ messageType: 'scenario', messageText: '' });
   expect(f.raw.prepare('SELECT COUNT(*) n FROM messages_log').get()).toEqual({ n: 0 });
-  // 公開は確認（テストの成功）を通さないと進まない。
-  await expect(publishFriendAddRule(f.db, { lineAccountId: 'a', ruleId: 'friend-add-rule-first_time-a', staffId: 'owner', idempotencyKey: 'k1' })).rejects.toThrow('FRIEND_ADD_RULE_DRAFT_NOT_TESTED');
-  expect((await published()).selected?.definition.messageText).toBe('');
-  f.raw.prepare("UPDATE friend_add_rule_versions SET last_test_status='succeeded' WHERE status='draft'").run();
+  // 人が公開した時だけ、ごあいさつの下書きが使われる。テストの成功は条件にしない。
   await publishFriendAddRule(f.db, { lineAccountId: 'a', ruleId: 'friend-add-rule-first_time-a', staffId: 'owner', idempotencyKey: 'k2' });
   expect((await published()).selected?.definition).toMatchObject({ messageType: 'text', messageText: welcome });
 });

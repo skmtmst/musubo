@@ -139,18 +139,17 @@ describe('現行V8の公開確認と専用API', () => {
     await waitFor(() => expect(fixture.validation).toHaveBeenCalled())
     for (let i = 0; i < 5; i++) await Promise.resolve()
     const publish=screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement
-    expect(publish.disabled).toBe(true)
     fireEvent.click(publish)
+    expect(await screen.findByText(/ほかの画面で内容が変わりました。/)).toBeTruthy()
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 
-  it('公開前検査の取得失敗では公開せず、再読込から復帰できる', async () => {
-    fixture.validation.mockRejectedValueOnce(new Error('unavailable'))
+  it('公開前検査の取得失敗では公開せず理由を出し、もう一度押せば確かめ直す', async () => {
+    fixture.validation.mockRejectedValueOnce(new Error('unavailable')).mockRejectedValueOnce(new Error('unavailable'))
     renderReview()
-    await screen.findByText('公開前の確認を読み込めませんでした。このままでは公開できません。')
-    expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'もう一度読み込む' }))
-    await waitFor(() => expect((screen.getByRole('button', { name: 'この版を公開' }) as HTMLButtonElement).disabled).toBe(false))
+    await screen.findByText('視聴後の動きを読み込めませんでした。')
+    fireEvent.click(screen.getByRole('button', { name: 'この版を公開' }))
+    expect(await screen.findByText(/まだ公開できません。足りない所が無いか確かめられませんでした。/)).toBeTruthy()
     expect(fixture.publish).not.toHaveBeenCalled()
   })
 

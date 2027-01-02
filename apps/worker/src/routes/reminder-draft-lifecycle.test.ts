@@ -210,7 +210,7 @@ describe('リマインダ下書きのAPI契約', () => {
   it('公開前確認が失敗した下書きは公開しない', async () => {
     draftMocks.validateReminderDraft.mockResolvedValueOnce({
       valid: false,
-      checks: [{ key: 'test_send', status: 'failed' }],
+      checks: [{ key: 'messages', status: 'failed' }],
       audience: { matched: 1, excluded: 0 },
     })
     const rejected = await request('/api/reminders/reminder-1/publish', { method: 'POST' })
@@ -223,6 +223,9 @@ describe('リマインダ下書きのAPI契約', () => {
       expect.anything(),
       'reminder-1',
       'staff-1',
+      { requireTest: false },
     )
+    // この画面ではテスト送信を条件にしない。
+    expect(draftMocks.validateReminderDraft).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), expect.anything(), { testOptional: true })
   })
 })

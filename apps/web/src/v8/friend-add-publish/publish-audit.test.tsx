@@ -83,14 +83,19 @@ for (const role of [null, 'viewer']) it(`権限${role}ではテスト操作を�
  expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('足りない所があれば有効にせず理由を出し、帯の［テストする］は同じ条件で実際のテストを呼ぶ',async()=>{
- net.query='id=r';net.test.mockResolvedValue({success:true,data:{matched:true}})
+it('足りない所があれば有効にせず理由を出し、テストがまだでも内容がそろっていれば有効にする',async()=>{
+ net.query='id=r';net.publish.mockResolvedValue({success:true,data:{}})
+ net.validate.mockResolvedValueOnce({success:true,data:{canPublish:false,checks:[{key:'first_time',status:'failed',label:'x',detail:'対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。'}]}})
  render(<Page/>);await act(async()=>{})
- await act(async()=>screen.getByRole('button',{name:'有効にする',exact:true}).click())
- expect(screen.getByRole('alert').textContent).toContain('まだ有効にできません。テストで判定がまだ通っていません。')
+ const enable=()=>screen.getByRole('button',{name:'有効にする',exact:true})
+ await act(async()=>enable().click())
+ expect(screen.getByRole('alert').textContent).toContain('まだ有効にできません。対象の友だち追加URLが選ばれていません。')
+ expect(screen.getByRole('link',{name:'友だち追加URLを選ぶ'}).getAttribute('href')).toContain('step=routes')
  expect(net.publish).not.toHaveBeenCalled()
- await act(async()=>screen.getByRole('button',{name:'テストする',exact:true}).click())
- expect(net.test).toHaveBeenCalledWith('a','r',{routeId:null,expectedAt:null,friendId:null})
+ net.validate.mockResolvedValue({success:true,data:{canPublish:true,checks:[]}})
+ await act(async()=>enable().click())
+ expect(net.publish).toHaveBeenCalledTimes(1)
+ expect(net.test).not.toHaveBeenCalled()
 })
 it('固定の自己宛先は文字で表示し、選ぶ操作を置かず明示したときだけ判定する',async()=>{
  net.query='id=r';net.test.mockResolvedValue({success:true,data:{matched:true}})
