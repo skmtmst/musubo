@@ -2598,3 +2598,9 @@
 - [代理ログイン中の送信・外部書き込み制限の修正履歴](release-log/unreleased/758-kenta-impersonation-send-0129.md) — 反映履歴、確認 2027-01-01。
 - [予約の確認通知とコースの時間帯の修正履歴](release-log/unreleased/758-kenta-booking-confirm-0130.md) — 反映履歴、確認 2027-01-01。
 - [検証で見つけた画面の不具合の修正履歴（2本目）](release-log/unreleased/758-kenta-stg-findings2-0123.md) — 反映履歴、確認 2027-01-01。
+- [予約配信の条件が見つからない時の停止と再開の修正履歴](release-log/unreleased/0000-kenta-condition-gone-0136.md) — 反映履歴、確認 2027-01-02。
+- [画面を直接開いた時の題と件数の表示の修正履歴](release-log/unreleased/0000-kenta-flash-fix-0102.md) — 反映履歴、確認 2027-01-02。
+- [検証環境への配備の条件の変更履歴](release-log/unreleased/0000-kenta-staging-gate.md) — 反映履歴、確認 2027-01-02。
+- [途中で止まった配信のお知らせの修正履歴](release-log/unreleased/758-kenta-partial-stop-notice-0147.md) — 反映履歴、確認 2027-01-02。
+- [送れない理由・止めた理由の表示の修正履歴](release-log/unreleased/758-kenta-stop-reasons-0147.md) — 反映履歴、確認 2027-01-02。
+- [予約サイト・グルメ媒体の閲覧のみの表示の修正履歴](release-log/unreleased/758-kenta-viewer-media-0102.md) — 反映履歴、確認 2027-01-02。
