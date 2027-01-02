@@ -16,6 +16,7 @@ const END = 1.13;
 /** nav.js を、時計と画面の高さだけを持つ小さな画面の中で動かす。 */
 function screen({ track = true, calm = false, texts = [], menus = [], hash = "", arrival = "navigate", touch = false, state = null } = {}) {
   const listeners = {};
+  const curtain = {};
   const on = (type, run) => (listeners[type] ??= []).push(run);
   let clock = 1000;
   let frames = [];
@@ -44,7 +45,7 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
     CustomEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
     document: {
       getElementById: (id) =>
-        rows[id] ?? (!track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : null),
+        rows[id] ?? (!track ? null : id === "track" ? { offsetHeight: TRACK } : id === "stage" ? { clientHeight: STAGE } : id === "loading" ? { addEventListener: (type, run) => { curtain[type] = run; } } : null),
       querySelectorAll: (selector) => (selector === ".hm" ? menus : selector.startsWith("#track") ? [{ addEventListener: on }] : []),
       querySelector: (selector) => (selector === ".hsp" ? { open: false } : null),
       addEventListener: on,
@@ -102,6 +103,13 @@ function screen({ track = true, calm = false, texts = [], menus = [], hash = "",
       for (let n = 1; n <= 8; n++) held = fire("touchmove", { ...at(500 - (distance * n) / 8), cancelable: true });
       fire(end, { touches: [] });
       return held;
+    },
+    /** 読み込みの幕の上での動き。幕が止めなければ、ページまで届く。 */
+    onCurtain: (type, event) => {
+      let prevented = false, passed = true;
+      const sent = { cancelable: true, ...event, preventDefault: () => { prevented = true; }, stopPropagation: () => { passed = false; } };
+      curtain[type]?.(sent);
+      return { prevented, passed };
     },
     slide: (top) => { page.scrollY = top; fire("scroll", {}); },
     marks: () => marks,
@@ -267,6 +275,16 @@ test("ほかのページから来た時も、3Dを使わない表示に切りか
   const back = screen({ texts: places, hash: `#go-${places[3]}`, arrival: "back_forward" });
   back.stopTrack();
   assert.equal(back.focused(), null, "戻るで来た時は、ブラウザが戻した場所のままにする");
+});
+
+test("読み込みの幕が出ている間は、指やホイールで動かしても旅を通りすぎず、2本指の拡大だけは通す", () => {
+  const view = screen({ touch: true });
+  const one = { touches: [{ clientY: 100 }] };
+  assert.deepEqual(view.onCurtain("touchmove", one), { prevented: true, passed: false });
+  assert.deepEqual(view.onCurtain("wheel", { deltaY: 400 }), { prevented: true, passed: false });
+  assert.deepEqual(view.onCurtain("touchmove", { touches: [{}, {}] }), { prevented: false, passed: true });
+  const plain = screen({ track: false });
+  assert.deepEqual(plain.onCurtain("touchmove", one), { prevented: false, passed: true }, "3Dを使わない表示では止めない");
 });
 
 test("3Dが途中で止まった時は、場面ごとの見え方を消し、読んでいた文を見せて知らせる", () => {

@@ -191,6 +191,20 @@
     go(to, { ms: Math.min(1700, 640 + Math.abs(to - x) * 6500) });
     return true;
   }
+  // 読み込みの幕が出ている間の動きは、場面にもページにも渡さない。渡すと、幕が開いた時に旅を通りすぎている。
+  // 幕の上で始まった指は、幕が開いた後も離すまでここに届く
+  const curtain = T() && document.getElementById("loading");
+  ["touchmove", "wheel"].forEach((k) =>
+    curtain?.addEventListener(
+      k,
+      (e) => {
+        if (e.ctrlKey || e.touches?.length > 1) return; // 拡大は止めない
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      },
+      { passive: false },
+    ),
+  );
   const inTrack = (e) =>
     T() && !calm && y() <= max(T()) + 1 && !e.target.closest?.(".hsp,.hm-p,dialog,input,textarea,select");
   let lt = 0,
