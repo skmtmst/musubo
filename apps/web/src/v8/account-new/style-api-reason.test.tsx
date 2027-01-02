@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { AVAILABLE_ACCOUNT_STYLES } from '@line-crm/shared'
+import { ACCOUNT_STYLES, AVAILABLE_ACCOUNT_STYLES } from '@line-crm/shared'
 import { ApiError } from '@/lib/api'
 import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form-errors'
-import { STYLE_READY } from '@/v8/onboarding/style-choice-step'
+import { STYLE_READY, styleReadyFor } from '@/v8/onboarding/style-choice-step'
 import StyleSetupWizard from '@/v8/onboarding/wizard'
 import { ViewDrawer } from '@/v8/style-dashboard/settings-panels'
 import { confirmConnectionInput } from '@/test-utils/line-connection-input'
@@ -175,6 +175,8 @@ describe('スタイル利用可否の単一正本と日本語理由の表示', (
     expect(STYLE_READY).toBe(AVAILABLE_ACCOUNT_STYLES)
     expect([...STYLE_READY]).toEqual(['standard', 'restaurant'])
     expect(STYLE_READY as readonly string[]).not.toContain('hotel')
+    expect(styleReadyFor('https://stg-api.musubo.jp')).toEqual(ACCOUNT_STYLES)
+    expect(styleReadyFor('https://api.musubo.jp')).toBe(AVAILABLE_ACCOUNT_STYLES)
   })
 
   it('アカウント登録の接続確認と保存で準備中スタイル拒否が返ると、日本語の理由を表示する', async () => {

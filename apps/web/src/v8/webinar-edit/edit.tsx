@@ -43,7 +43,6 @@ import {
 import { webinarLoadFailure, type WebinarLoadFailure } from '@/v8/webinars/public/helpers/index'
 import { BackLink, WizardSteps } from './chrome'
 import { StepContent } from '@/components/templates/steps'
-import { webinarStepSummaries } from './wizard-summaries'
 import {
   PANE_KEYS,
   STEPS,
@@ -370,6 +369,15 @@ function EditInner() {
     onCtasReport: handleCtasReport,
     onPublished: disarm,
     goStep,
+    saveUnsaved: async () => {
+      for (const key of STEP_KEYS as readonly PaneKey[]) {
+        if (!unsaved.has(key)) continue
+        if (!(await (saveHandlers.current.get(key)?.() ?? true))) { goStep(key); return false }
+        // 次の段の保存が、いま上がった版を使えるよう、描き直しを待つ。
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      return true
+    },
     retryAnalytics,
   }
 
@@ -469,7 +477,7 @@ function EditInner() {
       title: STEP_TITLE[key],
       actions: menuActions,
       identity: <BackLink />,
-      steps: <WizardSteps current={key} stateOf={stateOf} onSelect={goStep} summaries={webinarStepSummaries(webinar, editor, ctaCount)} readOnly={readOnly} />,
+      steps: <WizardSteps current={key} stateOf={stateOf} onSelect={goStep} readOnly={readOnly} />,
       status: unsaved.size > 0 ? '保存していない変更があります' : undefined,
       footerActions: footerWithDraft(
         <Button

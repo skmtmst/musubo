@@ -99,7 +99,7 @@ describe('ConfirmStageV8 / DoneStageV8 フォルダ名リセット・異常件�
         sendBusy={false}
         onSend={vi.fn()}
         busy={false}
-        publishReady={false}
+        canEdit
         onPublish={vi.fn()}
         onSaveDraft={vi.fn()}
         onCancel={vi.fn()}
@@ -124,7 +124,7 @@ describe('ConfirmStageV8 / DoneStageV8 フォルダ名リセット・異常件�
         sendBusy={false}
         onSend={vi.fn()}
         busy={false}
-        publishReady={false}
+        canEdit
         onPublish={vi.fn()}
         onSaveDraft={vi.fn()}
         onCancel={vi.fn()}
@@ -134,7 +134,7 @@ describe('ConfirmStageV8 / DoneStageV8 フォルダ名リセット・異常件�
     expect(screen.getByText('予約前リマインド')).toBeTruthy()
   })
 
-  it('対象人数や配信予定件数が負数・NaN のときは異常表記を出さず「対象者を数えた」を未達にする', async () => {
+  it('対象人数や配信予定件数が負数・NaN のときは異常表記を出さない', async () => {
     const badValidation: ReminderValidationResult = {
       ok: false,
       audience: { matched: -5, excluded: 0 },
@@ -160,13 +160,13 @@ describe('ConfirmStageV8 / DoneStageV8 フォルダ名リセット・異常件�
         sendBusy={false}
         onSend={vi.fn()}
         busy={false}
-        publishReady={false}
+        canEdit
         onPublish={vi.fn()}
         onSaveDraft={vi.fn()}
         onCancel={vi.fn()}
       />,
     )
-    expect(await screen.findByText('対象者を数えられませんでした')).toBeTruthy()
+    expect(await screen.findByText('設定の確認')).toBeTruthy()
     expect(screen.queryByText(/-5 人/)).toBeNull()
     expect(screen.queryByText(/— 人/)).toBeNull()
     expect(screen.getByText('今後7日 —通')).toBeTruthy()

@@ -119,7 +119,7 @@ describe('統括から友だち引き継ぎへ戻る画面', () => {
   it('Penの探索中カードを表示して実際のジョブを進める', async () => {
     render(<ResumeFollowerHandover />)
     await screen.findByText('人数を確認中')
-    expect(await screen.findByText('飲食店')).toBeTruthy()
+    expect(await screen.findByText(/使い方：飲食店/)).toBeTruthy()
     const bar = screen.getByRole('progressbar', { name: '友だちの引き継ぎ進捗' })
     expect(bar.childElementCount).toBe(0)
     expect(screen.queryByRole('button', { name: 'アカウントに入る' })).toBeNull()

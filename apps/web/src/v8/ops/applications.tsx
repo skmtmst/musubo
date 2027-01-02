@@ -5,6 +5,7 @@ import { favoriteFilterChoices } from '@/components/shared/favorite-filters-menu
 import { formatYmd } from '@/lib/format'
 
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { api, type OpsApplication } from '@/lib/api'
 import { japaneseDetailOf } from '@/components/shared/api-error-message'
 import ListState from '@/components/shared/list-state'
@@ -16,6 +17,8 @@ import { ListPage } from '@/components/templates'
 import Notice from '@/components/shared/notice'
 import Pagination from '@/components/shared/pagination'
 import StatusBadge from '@/components/shared/status-badge'
+import ApplicationTabs from './application-tabs'
+import PricingConditionManagement from './pricing-condition-management'
 import { DataTable, TableHeadRow, Th, Tr, Td, RowNameLink, NameCell, DateCell } from '@/components/shared/table'
 
 const STATUS: Record<OpsApplication['status'], string> = {
@@ -24,6 +27,10 @@ const STATUS: Record<OpsApplication['status'], string> = {
 }
 
 export default function OpsApplications() {
+  return useSearchParams().get('tab') === 'conditions' ? <PricingConditionManagement /> : <ApplicationList />
+}
+
+function ApplicationList() {
   const [rows, setRows] = useState<OpsApplication[]>([])
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('')
@@ -49,6 +56,7 @@ export default function OpsApplications() {
   const count = (status: OpsApplication['status']) => rows.filter((row) => row.status === status).length
 
   return <ListPage boardId="kWaRc" title="申込アカウント" help="申込内容を確認し、担当者から連絡した後に承認します。"
+    tabs={<ApplicationTabs current="list" />}
     notice={<Notice tone="warn">承認するまで申込者はログインできません。操作は監査ログに記録されます。</Notice>}
     stats={<KpiBand>
       {([['未対応', count('pending'), '新しい申し込み'], ['連絡中', count('contacted'), '担当者の対応待ち'], ['承認済み', count('approved') + count('activated'), '招待メール送信済み'], ['見送り', count('rejected'), '利用不可']] as const).map(([label, value, description]) => <KpiCard key={label} title={label} value={loading || error ? null : value} unit="件" detail={description} presentation="band" loading={loading} />)}

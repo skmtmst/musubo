@@ -17,7 +17,6 @@ type PublishMenuNowContext = {
   audience: "all" | "tag" | "none" | "targeted"
   group: Group | null
   confirmedImages: Array<{orderIndex:number;imageR2Key:string|null;imageContentType:string|null}>
-  loadChecks: () => Promise<void>
   persistDraft: () => Promise<string | void>
   publishAttempt: RefObject<ManualPublishAttempt>
   publishing: boolean
@@ -30,7 +29,7 @@ type PublishMenuNowContext = {
   setPublishing: Dispatch<SetStateAction<boolean>>
 }
 
-export async function publishMenuNow({ audience, group, confirmedImages, loadChecks, persistDraft, publishAttempt, publishing, reloadGroup, saveErrors, saving, setDone, setError, setNotice, setPublishing }: PublishMenuNowContext) {
+export async function publishMenuNow({ audience, group, confirmedImages, persistDraft, publishAttempt, publishing, reloadGroup, saveErrors, saving, setDone, setError, setNotice, setPublishing }: PublishMenuNowContext) {
     if (!group || publishing || saving) return
     const idempotencyKey = publishAttempt.current.begin()
     if (!idempotencyKey) return
@@ -41,8 +40,6 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
     try {
       await persistDraft()
       draftSaved = true
-      // 保存で内容が変わると確認の結果も変わる。再保存した状態で再確認する。
-      await loadChecks()
       await reloadGroup(group.id)
       const res = await api.richMenuGroups.publish(group.id, idempotencyKey,{expectedVersion:group.version+1,expectedPublishGeneration:group.publishingGeneration,expectedImages:confirmedImages})
       if (!res.success) throw new Error(res.error ?? 'publish failed')
@@ -84,7 +81,6 @@ export async function publishMenuNow({ audience, group, confirmedImages, loadChe
                 ? 'LINEへ登録できませんでした。下書きは保存済みです。LINEへの登録だけもう一度お試しください。'
                 : 'LINEへ登録できませんでした。下書きは保存されていません。しばらくおいてから、もう一度お試しください。',
       ) }
-      void loadChecks().catch(() => undefined)
       return false
     } finally {
       setPublishing(false)

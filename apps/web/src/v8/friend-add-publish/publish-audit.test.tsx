@@ -37,7 +37,7 @@ it('設定の要約を設定の確認の1か所に集約し、手順バー下や
  }
  expect(screen.getByRole('region',{name:'LINEでの見え方'})).toBeTruthy()
  expect(screen.getByLabelText('テストする（送らずに判定）')).toBeTruthy()
- expect(screen.getByLabelText('有効にする前の確認')).toBeTruthy()
+ expect(screen.queryByText('有効にする前の確認')).toBeNull()
 })
 it('WEB156: テスト待ちで切り替えても新しいアカウントを処理中にしない',async()=>{
  net.query='id=r';let resolve!: (value:unknown)=>void
@@ -80,14 +80,22 @@ for (const role of [null, 'viewer']) it(`権限${role}ではテスト操作を�
  expect(net.test).not.toHaveBeenCalled()
  expect(net.validate).not.toHaveBeenCalled()
  expect(net.conflicts).not.toHaveBeenCalled()
- expect(screen.getByText('有効にする前の確認は、編集できる人が行います。')).toBeTruthy()
+ expect(screen.queryByRole('alert')).toBeNull()
 })
 
-it('確認行のテストするは編集へ移らず、同じ条件で実際のテストを呼ぶ',async()=>{
- net.query='id=r';net.test.mockResolvedValue({success:true,data:{matched:true}})
+it('足りない所があれば有効にせず理由を出し、テストがまだでも内容がそろっていれば有効にする',async()=>{
+ net.query='id=r';net.publish.mockResolvedValue({success:true,data:{}})
+ net.validate.mockResolvedValueOnce({success:true,data:{canPublish:false,checks:[{key:'first_time',status:'failed',label:'x',detail:'対象の友だち追加URLが選ばれていません。流入条件で1つ以上選んでください。'}]}})
  render(<Page/>);await act(async()=>{})
- await act(async()=>screen.getByRole('button',{name:'テストする',exact:true}).click())
- expect(net.test).toHaveBeenCalledWith('a','r',{routeId:null,expectedAt:null,friendId:null})
+ const enable=()=>screen.getByRole('button',{name:'有効にする',exact:true})
+ await act(async()=>enable().click())
+ expect(screen.getByRole('alert').textContent).toContain('まだ有効にできません。対象の友だち追加URLが選ばれていません。')
+ expect(screen.getByRole('link',{name:'友だち追加URLを選ぶ'}).getAttribute('href')).toContain('step=routes')
+ expect(net.publish).not.toHaveBeenCalled()
+ net.validate.mockResolvedValue({success:true,data:{canPublish:true,checks:[]}})
+ await act(async()=>enable().click())
+ expect(net.publish).toHaveBeenCalledTimes(1)
+ expect(net.test).not.toHaveBeenCalled()
 })
 it('固定の自己宛先は文字で表示し、選ぶ操作を置かず明示したときだけ判定する',async()=>{
  net.query='id=r';net.test.mockResolvedValue({success:true,data:{matched:true}})
@@ -125,12 +133,12 @@ it('宛先が無いと送信できない',async()=>{
  expect(button.getAttribute('aria-description')).toContain('テストの宛先を設定')
  button.click();expect(net.testSend).not.toHaveBeenCalled()
 })
-it('確認行のテストボタンを連続で押しても1回しか判定せず処理中表示になる',async()=>{
+it('テストボタンを連続で押しても1回しか判定せず処理中表示になる',async()=>{
  net.query='id=r'
  let resolveTest!:(value:unknown)=>void
  net.test.mockImplementationOnce(()=>new Promise(done=>{resolveTest=done}))
  render(<Page/>);await act(async()=>{})
- const button=screen.getByRole('button',{name:'テストする',exact:true})
+ const button=screen.getByRole('button',{name:'テストする（送らずに判定）',exact:true})
  await act(async()=>{button.click();button.click()})
  expect(net.test).toHaveBeenCalledTimes(1)
  expect(button.getAttribute('aria-busy')).toBe('true')

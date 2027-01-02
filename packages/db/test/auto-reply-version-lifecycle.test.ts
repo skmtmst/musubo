@@ -164,14 +164,8 @@ describe('自動応答の下書き・試験・公開版', () => {
     expect((await getAutoReplyPublishedVersion(db, created.rule.id))?.version_number).toBe(1);
   });
 
-  it('試験に通っていない下書きは公開せず、同じキーの再実行は同じ版を返す', async () => {
+  it('試しがまだの下書きも公開でき、同じキーの再実行は同じ版を返す', async () => {
     const created = await createAutoReplyWithDraftVersion(db, settings());
-    await expect(publishAutoReplyDraftVersion(db, created.rule.id, {
-      staffId: 'staff-1',
-      idempotencyKey: 'publish-once',
-    })).rejects.toThrow('AUTO_REPLY_DRAFT_NOT_TESTED');
-
-    await recordAutoReplyDraftTest(db, created.version.id, { succeeded: true, staffId: 'staff-1' });
     const first = await publishAutoReplyDraftVersion(db, created.rule.id, {
       staffId: 'staff-1',
       idempotencyKey: 'publish-once',

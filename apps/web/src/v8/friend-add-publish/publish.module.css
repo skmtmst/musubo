@@ -63,46 +63,6 @@
 }
 
 /* 有効にする前の確認：印・題と説明・見直す。行は余白10・下に線。 */
-.checkList {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.checkRow {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-cfl-check-gap);
-  min-height: var(--tpl-cfl-check-h);
-  padding: var(--tpl-cfl-row-pad) 0;
-  box-shadow: var(--shadow-row-line);
-}
-.checkMark {
-  display: inline-flex;
-  color: var(--color-status-warn-deep);
-}
-.checkMark[data-ok] {
-  color: var(--color-accent-deep);
-}
-.checkText {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: var(--tpl-cfl-head-gap);
-  min-width: 0;
-}
-.checkText strong {
-  color: var(--color-ink);
-  font-size: var(--text-label);
-  font-weight: 600;
-  line-height: var(--tpl-row-name-lh);
-}
-.checkText small {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-micro);
-  line-height: var(--tpl-row-sub-lh);
-}
 
 /* 右の列（1152）：見え方を開くボタン＋設定内容。 */
 .narrowSide {
@@ -202,4 +162,11 @@
   gap: var(--tpl-body-gap);
   width: 100%;
   padding-top: var(--tpl-body-gap);
+}
+
+/* スマホでは見出しの下に中身を置き、全部読めるようにする。 */
+@media (max-width: 640px) {
+  .confirmRow { grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(var(--polish-space-row) / 2); }
+  .confirmRow dd:nth-child(2) { grid-row: 2; grid-column: 1; overflow-wrap: anywhere; white-space: normal; }
+  .confirmRow dd.rowAction { grid-row: 1 / span 2; grid-column: 2; }
 }

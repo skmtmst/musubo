@@ -54,6 +54,8 @@ const GUARDED = [
   'v8/hq-starter-sets/catalog-editor.tsx',
   // 会社・連絡先とプール名の下書きは、共通の FormLeaveGuard が画面離脱を守る。
   'v8/hq/company-contact.tsx',
+  // 利用条件の書きかけは、画面を離れる時と別の条件へ移る時に確かめる。
+  'v8/ops/billing-condition-editor.tsx',
   'v8/ai-reply/qa-list.tsx',
   'v8/settings/pools/pools.tsx',
   // 友だち詳細の情報欄。保存前の入力があればタブ・ほかの画面へ移る前に確認する。
@@ -321,6 +323,7 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
   'v8/webinar-edit/cta.tsx': 'v8/webinar-edit/edit.tsx',
   'v8/webinar-edit/notifications.tsx': 'v8/webinar-edit/edit.tsx',
   'v8/webinar-edit/video.tsx': 'v8/webinar-edit/edit.tsx',
+  'v8/webinar-edit/review.tsx': 'v8/webinar-edit/edit.tsx',
   // 予約設定のタブ。書きかけは V8TabEditContext で殻の settings.tsx へ報告し、番兵は殻が持つ。
   // 割り当て方・メニューごとの支払いは「状態の持ち方」の部品。dirty を返すだけで、番兵は使う側の画面が持つ。
   // 配信の自動応答の編集は、一覧と同じ console.tsx の中で開く。書きかけの有無は親が持ち、番兵は親が持つ。
@@ -352,6 +355,8 @@ const COVERED_BY_PARENT: Record<string, string | readonly string[]> = {
  * 番兵を付けられるようになったら EXEMPTIONS から GUARDED へ移す。
  */
 const EXEMPTIONS: Record<string, string> = {
+  'v8/ops/pricing-condition-management.tsx':
+    '条件の読み込みと保存だけを持つ。書きかけは billing-condition-editor.tsx（GUARDED）が持つ',
   'components/shared/list-navigation.tsx': '入力は持たない移動の部品。書きかけの確かめは requestUnsavedAction で画面側の番兵に任せる',
   'v8/settings/push/settings.tsx': '入力は通知設定の窓の中だけ。Dialogへdirtyを渡し、共通のuseOverlayDiscardで閉じる前に破棄を確認する。settingsの動作試験で、編集を続けると入力が残ることを守る。',
   'components/shared/bulk-run-dialog.tsx': '選んだ行へ1つの操作を実行する共通の窓。行き先の選択は実行するまでの一時条件で、Dialogのdirtyが閉じる前に破棄を確かめる。実行した後は結果だけを見せる。',

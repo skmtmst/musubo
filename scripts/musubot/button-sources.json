@@ -447,7 +447,6 @@
   "v8-auto-replies": [
     "v8/auto-replies/edit/insert-chips.tsx",
     "v8/auto-replies/edit/wizard-basic-step.tsx",
-    "v8/auto-replies/edit/wizard-confirm-step.tsx",
     "v8/auto-replies/edit/wizard-model.tsx",
     "v8/auto-replies/edit/wizard-priority-step.tsx",
     "v8/auto-replies/edit/wizard-response-step.tsx",
@@ -948,6 +947,7 @@
     "v8/reminders/edit.tsx",
     "v8/reminders/list.tsx",
     "v8/reminders/new/new.tsx",
+    "v8/reminders/publish-stop.ts",
     "v8/reminders/ui.tsx",
     "v8/reminders/wizard-ui.tsx"
   ],
@@ -1057,6 +1057,7 @@
     "v8/rich-menus/new/create-host-footer.tsx",
     "v8/rich-menus/new/create-image-slots.tsx",
     "v8/rich-menus/new/create-notices.tsx",
+    "v8/rich-menus/new/create-publish-check.ts",
     "v8/rich-menus/new/create-publish-step.tsx",
     "v8/rich-menus/new/create-relayout.tsx",
     "v8/rich-menus/new/create-tab-count-confirm.tsx",

@@ -163,7 +163,6 @@ it('見る人は順番と友だち検索を読めて、確認の未取得を0件
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: /次へ/ })) })
   view.rerender(<Page />); await act(async () => {})
   expect(net.query).toContain('step=confirm')
-  expect(screen.getAllByText('権限のため確認結果を表示できません。設定の閲覧はできます。')).toHaveLength(1)
   expect(screen.getByRole('heading', { name: '設定の確認' })).toBeTruthy()
   expect(net.conflicts).not.toHaveBeenCalled(); expect(net.validateDraft).not.toHaveBeenCalled(); noWrites()
 })
@@ -174,12 +173,11 @@ it('許可を戻しても、切替前に始まった確認結果を新しい結�
   await mount('confirm')
   expect(net.validateDraft).toHaveBeenCalledTimes(1)
   await act(async () => { rememberSessionSnapshot(proxy('read')) })
-  expect(screen.getByText('権限のため確認結果を表示できません。設定の閲覧はできます。')).toBeTruthy()
   await act(async () => { rememberSessionSnapshot(proxy('write')) })
   expect(net.validateDraft).toHaveBeenCalledTimes(2)
-  await act(async () => { resolve({ success: true, data: { errors: ['古い切替前の結果'], warnings: [], conflicts: [] } }) })
+  await act(async () => { resolve({ success: true, data: { errors: ['古い切替前の結果'], warnings: [], conflicts: [{ autoReplyId: 'old', name: '古いルール', certainty: 'certain', reason: '' }] } }) })
   expect(screen.queryByText('古い切替前の結果')).toBeNull()
-  expect(document.body.textContent).toContain('重なる自動応答はありません')
+  expect(screen.getByText('同時に当たるルール').parentElement?.textContent).not.toContain('1つ')
 })
 
 it('初期の新規作成を閲覧の代理ログインで開始せず、保存済みの閲覧と区別する', async () => {

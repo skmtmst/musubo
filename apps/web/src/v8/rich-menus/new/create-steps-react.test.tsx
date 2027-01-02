@@ -96,6 +96,7 @@ function stubFetch() {
       return { ok: true, status: 200, json: async () => ({ success: true, data: groupBody }) }
     }
     if (parsed.pathname === '/api/rich-menu-groups/rmg-x' && init?.method === 'DELETE') { writes.push({method:'DELETE',body:{expectedVersion:parsed.searchParams.get('expectedVersion')}}); return {ok:true,status:200,json:async()=>({success:true,data:null})} }
+    if (parsed.pathname === '/api/rich-menu-groups/rmg-x/validate') return { ok: true, status: 200, json: async () => ({ success: true, data: { checks: [{ key: 'self', ok: true, message: '' }, { key: 'line', ok: true, message: '' }] } }) }
     if (parsed.pathname === '/api/rich-menu-groups/rmg-x') return { ok: true, status: 200, json: async () => ({ success: true, data: groupBody }) }
     if (parsed.pathname === '/api/rich-menu-groups') return { ok: true, status: 200, json: async () => ({ success: true, data: { items: [], total: 0, page: 1, limit: 200 } }) }
     return { ok: true, status: 200, json: async () => ({ success: true, data: [] }) }
@@ -468,7 +469,8 @@ describe('リッチメニューの出す相手は明示的に決める', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '次へ：公開', exact: true })) })
     await settle()
     expect(host.textContent).toContain('LINEへの登録だけでは、友だちの画面は変わりません。出す相手は一覧の「表示先」で決めてください。')
-    expect(within(screen.getByRole('list', { name: '設定済みの内容' })).getByText('決めない', { exact: true })).toBeTruthy()
+    // 前の手順へは上の印で戻る。同じ内容を並べる欄は出さない。
+    expect(screen.queryByRole('list', { name: '設定済みの内容' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '誰に出すかに戻る', exact: true })) })
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: /^すべての友だち/ })) })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '次へ：公開', exact: true })) })
@@ -703,7 +705,9 @@ it('統括のボタン設定中に再読込しても手順と編集中の内容�
   await act(async () => { root.unmount(); root = createRoot(host) })
   await open('', {host:hq})
   expect(currentStep()).toContain('ボタンの動き')
-  expect(host.textContent).toContain('作りかけのメニュー')
   expect(host.textContent).toContain('面 A')
   expect(previousText).toContain('面 A')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '形と画像に戻る', exact: true })) })
+  await settle()
+  expect((screen.getByRole('textbox', { name: /^メニュー名/ }) as HTMLInputElement).value).toBe('作りかけのメニュー')
 })

@@ -356,7 +356,7 @@ describe('自動応答の試験と公開', () => {
     });
   });
 
-  it('試験に成功していない下書きは公開しない', async () => {
+  it('試しがまだでも、足りない内容が無ければ公開する', async () => {
     mocks.getAutoReplyDraftVersion.mockResolvedValue(version({ last_test_status: 'failed' }));
 
     const response = await app().request('/api/auto-replies/rule-draft/publish', {
@@ -365,23 +365,15 @@ describe('自動応答の試験と公開', () => {
       body: '{}',
     }, bindings);
 
-    expect(response.status).toBe(422);
-    expect(mocks.publishAutoReplyDraftVersion).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(mocks.publishAutoReplyDraftVersion).toHaveBeenCalledTimes(1);
   });
 
-  it('競合を確認するまで公開せず、確認後は同じキーをDBへ渡す', async () => {
+  it('ほかの自動応答と重なっても公開を止めず、同じキーと読んだ時の内容をDBへ渡す', async () => {
     activeRules.push(rowFromSettings('rule-existing', settings({
       name: '既存の予約応答',
       priority: 1,
     })));
-
-    const blocked = await app().request('/api/auto-replies/rule-draft/publish', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'publish-test-0002' },
-      body: '{}',
-    }, bindings);
-    expect(blocked.status).toBe(409);
-    expect(mocks.publishAutoReplyDraftVersion).not.toHaveBeenCalled();
 
     const accepted = await app().request('/api/auto-replies/rule-draft/publish', {
       method: 'POST',

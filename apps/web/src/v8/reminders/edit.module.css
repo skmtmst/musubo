@@ -280,13 +280,6 @@
   line-height: var(--tpl-rm-band-lh);
 }
 .testResult { margin: 0; color: var(--color-accent-deep); font-size: var(--tpl-rm-note-size); }
-.checkList { display: flex; flex-direction: column; gap: var(--tpl-section-gap); }
-.checkRow { display: flex; align-items: center; gap: var(--tpl-rm-row-gap); padding: var(--tpl-rm-stop-pad); box-shadow: var(--tpl-rm-line-bottom); }
-.checkIcon { display: inline-flex; flex: none; color: var(--color-warning); }
-.checkIcon[data-ok] { color: var(--color-accent-deep); }
-.checkText { display: flex; flex: 1; flex-direction: column; gap: var(--tpl-compact-gap); min-width: 0; }
-.checkTitle { color: var(--color-ink); font-size: var(--tpl-rm-label-size); font-weight: 600; }
-.checkNote { color: var(--color-ink-faint); font-size: var(--tpl-rm-small-size); }
 
 /* ---- 完了 ---- */
 .doneBody { display: flex; justify-content: center; padding: var(--tpl-rm-done-pad); }
@@ -325,3 +318,11 @@
 }
 
 .fieldError { margin: var(--tpl-field-error-margin); color: var(--color-status-danger); font-size: var(--text-caption); line-height: var(--tpl-text-sm-lh); }
+
+/* スマホでは見出しの下に中身を置き、全部読めるようにする。 */
+@media (max-width: 640px) {
+  .confirmRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(var(--polish-space-row) / 2); }
+  .confirmKey { width: auto; }
+  .confirmVal { grid-row: 2; grid-column: 1; overflow-wrap: anywhere; white-space: normal; }
+  .confirmRow > :last-child { grid-row: 1 / span 2; grid-column: 2; }
+}

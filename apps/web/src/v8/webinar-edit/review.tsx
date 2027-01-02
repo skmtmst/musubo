@@ -11,6 +11,9 @@ import ConfirmDialog from '@/components/shared/confirm-dialog'
 import { useTestRecipients } from './use-test-recipients'
 import OperationTargetSummary from '@/components/shared/operation-target-summary'
 import Notice from '@/components/shared/notice'
+import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason'
+import StopNotice, { CHECK_FAILED, useStop } from '@/components/shared/stop-notice'
+import { webinarStopOf } from './publish-stop'
 import { publicationStateLabel } from '@/components/webinars/publication-label'
 import { webinarErrorText } from '@/components/webinars/webinar-error-text'
 import { webinarApi, type WebinarPublishValidation } from '@/lib/api'
@@ -30,16 +33,6 @@ import { SaveErrorScope, useSaveFormErrors } from '@/components/shared/save-form
  * 口・公開の決まりは BEHAVIOR.md。
  */
 
-/** 公開を止めている確認の項目を、足りないことが分かる文にする。見出しは「できている」形なので、そのままつなげない。 */
-const PUBLISH_BLOCKERS: Record<string, string> = {
-  video_ready: '動画の準備ができていません。',
-  form_active: '申込フォームが公開されていません。',
-  cta_range: '案内ボタンが無いか、表示する時刻・URLが正しくありません。',
-  delivery_schedule: '配信枠が1件もありません。',
-  notification_duplicates: '同じ人への通知が重なっています。',
-  action_dependencies: '視聴後アクションで使う物が見つかりません。',
-}
-const publishBlocker = (check: { key: string; label: string }) => PUBLISH_BLOCKERS[check.key] ?? `${check.label}がまだです。`
 
 const FLAGS = ['registrationEnabled', 'dayBeforeEnabled', 'hourBeforeEnabled', 'startEnabled', 'missedEnabled', 'completedEnabled'] as const
 
@@ -56,6 +49,8 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [publishing, setPublishing] = useState(false)
   const [publishError, setPublishError] = useState('')
+  /** ［この版を公開］を押して止めた理由。 */
+  const { shown: stopped, show: showStop, clear: clearStop } = useStop(`${webinar.id}:${state}:${editor.version}`)
   const [testing, setTesting] = useState<false | 'page' | 'notify'>(false)
   const [notice, setNotice] = useState('')
   const [notifyConfirm, setNotifyConfirm] = useState(false)
@@ -101,9 +96,8 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     return () => { active = false }
   }, [webinar.id, notifyAttempt])
 
-  const checks = validation?.checks ?? []
-  const failed = checks.filter((check) => check.status === 'failed')
-  const canPublish = !readOnly && state === 'ready' && validation !== null && validation.version === editor.version && !publishing && testing === false
+  const lockReason = usePermissionLockReason(!readOnly)
+  const canPublish = !readOnly && !lockReason && !publishing && testing === false
 
   const testNotify = async () => {
     const targetId = webinar.id
@@ -138,18 +132,22 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
     const targetId = webinar.id
     const publishKey = `${targetId}:publish`
     if (!canPublish || lock.current || opsSet.has(publishKey)) return
-    if (state === 'ready' && failed.length > 0) {
-      setPublishError(`このままでは公開できません：${failed.map(publishBlocker).join('')}`)
-      return
-    }
-    if (!validation) return
-    const confirmedVersion = validation.version
     lock.current = true
     opsSet.add(publishKey)
     setPublishing(true)
     setPublishError('')
+    clearStop()
     try {
-      await webinarApi.publish(targetId, confirmedVersion)
+      // 保存していない段があれば、先に保存する。古い内容を公開しない。
+      if (!await ctx.saveUnsaved()) return
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
+      const checked = await webinarApi.publishValidation(targetId).catch(() => null)
+      if (!aliveRef.current || webinarIdRef.current !== targetId) return
+      if (!checked || !Array.isArray(checked.data?.checks)) { showStop(CHECK_FAILED); return }
+      if (checked.data.version !== version.current) { setPublishError('ほかの画面で内容が変わりました。画面を読み直してから、もう一度押してください。'); return }
+      const stop = webinarStopOf(checked.data.checks.filter((check) => check.status === 'failed'), (step) => { clearStop(); ctx.goStep(step) })
+      if (stop) { showStop(stop); return }
+      await webinarApi.publish(targetId, checked.data.version)
       if (!aliveRef.current || webinarIdRef.current !== targetId) return
       ctx.onPublished()
       navigate(`/webinars/published?id=${encodeURIComponent(targetId)}`)
@@ -158,7 +156,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
         const fieldFailure = saveErrors.capture(cause)
 
         { if (!fieldFailure)
-        setPublishError(webinarErrorText(cause, '公開できませんでした')) }
+        showStop({ message: webinarErrorText(cause, 'しばらくおいてから、もう一度押してください。') }) }
       }
     } finally {
       opsSet.delete(publishKey)
@@ -169,8 +167,10 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
 
   const summary: Array<[string, string]> = [
     ['開催形式', editor.deliveryKind === 'scheduled' ? '日時指定・開催回あり' : editor.deliveryKind === 'external' ? '外部の動画' : 'オンデマンド・いつでも視聴'],
+    ['動画', `${webinar.videoPrefix || webinar.videoMediaId ? '動画あり' : '未設定'}・配信枠 ${formatNumber(webinar.schedule?.length ?? 0)}件`],
     ['公開期間', publicationStateLabel(webinar.publicationState, webinar.publicationStartsAt, webinar.publicationEndsAt) ?? '—（公開期間は未設定）'],
     ['案内ボタン', ctx.ctaCount > 0 ? `${formatNumber(ctx.ctaCount)}件` : emptyValue('unconfigured')],
+    ['申込フォーム', editor.publicPage?.form?.name ?? emptyValue('unconfigured')],
     ['通知', notifyCount === null ? (notifyState === 'error' ? '通知設定を確認できません' : notifyState === 'unset' ? '未設定' : '読み込み中…') : `${notifyCount.on} つ${notifyCount.missedOff ? '（見逃し案内は止めている）' : ''}`],
     ['視聴後の動き', reviewActionSummaryText(validation)],
   ]
@@ -202,6 +202,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
         {ctx.analytics ? <p className={form.previewNote}>{`申込 ${formatNumber(ctx.analytics.summary.reservations)} 人`}</p> : null}
       </>}
     >
+      {stopped && !readOnly ? <StopNotice key={stopped.id} action="公開" stop={stopped.stop} /> : null}
       <Card variant="form" gap="normal" aria-labelledby="webinar-summary-title" data-wc-pane="review">
         <div className={form.cardHead}><h2 id="webinar-summary-title" className={form.cardTitle}>設定のまとめ</h2></div>
         <dl className={styles.summary}>
@@ -213,7 +214,7 @@ export default function ReviewPane({ ctx, chromeFor, inFlightOps }: { ctx: EditC
             </div>
           ))}
         </dl>
-        {state === 'error' ? <Notice tone="info" action={<Button onClick={load}>もう一度読み込む</Button>}>公開前の確認を読み込めませんでした。このままでは公開できません。</Notice> : null}
+        {state === 'error' ? <Notice tone="info" action={<Button onClick={load}>もう一度読み込む</Button>}>視聴後の動きを読み込めませんでした。</Notice> : null}
         {notice ? <p className={form.cardNote} role="status">{notice}</p> : null}
         {publishError ? <Notice tone="danger" className={form.fieldErrorNoticePlacement} >{publishError}</Notice> : null}
       </Card>

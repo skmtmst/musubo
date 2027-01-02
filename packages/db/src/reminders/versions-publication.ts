@@ -9,10 +9,11 @@ export async function prepareReminderDraftPublication(
   db: D1Database,
   reminderId: string,
   staffId: string | null,
+  options: { requireTest?: boolean } = {},
 ) {
   const draft = await getReminderDraftVersion(db, reminderId);
   if (!draft) throw new Error('REMINDER_DRAFT_NOT_FOUND');
-  if (draft.last_test_status !== 'succeeded') throw new Error('REMINDER_DRAFT_NOT_TESTED');
+  if ((options.requireTest ?? true) && draft.last_test_status !== 'succeeded') throw new Error('REMINDER_DRAFT_NOT_TESTED');
   const settings = parseReminderVersionSettings(draft);
   const now = jstNow();
   const versionSteps = await db.prepare(
@@ -95,8 +96,8 @@ export async function prepareReminderDraftPublication(
   return {draft,statements};
 }
 
-export async function publishReminderDraftVersion(db:D1Database,reminderId:string,staffId:string|null):Promise<ReminderVersionRow>{
- const {draft,statements}=await prepareReminderDraftPublication(db,reminderId,staffId);
+export async function publishReminderDraftVersion(db:D1Database,reminderId:string,staffId:string|null,options:{requireTest?:boolean}={}):Promise<ReminderVersionRow>{
+ const {draft,statements}=await prepareReminderDraftPublication(db,reminderId,staffId,options);
  await db.batch(statements);
  const published=await getReminderVersionById(db,draft.id);
  if(!published||published.status!=='published')throw new Error('REMINDER_DRAFT_NOT_PUBLISHED');return published;

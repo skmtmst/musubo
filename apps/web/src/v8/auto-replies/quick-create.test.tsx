@@ -21,52 +21,42 @@ beforeEach(() => {
   apiMock.publishDraft.mockResolvedValue({ success: true })
 })
 afterEach(() => { cleanup(); forgetStaffIdentity(); forgetSessionSnapshot() })
-async function fill() {
+async function typed() {
   render(<QuickCreate accountId="account-1" onClose={vi.fn()} onCreated={created} />)
   fireEvent.change(screen.getByLabelText('追加する言葉'), { target: { value: '営業時間' } })
   fireEvent.keyDown(screen.getByLabelText('追加する言葉'), { key: 'Enter' })
   fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
-  await save()
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
 }
 async function save() { await act(async () => { fireEvent.click(screen.getByRole('button', { name: '有効にして保存' })) }) }
-it('確認後に返信を変更したら最新の下書きを保存し、重なりを再確認する', async () => {
-  await fill()
+it('有効にできなかった後に返信を変えたら、最新の下書きを保存してから有効にする', async () => {
+  apiMock.publishDraft.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  await typed()
+  await save()
+  expect(created).not.toHaveBeenCalled()
   fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '11時からです' } })
   await save()
   expect(apiMock.saveDraft).toHaveBeenCalledWith('draft-1', expect.objectContaining({ responseContent: '11時からです', expectedVersion: 1 }))
-  expect(apiMock.conflicts).toHaveBeenCalledTimes(2)
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
-  await save()
-  expect(apiMock.publishDraft).toHaveBeenCalledWith('draft-1', { acknowledgedConflictIds: ['rule-1'] }, expect.any(String))
+  expect(apiMock.publishDraft).toHaveBeenCalledTimes(2)
   expect(created).toHaveBeenCalledTimes(1)
 })
-it('確認後に言葉を変えて重なりが変わると、再度確認してから公開する', async () => {
-  await fill()
-  fireEvent.change(screen.getByLabelText('追加する言葉'), { target: { value: '定休日' } })
-  fireEvent.keyDown(screen.getByLabelText('追加する言葉'), { key: 'Enter' })
+it('ほかのルールと重なっていても1回で有効にし、重なる相手を知らせる', async () => {
   apiMock.conflicts.mockResolvedValue({ success: true, data: { conflicts: [{ autoReplyId: 'rule-2', name: '別ルール' }] } })
+  await typed()
   await save()
-  expect(screen.getByText(/別ルール/)).toBeTruthy()
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
-  await save()
+  expect(apiMock.publishDraft).toHaveBeenCalledTimes(1)
   expect(apiMock.publishDraft).toHaveBeenCalledWith('draft-1', { acknowledgedConflictIds: ['rule-2'] }, expect.any(String))
+  expect(created).toHaveBeenCalledTimes(1)
 })
-it('重なりの通信が失敗したら公開を止め、再試行でも確認する', async () => {
+it('重なりを読めなくても、有効にするのは止めない', async () => {
   apiMock.conflicts.mockRejectedValueOnce(new Error('確認できません'))
-  render(<QuickCreate accountId="account-1" onClose={vi.fn()} onCreated={created} />)
-  fireEvent.change(screen.getByLabelText('追加する言葉'), { target: { value: '営業時間' } })
-  fireEvent.keyDown(screen.getByLabelText('追加する言葉'), { key: 'Enter' })
-  fireEvent.change(screen.getByLabelText('返す文'), { target: { value: '10時からです' } })
+  await typed()
   await save()
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
-  await save()
-  expect(apiMock.conflicts).toHaveBeenCalledTimes(2)
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
+  expect(apiMock.publishDraft).toHaveBeenCalledTimes(1)
+  expect(created).toHaveBeenCalledTimes(1)
 })
 
 it('書きかけでアカウントを切り替えると確認まで止まる', async () => {
-  await fill()
+  await typed()
   const change = vi.fn()
   const { requestUnsavedAction } = await import('@/lib/unsaved-action')
   act(() => requestUnsavedAction(change))
@@ -110,7 +100,7 @@ it('保存ボタンを続けて押しても下書き作成は1回で、失敗後
   expect(button.disabled).toBe(false)
   await save()
   expect(apiMock.createDraft).toHaveBeenCalledTimes(2)
-  expect(apiMock.publishDraft).not.toHaveBeenCalled()
+  expect(apiMock.publishDraft).toHaveBeenCalledTimes(1)
 })
 
 it('必須の言葉と返す文が不足しても押せ、押すと保存できませんと赤枠を出して保存を止める', async () => {
@@ -130,7 +120,8 @@ it('必須の言葉と返す文が不足しても押せ、押すと保存でき�
 
 it('新しいルールはお店の並びのいちばん下の順番で作り、並びを読めない間は作らない', async () => {
   apiMock.list.mockResolvedValueOnce({ success: false, data: [] })
-  await fill()
+  await typed()
+  await save()
   expect(apiMock.createDraft).not.toHaveBeenCalled()
   expect(screen.getByRole('alert')).toBeTruthy()
   await save()

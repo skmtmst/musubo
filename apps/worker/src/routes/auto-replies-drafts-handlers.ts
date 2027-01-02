@@ -471,25 +471,13 @@ export const post__api_auto_replies_id_publish_10 = async (c: Context<Env, "/api
     if (!validation.valid) {
       return inputError(c, { success: false, error: '公開前チェックに未完了があります', data: validation }, 422, []);
     }
-    if (version.last_test_status !== 'succeeded') {
-      return inputError(c, { success: false, error: 'この下書きを実際の相手と文面で試してください', data: validation }, 422, []);
-    }
     const body: { acknowledgedConflictIds?: unknown } = await c.req
       .json<{ acknowledgedConflictIds?: unknown }>()
       .catch(() => ({}));
     const acknowledged = Array.isArray(body.acknowledgedConflictIds)
       ? body.acknowledgedConflictIds.filter((value): value is string => typeof value === 'string')
       : [];
-    const missing = validation.conflicts
-      .map((item) => item.autoReplyId)
-      .filter((conflictId) => !acknowledged.includes(conflictId));
-    if (missing.length > 0) {
-      return c.json({
-        success: false,
-        error: '競合する自動応答を確認してください',
-        data: validation,
-      }, 409);
-    }
+    // 試しと重なりの確認は任意。重なっても、上のルールだけが返す。足りない内容だけを止める。
     const published = await publishAutoReplyDraftVersion(c.env.DB, id, {
       staffId: c.get('staff')?.id ?? null,
       idempotencyKey: requestKey,
@@ -526,9 +514,6 @@ export const post__api_auto_replies_id_publish_10 = async (c: Context<Env, "/api
     }
     if (code === 'AUTO_REPLY_DRAFT_NOT_FOUND' || code === 'AUTO_REPLY_DRAFT_ALREADY_PUBLISHED') {
       return c.json({ success: false, error: 'この下書きはすでに公開されています' }, 409);
-    }
-    if (code === 'AUTO_REPLY_DRAFT_NOT_TESTED') {
-      return inputError(c, { success: false, error: 'この下書きを実際の相手と文面で試してください' }, 422, []);
     }
     throw err;
   }

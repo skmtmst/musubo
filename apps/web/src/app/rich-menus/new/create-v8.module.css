@@ -440,14 +440,6 @@
   color: var(--color-warning);
 }
 
-.checkIconYet {
-  color: var(--color-ink-faint);
-}
-
-.checkIconNg {
-  color: var(--color-danger);
-}
-
 .checkBody {
   display: flex;
   flex-direction: column;

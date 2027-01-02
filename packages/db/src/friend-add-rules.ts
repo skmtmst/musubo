@@ -536,7 +536,6 @@ export async function publishFriendAddRule(
   if (!rule?.version_id || rule.version_status !== 'draft') {
     throw new Error('FRIEND_ADD_RULE_DRAFT_NOT_FOUND');
   }
-  if (rule.last_test_status !== 'succeeded') throw new Error('FRIEND_ADD_RULE_DRAFT_NOT_TESTED');
 
   const now = jstNow();
   await db.batch([

@@ -19,6 +19,8 @@ export type EditContext = {
   onCtasReport: (ctas: WebinarCtaCard[] | null) => void
   onPublished: () => void
   goStep: (pane: PaneKey) => void
+  /** 保存していない段を全部保存する。失敗した段があれば、その段を開いて false を返す。 */
+  saveUnsaved: () => Promise<boolean>
   retryAnalytics: () => void
 }
 

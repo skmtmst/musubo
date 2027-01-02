@@ -374,7 +374,7 @@ describe('一括配信を作る（BBRDb：店の一斉配信と同じ5段＋送�
     render(<HqBroadcastCreate />)
     await fillToConfirm('はじめの本文')
     await screen.findByText('送る：1アカウント・6,120 人')
-    fireEvent.click(screen.getByRole('button', { name: 'メッセージへ戻る' }))
+    fireEvent.click(screen.getByRole('button', { name: 'メッセージを作成に戻る' }))
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: '直した本文' } })
     fireEvent.click(screen.getByRole('button', { name: '送信設定へ' }))
     fireEvent.click(screen.getByRole('button', { name: '配信前チェックへ' }))
@@ -1238,8 +1238,7 @@ it('配信名が空では進めず、入力後は戻っても値を保つ', asyn
   fireEvent.change(screen.getByLabelText('配信名'), { target: { value: 'お知らせ' } })
   expect(next.disabled).toBe(false)
   fireEvent.click(next)
-  expect(await screen.findByRole('button', { name: '基本設定へ戻る' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: '基本設定へ戻る' }))
+  fireEvent.click(await screen.findByRole('button', { name: '基本設定に戻る' }))
   expect((screen.getByLabelText('配信名') as HTMLInputElement).value).toBe('お知らせ')
 })
 

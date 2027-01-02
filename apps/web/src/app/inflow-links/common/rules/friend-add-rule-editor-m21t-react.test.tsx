@@ -331,18 +331,15 @@ describe('R262 確認段のテストは経路・日時・友だちを指定で�
 })
 
 
-it('確認画面の二重送信対策は保存した時間を表示し、テスト未実施と分ける', async () => {
+it('確認の一覧を置かず、テストの結果はテストの枠だけに出す', async () => {
   state.search = 'step=preview'
   await renderExisting({ resendSuppressionHours: 168 })
-  expect(host.textContent).toContain('二重送信を防ぐ')
-  expect(host.textContent).toContain('同じ人へは7日に1回まで')
-  expect(host.textContent).toContain('テストで判定が通るまで')
-  const row = [...host.querySelectorAll('li')].find(item => item.textContent?.includes('二重送信を防ぐ'))
-  expect(row?.textContent).toContain('同じ人へは7日に1回まで')
-  expect(row?.textContent).not.toContain('テスト')
+  expect(host.textContent).not.toContain('有効にする前の確認')
+  expect(host.textContent).toContain('まだテストしていません')
+  expect((button('有効にする') as HTMLButtonElement).disabled).toBe(false)
 })
 
-it('ほかの設定と重なっても、テストが通れば有効にでき、どちらが先に送られるかと自分に関わる重なりだけを出す', async () => {
+it('ほかの設定と重なっても、テストがまだでも有効にでき、どちらが先に送られるかと自分に関わる重なりだけを出す', async () => {
   state.search = 'step=preview'
   api.conflicts.mockResolvedValue({ success: true, data: {
     rules: [
@@ -359,8 +356,5 @@ it('ほかの設定と重なっても、テストが通れば有効にでき、�
   await act(async () => { await Promise.resolve() })
   expect(host.textContent).toContain('「店頭QRの案内」（1番目）と対象が重なります。重なった人には、順番が小さい「店頭QRの案内」だけが送られ、この設定は送られません。')
   expect(host.textContent).not.toContain('ほかの二つどうしの重なりです。')
-  expect((button('有効にする') as HTMLButtonElement).disabled).toBe(true)
-  await act(async () => { button('テストする（送らずに判定）').click(); await Promise.resolve() })
-  expect(host.textContent).toContain('テストで判定が通りました')
   expect((button('有効にする') as HTMLButtonElement).disabled).toBe(false)
 })

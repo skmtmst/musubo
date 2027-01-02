@@ -277,32 +277,6 @@
   font-size: var(--text-caption);
   font-weight: 600;
 }
-.checkList {
-  display: flex;
-  flex-direction: column;
-  gap: var(--tpl-body-gap);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.checkRow {
-  display: flex;
-  align-items: center;
-  gap: var(--tpl-action-row-gap);
-}
-.checkMark { color: var(--color-status-warn-deep); }
-.checkMark[data-ok] { color: var(--color-success); }
-.checkText {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  min-width: 0;
-  font-size: var(--text-label);
-}
-.checkText small {
-  color: var(--color-ink-secondary);
-  font-size: var(--text-caption);
-}
 
 .compareRows {
   display: flex;
@@ -366,3 +340,10 @@
 .readOnlyRouteName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--color-ink); }
 
 .pickChip[data-selected] { font-weight: 600; }
+
+/* スマホでは見出しの下に中身を置き、全部読めるようにする。 */
+@media (max-width: 640px) {
+  .confirmRow { grid-template-columns: minmax(0, 1fr) auto; row-gap: calc(var(--polish-space-row) / 2); }
+  .confirmRow dd:nth-child(2) { grid-row: 2; grid-column: 1; overflow-wrap: anywhere; white-space: normal; }
+  .confirmRow dd:last-child { grid-row: 1 / span 2; grid-column: 2; }
+}

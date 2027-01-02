@@ -9,7 +9,7 @@ export function webinarEditContext(webinar: Webinar, editor: WebinarEditor, over
     publicUrl: null, canOpenPublicPage: false, publicPageReason: '公開してから確認できます。',
     ctaCount: 0, analytics: null, analyticsState: 'idle',
     onEditorChange: vi.fn(), onWebinarSaved: vi.fn(), onCtasReport: vi.fn(), onPublished: vi.fn(),
-    goStep: vi.fn(), retryAnalytics: vi.fn(), ...overrides,
+    goStep: vi.fn(), saveUnsaved: vi.fn(async () => true), retryAnalytics: vi.fn(), ...overrides,
   }
 }
 

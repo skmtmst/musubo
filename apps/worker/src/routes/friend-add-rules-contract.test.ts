@@ -844,7 +844,8 @@ describe('friend-add rule data contracts', () => {
       `/api/friend-add-rules/${draftId}/publish?account_id=account-1`,
       { method: 'POST', headers: { 'Idempotency-Key': 'friend-add-none-publish-1' } },
     );
-    expect(published.status).toBe(409);
+    expect(published.status).toBe(422);
+    expect(((await published.json()) as { error: string }).error).toContain('友だち追加URLが選ばれていません');
   });
 
   /*

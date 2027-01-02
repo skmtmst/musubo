@@ -43,11 +43,3 @@ export type Group = {
   publishingGeneration: number
   pages: Page[]
 }
-
-export type CheckState = 'ok' | 'ng' | 'yet'
-
-export type PrepublishState = {
-  self: { state: 'ok' | 'ng'; message: string | null }
-  line: { state: CheckState; message: string | null }
-  pages: { state: 'ok' | 'ng'; count: number; max: number }
-}

@@ -158,10 +158,6 @@ vi.mock('@/lib/api', () => ({
         },
       })),
       previewTargets: vi.fn(async () => ({ success: true, data: null })),
-      prepublishCheck: vi.fn(async () => ({
-        success: true,
-        data: { selfCheck: { ok: true }, deviceConfirmed: true, deviceConfirmedAt: null, pageCount: 1, maxPages: 6 },
-      })),
       validatePublish: vi.fn(async () => ({
         success: true,
         data: { checks: [{ key: 'line', ok: true }, { key: 'self', ok: true }] },
@@ -349,16 +345,10 @@ describe('V8 リッチメニューの通し：作る→押す所→保存→既�
     fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
     await screen.findByText('誰に出すか')
     fireEvent.click(screen.getByRole('radio', { name: /^すべての友だち/ }))
-    fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
+    fireEvent.click(await screen.findByRole('button', { name: '次へ：公開' }))
     await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
 
-    // LINE の検査と実機確認を通して公開する。
-    // 確認の一覧は公開の口の応答を待ってから出る。決め打ちで掴むと、
-    // 遅い環境で読み込み中のまま落ちる（#1304 の CI 落ち）。
-    const lineCheckName = await screen.findByText('LINEで確かめる')
-    const lineCheckRow = lineCheckName.closest('li') as HTMLElement
-    fireEvent.click(within(lineCheckRow).getByRole('button', { name: '見直す' }))
-    await waitFor(() => expect(screen.getByText('LINEに送れる形です。')).toBeTruthy())
+    // 押すと、musuboとLINEの確かめを通してから最後の確認の窓が開く。
     const publishButton = screen.getByRole('button', { name: '公開する' }) as HTMLButtonElement
     await waitFor(() => expect(publishButton.disabled).toBe(false))
     fireEvent.click(publishButton)
@@ -393,11 +383,8 @@ it.each(['公開する', '予約する'] as const)('未命名の面は下書き�
   expect(updateGroup.mock.calls.at(-1)?.[1].pages[0].areas[0].label).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '次へ：誰に出すか' }))
   await screen.findByText('誰に出すか')
-  fireEvent.click(screen.getByRole('button', { name: '次へ：公開' }))
+  fireEvent.click(await screen.findByRole('button', { name: '次へ：公開' }))
   await waitFor(() => expect(screen.getAllByText('いつ公開するか').length).toBeGreaterThan(0))
-  const line = (await screen.findByText('LINEで確かめる')).closest('li') as HTMLElement
-  fireEvent.click(within(line).getByRole('button', { name: '見直す' }))
-  await screen.findByText('LINEに送れる形です。')
   if (action === '予約する') fireEvent.click(screen.getByRole('radio', { name: '日時を決めて公開する キャンペーンの始まりに合わせる' }))
   const submit = screen.getByRole('button', { name: action, exact: true }) as HTMLButtonElement
   await waitFor(() => expect(submit.disabled).toBe(false))

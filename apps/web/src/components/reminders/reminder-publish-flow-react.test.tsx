@@ -257,13 +257,12 @@ describe('リマインダ公開フローの実データ表示', () => {
     expect(next).toHaveBeenCalledTimes(1)
   })
 
-  it('ConfirmStage は事前チェックの失敗を成功扱いせず再試行できる', () => {
-    const retry = vi.fn()
-    render(<ConfirmStage draft={DRAFT} settings={SETTINGS} validation={null} validationFailed onRetryValidation={retry} onPublish={() => {}} busy={false} />)
-    expect(screen.getAllByText(/チェックを実行できませんでした/).length).toBeGreaterThanOrEqual(1)
-    // 管理画面 x63W5x：失敗の1枚の副ボタンは「もう一度読み込む」1つ。
-    fireEvent.click(screen.getAllByRole('button', { name: 'もう一度読み込む' })[0])
-    expect(retry).toHaveBeenCalledTimes(1)
+  it('ConfirmStage は事前チェックを読めなくても［有効にする］を押せて、確認の一覧を出さない', () => {
+    const publish = vi.fn()
+    render(<ConfirmStage draft={DRAFT} settings={SETTINGS} validation={null} onPublish={publish} busy={false} />)
+    expect(screen.queryByText('有効にする前の確認')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '有効にする' }))
+    expect(publish).toHaveBeenCalledTimes(1)
   })
 
   it('DoneStage の主ボタンは詳細画面への実リンクで、Slackを約束しない', () => {

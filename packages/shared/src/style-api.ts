@@ -8,19 +8,25 @@ export const ACCOUNT_STYLES = [
   'hotel',
 ] as const;
 export type AccountStyle = (typeof ACCOUNT_STYLES)[number];
+/** 本番で選べる使い方。完成して、Masatoが承認した物だけを足す。 */
 export const AVAILABLE_ACCOUNT_STYLES: readonly AccountStyle[] = ['standard', 'restaurant'];
 export function isAvailableAccountStyle(style: unknown): style is AccountStyle {
   return AVAILABLE_ACCOUNT_STYLES.includes(style as AccountStyle);
 }
+/** 検証環境では、途中の物も確かめられるよう全部選べる。本番と、環境が分からない時は承認済みの物だけ。 */
+export function selectableAccountStyles(deployEnv: string | null | undefined): readonly AccountStyle[] {
+  return deployEnv?.trim().toLowerCase() === 'staging' ? ACCOUNT_STYLES : AVAILABLE_ACCOUNT_STYLES;
+}
 export function checkSelectableAccountStyle(
   style: unknown,
   currentStyle?: AccountStyle | null,
+  deployEnv?: string | null,
 ): { ok: true; style: AccountStyle } | { ok: false; code: 'invalid_style' | 'style_not_available' } {
   if (!ACCOUNT_STYLES.includes(style as AccountStyle)) {
     return { ok: false, code: 'invalid_style' };
   }
   const candidate = style as AccountStyle;
-  if (candidate !== currentStyle && !isAvailableAccountStyle(candidate)) {
+  if (candidate !== currentStyle && !selectableAccountStyles(deployEnv).includes(candidate)) {
     return { ok: false, code: 'style_not_available' };
   }
   return { ok: true, style: candidate };

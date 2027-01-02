@@ -247,8 +247,8 @@ describe('V8 ウェビナーの編集', () => {
     expect(host.textContent).toContain('通知と視聴後のこと')
     expect(host.querySelector('[data-page-template="create"] [data-template-region="content"]')?.textContent).toContain('通知とリマインド')
     expect(host.querySelector('[aria-current="step"]')?.textContent).toContain('通知')
-    expect(host.querySelector('[aria-label="設定済みの内容"]')?.textContent).toContain('動画あり・配信枠 1件')
-    const video = host.querySelector('[aria-label="動画を変更する"]') as HTMLButtonElement | null
+    expect(host.querySelector('[aria-label="設定済みの内容"]')).toBeNull()
+    const video = host.querySelector('[aria-label="動画に戻る"]') as HTMLButtonElement | null
     expect(video).toBeTruthy()
     await act(async () => { video!.click() })
     for (let i = 0; i < 4; i += 1) await act(async () => {})

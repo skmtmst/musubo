@@ -118,7 +118,8 @@ async function render() {
   for (let i = 0; i < 8; i += 1) await act(async () => {})
 }
 /* 一度開いた段は隠して残すので、いま見えている段の要約だけを読む。 */
-const summary = () => [...host.querySelectorAll('[aria-label="設定済みの内容"]')].find((element) => !element.closest('[hidden]'))?.textContent ?? ''
+/* 確認の段の「設定のまとめ」。 */
+const summary = () => host.querySelector('[data-wc-pane="review"]')?.textContent ?? ''
 /* ブラウザの戻る・進むと同じ道（URL の pane と popstate）で段を移る。 */
 async function goStep(pane: string) {
   await act(async () => {
@@ -182,7 +183,8 @@ it('通知と CTA は子の段が1回だけ取り、CTA の枚数は取得と保
   expect(gets('/notifications')).toBe(0)
   await goStep('notifications')
   expect(gets('/notifications')).toBe(1)
-  expect(summary()).toContain('案内ボタン 1件')
+  await goStep('review')
+  expect(summary()).toContain('案内ボタン1件')
   await goStep('cta')
   await act(async () => { (host.querySelector('button[aria-label="カード1の操作"]') as HTMLButtonElement).click() })
   await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: '複製する' })) })
@@ -190,10 +192,13 @@ it('通知と CTA は子の段が1回だけ取り、CTA の枚数は取得と保
   await act(async () => { save.click() })
   for (let i = 0; i < 4; i += 1) await act(async () => {})
   expect(requests.find((request) => request.method === 'PUT' && request.path.endsWith('/ctas'))?.body).toEqual({ ctas: [expect.objectContaining({ title: '資料' }), expect.objectContaining({ title: '資料' })] })
-  await goStep('notifications')
-  expect(summary()).toContain('案内ボタン 2件')
+  await goStep('review')
+  expect(summary()).toContain('案内ボタン2件')
   expect(gets('/ctas')).toBe(1)
-  expect(gets('/notifications')).toBe(1)
+  // 確認の段は自分で通知の設定を読む。子の段へ戻っても、子の段は取り直さない。
+  const before = gets('/notifications')
+  await goStep('notifications')
+  expect(gets('/notifications')).toBe(before)
 })
 
 it('公開中で URL を検査済みなら、編集の口の URL を別窓で開く', async () => {

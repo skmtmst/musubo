@@ -29,12 +29,14 @@ function seedBase(raw: SqliteD1['raw']): void {
   ).run(MEET_URL);
 }
 
-function settingsWith(content: string, overrides: { lineAccountId?: string; targetTagId?: string } = {}): ReminderDraftSettings {
+function settingsWith(content: string, overrides: { lineAccountId?: string; targetTagId?: string; triggerType?: 'booking' } = {}): ReminderDraftSettings {
   return {
     name: '予約前のお知らせ',
     lineAccountId: overrides.lineAccountId ?? 'account-1',
     targetTagId: overrides.targetTagId ?? null,
-    triggerType: 'booking',
+    // 基準日が予約でない時だけ、値が空の人を数える。
+    triggerType: overrides.triggerType ?? 'friend_field',
+    triggerFieldId: 'field-1',
     deliveryMode: 'time',
     stopConditions: {
       bookingCancelled: true,
@@ -321,5 +323,14 @@ describe('F10: 予約日時・Meet URLの差し込み', () => {
     expect(built.messageContent).toContain('10月10日');
     expect(built.messageContent).toContain('こちらから[]');
     expect(built.messageContent).not.toContain('{{');
+  });
+
+  it('基準日が予約のときは、予約の無い人がいても有効にできる（届くのは予約のある人だけ）', async () => {
+    const result = await validateReminderDraft(
+      testDb.db,
+      settingsWith('ご予約は{{reservation_datetime}}です。こちらから{{meet_url}}', { triggerType: 'booking' }),
+      version,
+    );
+    expect(result.valid).toBe(true);
   });
 });

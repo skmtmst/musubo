@@ -74,7 +74,8 @@ export function opsTitleForPath(pathname: string): string {
     { href: '/ops/members', label: 'メンバー管理' },
     { href: '/ops/invite', label: 'メンバーの招待' },
     { href: '/ops/two-factor', label: '二段階認証' },
-    { href: '/ops/pricing-conditions', label: '利用条件' },
+    // 「申込アカウント」へ転送するだけのページ。
+    { href: '/ops/pricing-conditions', label: '申込アカウント' },
   ]
   const hit = all.filter((item) => pathMatches(clean, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]

@@ -57,3 +57,11 @@ it('確認・公開の行と流れの説明は、すべての友だち追加を�
   expect(route.title).toBe(ALL_ROUTES_LABEL)
   expect(route.detail).toContain('順番が小さい方の1つだけ')
 })
+
+it('使えなくなった友だち追加URLが残っている時は知らせ、「外す」でそれだけを外せる', () => {
+  render(<Host initial={{ ...EMPTY_DEFINITION, routeIds: ['route-1', 'gone'] }} />)
+  expect(screen.getByText('使えなくなった友だち追加URLが1つ入っています。')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '外す' }))
+  expect(latest.routeIds).toEqual(['route-1'])
+  expect(screen.queryByText(/使えなくなった友だち追加URL/)).toBeNull()
+})

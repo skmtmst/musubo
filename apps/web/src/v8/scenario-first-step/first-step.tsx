@@ -642,7 +642,7 @@ export default function ScenarioFirstStepV8() {
 
       steps={(
         <Steps
-          label="シナリオ作成の進み方" readOnly={!canEdit} summaries={{ 'シナリオ情報・配信方式': [scenario?.name, modeLabel[mode]].filter(Boolean).join('・') }}
+          label="シナリオ作成の進み方" readOnly={!canEdit}
           steps={[
             /* 済みの段を押すと、同じ下書きのシナリオ情報・配信方式（/scenarios/new?id=…）へ戻る。 */
             { label: 'シナリオ情報・配信方式', state: 'done', onSelect: id ? () => requestUnsavedAction(() => router.push(`/scenarios/new?id=${encodeURIComponent(id)}`)) : undefined },

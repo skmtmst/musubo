@@ -308,7 +308,7 @@ function ApprovalConfirm({ open, application, busy, conditions, selectedConditio
             }))} />
           </Field>
           <small>選んだ条件は承認時に固定されます。あとから条件を変更しても、この会社の料金は変わりません。</small>
-          <TextLink href="/ops/pricing-conditions">利用条件の設定を開く</TextLink>
+          <TextLink href="/ops/applications?tab=conditions">利用条件の設定を開く</TextLink>
         </div>
         <p className={styles.confirmNote}>申込内容と連絡記録を確認してから進めてください。</p>
       </div>

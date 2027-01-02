@@ -174,6 +174,8 @@ export async function validateReminderDraft(
   db: D1Database,
   settings: ReminderDraftSettings,
   version: ReminderVersionRow,
+  /** リマインダの画面ではテストは任意。来店後のお礼など、テストを必須にする入口は指定しない。 */
+  options: { testOptional?: boolean } = {},
 ): Promise<ReminderValidationResult> {
   const checks: ReminderValidationResult['checks'] = [];
   checks.push(check('name', '管理名', Boolean(settings.name.trim()), '管理名が入力されています'));
@@ -218,7 +220,10 @@ export async function validateReminderDraft(
     : '公開前にテスト送信を成功させてください'));
   // F10: 予約日時・Meet URL の差し込みを使うときは、値が空の人がいないか見る。
   // 空の人へ送ると差し込みが空で届くので、公開前に止める。
-  const bookingEmpty = await countBookingEmptyAudience(db, settings);
+  // 基準日が予約のときは、届くのは予約のある人だけなので数えない。
+  const bookingEmpty = settings.triggerType === 'booking'
+    ? { uses: true, empty: 0, emptyTokens: [] as string[] }
+    : await countBookingEmptyAudience(db, settings);
   checks.push(check('booking_placeholders', '予約の差し込み', bookingEmpty.empty === 0,
     !bookingEmpty.uses
       ? '予約日時・Meet URLの差し込みは使っていません'
@@ -226,7 +231,8 @@ export async function validateReminderDraft(
         ? '予約の差し込みが空の人はいません'
         : `予約日時・Meet URLが空の人が${bookingEmpty.empty}人います（空: ${bookingEmpty.emptyTokens.join('・')}）。値の無い人には空で届きます`));
   const audience = await countReminderAudience(db, settings);
-  return { valid: checks.every((item) => item.status === 'passed'), checks, audience };
+  const blocking = options.testOptional ? checks.filter((item) => item.key !== 'test_send') : checks;
+  return { valid: blocking.every((item) => item.status === 'passed'), checks, audience };
 }
 
 /*

@@ -68,7 +68,6 @@ export async function publishAutoReplyDraftVersion(
   }
   const draft = await getAutoReplyDraftVersion(db, autoReplyId);
   if (!draft) throw new Error('AUTO_REPLY_DRAFT_NOT_FOUND');
-  if (draft.last_test_status !== 'succeeded') throw new Error('AUTO_REPLY_DRAFT_NOT_TESTED');
   // 公開前チェックから batch までのあいだの編集は、ここで止める。
   if (input.expectedSnapshot !== undefined && draft.definition_snapshot !== input.expectedSnapshot) {
     throw new Error('AUTO_REPLY_DRAFT_CHANGED');

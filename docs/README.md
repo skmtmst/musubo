@@ -2598,6 +2598,7 @@
 - [一斉配信の予約の取り消しの反映履歴](release-log/unreleased/760-claude-broadcast-cancel.md) — 反映履歴、確認 2027-01-02。
 - [利用料の契約の作り直しの反映履歴](release-log/unreleased/762-claude-contract-sweep.md) — 反映履歴、確認 2027-01-02。
 - [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。
+- [利用条件のタブの反映履歴](release-log/unreleased/763-claude-pricing-conditions-tab.md) — 反映履歴、確認 2027-01-02。
 - [統括の共有メール・タグ・差し込みの変更履歴](release-log/unreleased/758-kenta-hq-three-0119.md) — 反映履歴、確認 2027-01-01。
 - [LINE来店フォローのカードの追加履歴](release-log/unreleased/758-kenta-followup-cards-0119.md) — 反映履歴、確認 2027-01-01。
 - [パスキーの本人確認の切り替わりの修正履歴](release-log/unreleased/758-kenta-passkey-flash-0119.md) — 反映履歴、確認 2027-01-01。

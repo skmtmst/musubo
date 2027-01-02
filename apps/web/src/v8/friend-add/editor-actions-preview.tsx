@@ -10,16 +10,16 @@ import { EntityKindField } from '@/components/shared/entity-picker-sources';
 import { Field } from '@/components/shared/form-controls';
 import { usePermissionLockReason } from '@/components/shared/use-permission-lock-reason';
 import Notice from '@/components/shared/notice';
+import { OverlapNotice } from './overlap-notice'
 import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { api,type FriendAddRuleAction,type FriendAddRuleDefinition,type FriendAddRuleOptions } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
-import { CircleAlert,CircleCheck } from 'lucide-react';
 import type { Dispatch,SetStateAction } from 'react';
 import { useEffect,useState } from 'react';
 import { EditorRule,Step } from './editor-model';
 import styles from './editor.module.css';
 import { MESSAGE_TYPE_LABEL,friendAddFlowSteps,friendAddReaddLines } from './flow';
-import { resendSuppressionText, routeTargetText } from './text';
+import { routeTargetText } from './text';
 
 /* ===== 作る④ あわせて行うこと（板 ） ===== */
 export const ACTION_KINDS: Array<{ type: FriendAddRuleAction['type']; label: string; source: 'tag' | 'scenario' }> = [
@@ -55,7 +55,7 @@ export function ActionsStep({ definition, setDefinition, options, canEdit }: {
 }
 
 /* ===== 作る⑤ 確認（板 ） ===== */
-export function PreviewStep({ rule, definition, routeNames, runTest, onTestConditions, testing, testOk, overlapNotes, slackConnected, canEdit, hrefFor, accountId, ruleId, scenarios }: {
+export function PreviewStep({ rule, definition, routeNames, runTest, onTestConditions, testing, testOk, overlapNotes, canEdit, hrefFor, accountId, ruleId, scenarios }: {
   rule: EditorRule
   definition: FriendAddRuleDefinition
   routeNames: string[]
@@ -64,7 +64,6 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
   testing: boolean
   testOk: boolean
   overlapNotes: string[]
-  slackConnected: boolean | null
   canEdit: boolean
   hrefFor: (next: Step, extra?: string) => string
   accountId: string
@@ -99,7 +98,6 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
   const actionSummary = definition.actions.length === 0
     ? emptyValue('none')
     : `${definition.actions.slice(0, 2).map((action) => action.label.replace(/「.*」/, '')).join('・')}の${definition.actions.length}つ`
-  const overlapOk = overlapNotes.length === 0
   const rows: Array<{ label: string; value: string; href: string }> = [
     { label: '名前・フォルダ', value: `${rule.name || emptyValue('unconfigured')}${rule.folderName ? `・${rule.folderName}` : ''}`, href: hrefFor('basic') },
     { label: 'だれに', value: rule.friendKind === 'returning' ? '以前からの友だち・ブロック解除した人' : 'はじめて友だち追加した人', href: hrefFor('basic') },
@@ -108,14 +106,9 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
     { label: 'あわせて行うこと', value: actionSummary, href: hrefFor('actions') },
     { label: '順番', value: `${rule.priority}番目（「経路が分からなかった人」の前）`, href: '/inflow-links/common/rules' },
   ]
-  const checks = [
-    { ok: overlapOk, title: '友だち追加URLの重なりがない', desc: overlapOk ? (definition.allRoutes === true ? 'ほかに動いている設定とは重なっていません' : `選んだ${definition.routeIds.length}つは、ほかの設定で使われていません`) : overlapNotes[0], href: hrefFor('routes') },
-    { ok: true, title: '二重送信を防ぐ', desc: `同じ人へは${resendSuppressionText(definition.resendSuppressionHours)}まで`, href: hrefFor('message') },
-    { ok: testOk, title: 'テストで判定を確かめた', desc: testOk ? 'テストで判定が通りました' : 'テストで判定が通るまで、有効にはできません', href: null },
-    { ok: slackConnected !== false, title: '失敗をSlackへ知らせる', desc: `未送信・二重送信・シナリオ開始失敗を知らせます${slackConnected === true ? '（接続済み）' : slackConnected === false ? '（未接続）' : ''}`, href: '/line-notifications/operator/new' },
-  ]
   return (
     <>
+      <OverlapNotice notes={overlapNotes} href={canEdit ? hrefFor('routes') : undefined} />
       <Card variant="form" gap="normal" className={styles.card} aria-label="設定の確認">
         <CardHeader size="stacked" title={<>設定の確認</>} />
         <dl className={styles.confirmRows}>
@@ -148,25 +141,6 @@ export function PreviewStep({ rule, definition, routeNames, runTest, onTestCondi
           ) : null}
         </div>
         <p className={styles.cardDesc}>{testOk ? 'テストで判定が通りました。' : 'まだテストしていません'}</p>
-      </Card>
-      <Card variant="form" gap="normal" className={styles.card} aria-label="有効にする前の確認">
-        <CardHeader size="stacked" title={<>有効にする前の確認</>} />
-        <ul className={styles.checkList}>
-          {checks.map((check) => (
-            <li key={check.title} className={styles.checkRow}>
-              <span className={styles.checkMark} data-ok={check.ok || undefined} aria-hidden="true">
-                {check.ok ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
-              </span>
-              <span className={styles.checkText}>
-                <strong>{check.title}</strong>
-                <small>{check.desc}</small>
-              </span>
-              {check.href
-                ? canEdit ? <Button variant="text" size="inline" href={check.href}>見直す</Button> : <Button variant="text" size="inline" disabled lockedReason={editLockReason}>見直す</Button>
-                : <Button type="button" variant="text" disabled={!canEdit || testing} lockedReason={editLockReason} onClick={runTest} busy={testing} busyLabel="処理中…">直す</Button>}
-            </li>
-          ))}
-        </ul>
       </Card>
     </>
   )

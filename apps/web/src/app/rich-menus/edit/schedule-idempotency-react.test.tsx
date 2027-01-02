@@ -44,7 +44,6 @@ vi.mock('@/lib/api', async importOriginal => {
         update: async () => { net.draftWrites += 1; return { success: true, data: group } },
         list: async () => ({ success: true, data: [] }),
         previewTargets: async () => ({ success: true, data: null }),
-        prepublishCheck: async () => ({ success: true, data: { selfCheck: { ok: true }, deviceConfirmed: true, deviceConfirmedAt: null, pageCount: 1, maxPages: 10 } }),
         validatePublish: async () => ({ success: true, data: { checks: [{ key: 'self', ok: true }, { key: 'line', ok: true }] } }),
         schedule: async (_id: string, input: Record<string, unknown>, key: string) => {
           net.scheduleCalls.push({ key, input })
@@ -78,7 +77,6 @@ async function openEditor() {
 async function fillScheduleForm(startsAt: string) {
   fireEvent.click(screen.getByRole('radio', { name: /日時を決めて公開する/ }))
   await pickDateTime('公開を始める日時', startsAt)
-  fireEvent.click(screen.getAllByRole('button', { name: '見直す' })[1])
   await flush()
 }
 async function pressReserve() {

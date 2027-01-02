@@ -1656,7 +1656,8 @@ describe('admin CRUD', () => {
     );
   });
 
-  test('GET publish-validation — テストをしていなくても止めず、重複は検査する（C05）', async () => {
+  test.each([[0, 'passed'], [2, 'warning']])('GET publish-validation — テストをしていなくても止めず、申込の重複%i件は知らせるだけにする（C05）', async (duplicates, status) => {
+    dbMocks.getWebinarMonitoringSummary.mockResolvedValue({ notification_failures: 0, duplicate_registrations: duplicates, view_segment_failures: 0, action_failures: 0 });
     dbMocks.getWebinarById.mockResolvedValue(makeWebinar({ account_id: 'account-a' }));
     dbMocks.getWebinarEditorSettings.mockResolvedValue({
       webinar_id: 'w1', version: 4, delivery_kind: 'scheduled',
@@ -1673,12 +1674,11 @@ describe('admin CRUD', () => {
     const res = await adminReq('/api/webinars/w1/publish-validation');
     const body = (await res.json()) as { data: { blockers: string[]; checks: Array<{ key: string; status: string }> } };
 
-    expect(res.status).toBe(200);
-    expect(body.data.blockers).toEqual([]);
+    expect([res.status, body.data.blockers]).toEqual([200, []]);
     expect(body.data.checks.map((check) => check.key)).not.toContain('public_page_test');
     expect(body.data.checks.map((check) => check.key)).not.toContain('notification_test');
     expect(body.data.checks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'notification_duplicates', status: 'passed' }),
+      expect.objectContaining({ key: 'notification_duplicates', status }),
     ]));
   });
 

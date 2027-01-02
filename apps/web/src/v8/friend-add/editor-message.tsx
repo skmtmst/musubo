@@ -37,6 +37,10 @@ export const MESSAGE_TABS: Array<{ key: FriendAddRuleDefinition['messageType'] |
   { key: 'none', label: '送らない', icon: Ban, enabled: false, reason: '送らない設定は「以前からの友だち」のときに選びます' },
 ]
 
+/** 選んであるシナリオが、止まった・消えたなどで候補に無い。 */
+const scenarioMissing = (id: string | null | undefined, scenarios: FriendAddRuleOptions['scenarios']) => Boolean(id) && !scenarios.some((scenario) => scenario.id === id)
+const missingScenarioMessage = (id: string | null | undefined, scenarios: FriendAddRuleOptions['scenarios']) => scenarioMissing(id, scenarios) ? '選んであるシナリオは、止まっているか無くなっています。選び直してください。' : undefined
+
 export function MessageStep({ definition, setDefinition, friendKind, scenarios, canEdit, scenarioError, tokenNames, accountId = null, messageOnly = false }: {
   accountId?: string | null
   tokenNames?: InsertTokenNames
@@ -90,10 +94,10 @@ export function MessageStep({ definition, setDefinition, friendKind, scenarios, 
             onValueChange={(next) => setDefinition((current) => ({ ...current, messageText: next }))}
           /></SaveErrorField>
         </MessageBody>
-        {scenarioError && canEdit ? (
+        {(scenarioError || scenarioMissing(definition.scenarioId, scenarios)) && canEdit ? (
           <div className={styles.field}>
             <span className={styles.label}>実際に配信するシナリオ</span>
-            <ScenarioPicker id="fa-scenario" label="実際に配信するシナリオ" scenarios={scenarios} error={scenarioError}
+            <ScenarioPicker id="fa-scenario" label="実際に配信するシナリオ" scenarios={scenarios} error={scenarioError ?? missingScenarioMessage(definition.scenarioId, scenarios)}
               value={definition.scenarioId ?? ''}
               onChange={(value) => setDefinition((current) => ({ ...current, scenarioId: value || null }))} />
           </div>
@@ -287,11 +291,11 @@ export function ReturningMessage({ definition, setDefinition, scenarios, canEdit
         </RadioCardGroup></SaveErrorField>
         )}
         {mode === 'none' ? <Notice tone="info" message="この設定はメッセージを届けません。案内後のアクションだけを行います。" /> : null}
-        {mode === 'other' || scenarioError ? (
+        {mode === 'other' || scenarioError || scenarioMissing(definition.scenarioId, scenarios) ? (
           <div className={styles.field}>
             <span className={styles.label}>始めるシナリオ</span>
             {canEdit ? (
-              <ScenarioPicker id="fa-returning-scenario" label="始めるシナリオ" scenarios={scenarios} error={scenarioError}
+              <ScenarioPicker id="fa-returning-scenario" label="始めるシナリオ" scenarios={scenarios} error={scenarioError ?? missingScenarioMessage(definition.scenarioId, scenarios)}
                 value={definition.scenarioId ?? ''}
                 onChange={(value) => setDefinition((current) => ({ ...current, scenarioId: value || null }))} />
             ) : (

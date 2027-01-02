@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FriendAddRuleConflictData } from '@/lib/api'
-import { canEnableRule, overlapNotesFor } from './overlap'
+import { overlapNotesFor } from './overlap'
 
 const rule = (id: string, name: string, priority: number) => ({ id, name, priority, weekdays: [], timeWindows: [], friendCondition: null }) as unknown as FriendAddRuleConflictData['rules'][number]
 const conflict = (code: string, ruleIds: string[], message = '対象が重なる設定があります。') => ({ code, ruleIds, message, matchedLast28Days: {} })
@@ -25,19 +25,5 @@ describe('重なりの知らせ', () => {
   })
   it('まだ保存していない設定には重なりを出さない', () => {
     expect(overlapNotesFor(data([conflict('same_route', ['all', 'shop'])]), null)).toEqual([])
-  })
-})
-
-describe('有効にできるか', () => {
-  const ready = { ruleId: 'all', canEdit: true, testOk: true, validateChecks: [{ status: 'passed' }], overlapNotes: [], busy: false }
-  it('ほかの設定と重なっていても、テストと確認が通れば有効にできる', () => {
-    expect(canEnableRule({ ...ready, overlapNotes: ['「店頭QRの案内」（1番目）と対象が重なります。'] })).toBe(true)
-  })
-  it('テスト・確認・権限・保存中のどれかが足りなければ有効にできない', () => {
-    expect(canEnableRule({ ...ready, testOk: false })).toBe(false)
-    expect(canEnableRule({ ...ready, validateChecks: [{ status: 'failed' }] })).toBe(false)
-    expect(canEnableRule({ ...ready, canEdit: false })).toBe(false)
-    expect(canEnableRule({ ...ready, ruleId: null })).toBe(false)
-    expect(canEnableRule({ ...ready, busy: true })).toBe(false)
   })
 })

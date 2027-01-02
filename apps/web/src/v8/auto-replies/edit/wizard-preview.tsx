@@ -5,25 +5,21 @@ import { contentExcerpt } from '@/lib/broadcast-summary'
 import { PreviewFirst } from '@/components/templates/preview-first'
 
 import { CardHeader } from '@/components/shared/card';
-import Checkbox from '@/components/shared/checkbox';
 import { emptyValue } from '@/components/shared/empty-value';
 import type { InsertTokenNames } from '@/components/shared/insert-tokens';
 import LinePreview,{ LinePreviewMessage } from '@/components/shared/line-preview';
-import { SaveErrorField } from '@/components/shared/save-form-errors';
 import { CreatePreviewNote,CreateSummaryCard } from '@/components/templates/create-parts';
 import { formatNumber } from '@/lib/format';
 import type {
 AutoReplyConflict,
 AutoReplyDryRunResult
 } from '@line-crm/shared';
-import type { Dispatch,SetStateAction } from 'react';
 import { insertedLabels } from './insert-chips';
 import { RuleRow,WizardForm,WizardStep } from './wizard-model';
 import styles from '../../../app/auto-replies/edit/wizard-v8.module.css';
 
 type RenderWizardPreviewContext = {
   conflictsReadable?: boolean
-  acknowledged: Set<string>
   autoReplyId: string | null
   conflicts: AutoReplyConflict[]
   dryRun: AutoReplyDryRunResult | null
@@ -36,14 +32,13 @@ type RenderWizardPreviewContext = {
   previewAccountName: string
   replyPreviewText: string
   selectedTemplate: { id: string; name: string; messageType: string; messageContent: string; folderId?: string | null; updatedAt?: string; } | null
-  setAcknowledged: Dispatch<SetStateAction<Set<string>>>
   step: WizardStep
   testMessage: string
   tokenNames?: InsertTokenNames
   triggerSamples: { text: string; hit: boolean; }[]
 }
 
-export function renderWizardPreview({ conflictsReadable = true, acknowledged, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, setAcknowledged, step, testMessage, tokenNames, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
+export function renderWizardPreview({ conflictsReadable = true, autoReplyId, conflicts, dryRun, form, imageContent, isActive, matchedLast28Days, myPositionLabel, orderedRules, previewAccountName, replyPreviewText, selectedTemplate, step, testMessage, tokenNames, triggerSamples }: RenderWizardPreviewContext, withPhone: boolean) {
   const safeTriggerSamples = Array.isArray(triggerSamples) ? triggerSamples : []
   const firstSampleText = safeTriggerSamples[0]?.text ?? ''
   const validMatched28 = typeof matchedLast28Days === 'number' && Number.isInteger(matchedLast28Days) && matchedLast28Days >= 0
@@ -137,13 +132,13 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                     <p className={styles.bubbleMeta}>このルールが返します</p>
                   )}
                 </div>
-              </LinePreview> : null}</>}><section className={styles.conflictCard} aria-label="重なりを1件ずつ確かめる">
-                <CardHeader size="stacked" title={<>重なりを1件ずつ確かめる</>} />
-                <p className={styles.conflictDesc}>{conflictsReadable ? 'すべてにチェックを付けるまで、⑤で有効にできません。' : '確認結果は表示できません。'}</p>
+              </LinePreview> : null}</>}><section className={styles.conflictCard} aria-label="同時に当たるルール">
+                <CardHeader size="stacked" title={<>同時に当たるルール</>} />
+                <p className={styles.conflictDesc}>{conflictsReadable ? '同じ受信に当たる時は、上にあるルールだけが返します。変えたい時は、左の順番を動かしてください。' : '確認結果は表示できません。'}</p>
                 {!conflictsReadable ? <p className={styles.conflictDesc}>{emptyValue('unknown')}</p> : conflicts.length === 0 ? (
                   <p className={styles.conflictDesc}>同時に当たるルールはありません。</p>
                 ) : (
-                  conflicts.map((conflict, saveFieldIndex) => {
+                  conflicts.map((conflict) => {
                     const pos = orderedRules.findIndex((r) => r.id === conflict.autoReplyId)
                     return (
                       <div key={conflict.autoReplyId} className={styles.conflictItem}>
@@ -153,20 +148,6 @@ export function renderWizardPreview({ conflictsReadable = true, acknowledged, au
                         <p className={styles.conflictName} title={conflict.reason}>
                           {conflict.name}{pos >= 0 ? `（${pos + 1}番目）` : ''}
                         </p>
-                        <SaveErrorField names={[`conflicts.${saveFieldIndex}.autoReplyId`,`conflicts.${saveFieldIndex}.auto_reply_id`,"autoReplyId","conflict.autoReplyId","acknowledged","id","auto_reply_id","conflict.auto_reply_id"]}><Checkbox disabled={!conflictsReadable}
-                          checked={acknowledged.has(conflict.autoReplyId)}
-                          onCheckedChange={(on) =>
-                            setAcknowledged((current) => {
-                              const next = new Set(current)
-                              if (on) next.add(conflict.autoReplyId)
-                              else next.delete(conflict.autoReplyId)
-                              return next
-                            })
-                          }
-                          aria-label={`「${conflict.name}」を確かめた`}
-                        >
-                          確かめた
-                        </Checkbox></SaveErrorField>
                       </div>
                     )
                   })

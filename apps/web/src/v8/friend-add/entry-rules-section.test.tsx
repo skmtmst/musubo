@@ -128,7 +128,7 @@ describe('右の欄で1つの決まりを変える', () => {
     expect(panel().textContent).toContain('「有効にする」を押すまで、直す前の内容も届きません。')
     expect(net.saveDraft).not.toHaveBeenCalled()
   })
-  it('下書きの保存だけ成功した時は、何が保存できて何が残ったかを出し、有効にする所だけやり直せる', async () => {
+  it('下書きの保存だけ成功した時は、何が保存できて何が残ったかを出し、もう一度押せば有効にできる', async () => {
     render(<Entry />)
     await screen.findByText(/店頭ポスターと同じ設定です/)
     await openResend('共有の決まり')
@@ -136,13 +136,11 @@ describe('右の欄で1つの決まりを変える', () => {
     await press(/次へ：確かめる/, panel())
     expect(net.saveDraft).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(panel().textContent).toContain('この決まりは、いま動いていません。'))
-    await press(/テスト/, panel())
     net.publish.mockResolvedValueOnce({ success: false, error: 'x' }).mockResolvedValueOnce({ success: true, data: {} })
     await press('有効にする', panel())
-    expect(panel().textContent).toContain('変更は下書きに保存できています。有効にするところだけできませんでした。')
+    expect(panel().textContent).toContain('変更は下書きに保存できています。この決まりはいま動いていません')
     await press('有効にする', panel())
     expect(net.publish).toHaveBeenCalledTimes(2)
-    expect(net.saveDraft).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 })

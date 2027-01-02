@@ -686,7 +686,7 @@ function duplicateAccountError(
 
 async function readConnectRequest(c: Context<Env>) {
   try {
-    const parsed = readConnectBody(await c.req.json<ConnectBody>());
+    const parsed = readConnectBody(await c.req.json<ConnectBody>(), c.env.DEPLOY_ENV);
     if (parsed.ok && parsed.value.tagIds.length) {
       const tags = await listLineAccountTags(c.env.DB, c.get('staff').tenantId ?? DEFAULT_TENANT_ID);
       if (!parsed.value.tagIds.every(id => tags.some(tag => tag.id === id))) return { ok: false as const, error: '指定した登録前のタグが見つかりません', status: 403 as const };
@@ -995,7 +995,7 @@ lineAccounts.post('/api/line-accounts', requireRole('owner', 'admin'), denyReadO
       return inputError(c, { success: false, error: 'request body must be valid JSON' }, 422, []);
     }
 
-    if (body.style !== undefined) { const r = checkSelectableAccountStyle(body.style); if (!r.ok) return inputError(c, { success: false, error: r.code }, 422, ['style']); }
+    if (body.style !== undefined) { const r = checkSelectableAccountStyle(body.style, null, c.env.DEPLOY_ENV); if (!r.ok) return inputError(c, { success: false, error: r.code }, 422, ['style']); }
     if (!body.channelId || !body.name || !body.channelAccessToken || !body.channelSecret) {
       return inputError(c, { success: false, error: 'channelId, name, channelAccessToken, and channelSecret are required' }, 400, ["channelId","name","channelAccessToken","channelSecret"]);
     }
