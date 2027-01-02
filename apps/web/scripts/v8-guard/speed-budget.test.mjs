@@ -150,10 +150,12 @@ test('速度と動作は必須の動作ジョブに残し、見た目の崩れ�
   assert.match(comparison.if, /matrix\.shard == 'comparison'/)
   assert.ok(!comparison['continue-on-error'])
   const parts = screen.strategy.matrix.include.filter(entry => entry.shard === 'comparison').map(entry => entry.part)
-  const shardScript = readFileSync(new URL('../../../../.github/scripts/screen-shards.py', import.meta.url), 'utf8')
-  const plan = shardScript.match(/'comparison': \('layout-defects\.mjs', \[[\d, ]+\], (\d+)\)/)
-  assert.ok(plan, '見比べは layout-defects.mjs で行う')
-  assert.deepEqual(parts, Array.from({ length: Number(plan[1]) }, (_, part) => part), '分けた数だけ全部流す')
+  const load = "import json, runpy; print(json.dumps(runpy.run_path('.github/scripts/screen-shards.py')['KINDS']['comparison']))"
+  const plan = spawnSync('python3', ['-B', '-c', load], { encoding: 'utf8', cwd: new URL('../../../../', import.meta.url) })
+  assert.equal(plan.status, 0, plan.stderr)
+  const [script, , count] = JSON.parse(plan.stdout)
+  assert.equal(script, 'layout-defects.mjs', '見比べは layout-defects.mjs で行う')
+  assert.deepEqual(parts, Array.from({ length: count }, (_, part) => part), '分けた数だけ全部流す')
   const coverage = workflow.jobs['v8-comparison-guard']
   assert.ok(coverage.needs.includes('v8-screen-guard'))
   assert.ok(!coverage['continue-on-error'])
