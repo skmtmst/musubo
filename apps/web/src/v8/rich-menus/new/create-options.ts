@@ -112,3 +112,15 @@ export const SIZE_LABEL: Record<'large' | 'compact', string> = {
   large: `${RICH_MENU_DIMENSIONS.large.width}×${RICH_MENU_DIMENSIONS.large.height}`,
   compact: `${RICH_MENU_DIMENSIONS.compact.width}×${RICH_MENU_DIMENSIONS.compact.height}`,
 }
+
+/**
+ * URL の手順の名前を、作るウィザードの手順へ読み替える。
+ * 編集画面（/rich-menus/edit）は昔から `targeting`・`publish` を使っているので、同じ指定で同じ所を開く。
+ */
+export function stepFromParam(key: string | null): StepKey | null {
+  if (!key) return null
+  if ((STEP_KEYS as readonly string[]).includes(key)) return key as StepKey
+  if (key === 'targeting') return 'audience'
+  if (key === 'actions' || key === 'areas') return 'buttons'
+  return null
+}

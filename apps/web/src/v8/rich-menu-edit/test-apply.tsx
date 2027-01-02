@@ -189,7 +189,7 @@ export default function RichMenuTestApply({ groupId, accountId }: { groupId: str
         {loadError ? <Notice tone="danger" message={loadError} action={loadErrorRetryable ? <Button type="button" variant="text" size="inline" onClick={() => { setLoadError(''); setState(null); return load({ userInitiated: true }) }}>再試行</Button> : undefined} /> : null}
         {notice ? <Notice tone="success" message={notice} /> : null}
         {!state && !loadError ? <ListState kind="loading" title="テスト適用の状態を読み込んでいます" /> : null}
-        {state && !state.linked ? <Notice tone="warn" message={state.linkGuidance ?? 'テスト適用にはLINE連携が必要です。'} /> : null}
+        {state && !state.linked ? <Notice tone="warn" message={state.linkGuidance ?? 'あなたのLINEが、まだ登録されていません。'} action={<Button type="button" variant="primary" size="compact" href="/staff?guide=test">自分のLINEを登録する</Button>} /> : null}
         {state?.linked ? <>
           {destination ? <p className={styles.cardNote}>{destination}</p> : null}
           {active ? <p className={styles.cardNote} title={active.status === 'failed' ? active.lastErrorCode?.slice(0, 60) : undefined}>いまの状態: {Object.prototype.hasOwnProperty.call(APPLY_STATUS_LABEL, active.status) ? APPLY_STATUS_LABEL[active.status] : '状態を確認しています'}</p> : null}

@@ -233,7 +233,7 @@ export default function OpsMembersV8() {
 
   return (
     <PageFrame kind="list" boardId="FvbHW" standalone skeleton>
-      <OpsHead title="メンバー管理" actions={tab === 'info' ? undefined : <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => setInviteOpen(true)}><UserPlus aria-hidden="true" />招待する</Button>} />
+      <OpsHead title="メンバー管理" actions={tab === 'info' ? undefined : <Button variant="primary" lockedReason={lock} disabled={unknown} onClick={() => { setError(''); setInviteOpen(true) }}><UserPlus aria-hidden="true" />招待する</Button>} />
       <div className={`${parts.tabs} ${styles.tabs}`}><Tabs label="メンバー管理の切り替え" items={([['members', 'メンバー'], ['info', '運営の情報']] as const).map(([key, label]) => ({ label, current: tab === key, onClick: () => setTab(key) }))} /></div>
       <div className={styles.layout}>
         <div className={styles.main}>
@@ -272,7 +272,7 @@ export default function OpsMembersV8() {
                         {access === 'writer' && self ? (
                           <RowActions subjectName={m.name} menuButtonProps={{ disabled: true, title: '自分の運営アカウントは停止・取り消しできません' }} menuNote="自分の運営アカウントは停止・取り消しできません" />
                         ) : (
-                          <RowActions subjectName={m.name} menuButtonProps={{ disabled: busy || resendingId !== null }} menuItems={memberRowItems(m, access, invited, () => { void resend(m) }, (kind) => { const action = { member: m, kind }; pendingRef.current = action; setPending(action) })} />
+                          <RowActions subjectName={m.name} menuButtonProps={{ disabled: busy || resendingId !== null }} menuItems={memberRowItems(m, access, invited, () => { void resend(m) }, (kind) => { const action = { member: m, kind }; setError(''); pendingRef.current = action; setPending(action) })} />
                         )}
                       </GridCell>
                     </GridRow>

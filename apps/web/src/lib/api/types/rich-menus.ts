@@ -38,6 +38,8 @@ export type RichMenuGroupListItem = Partial<import('@line-crm/shared').StyleSamp
   defaultPageId: string | null
   isDefaultForAll: boolean
   status: 'draft' | 'published'
+  /** 公開中のメニューに、まだ公開していない変更があるか。 */
+  hasUnpublishedEdits?: boolean
   version?: number
   publishingAt: string | null
   targetingCondition: string | null

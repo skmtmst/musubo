@@ -95,7 +95,7 @@ function stubFetch() {
     }
     if (path === '/api/rich-menu-groups/rmg-x') {
       if (method === 'PATCH' && patchStatus !== 200) {
-        return json({ success: false, error: 'version_conflict', data: { latest: { ...GROUP, version: 2, name: 'ほかの人が変えた名前' } } }, patchStatus)
+        return json({ success: false, code: 'RICH_MENU_VERSION_CONFLICT', error: 'version_conflict', data: { latest: { ...GROUP, version: 2, name: 'ほかの人が変えた名前' } } }, patchStatus)
       }
       return json({ success: true, data: current })
     }

@@ -34,6 +34,8 @@ import StatusBadge from '@/components/shared/status-badge'
 import { notifySaved } from '@/components/shared/toast'
 
 type Group = {
+  /** まだ公開していない変更（控え）の番号。 */
+  editId?: string | null
   id: string
   accountId: string
   name: string
@@ -443,7 +445,7 @@ export default function RichMenuDetailV8({ groupId }: { groupId: string }) {
 </>}>
 <div className={styles.content}>
             {failed ? (
-              <Notice tone="danger" heading={<> 公開が途中で止まりました </>} action={<> {canOperate ? <Button variant="primary" onClick={() => void republish()} busy={republishing} busyLabel="公開しています…"><RefreshCw size={16} aria-hidden="true" />もう一度公開する</Button> : null} </>} >{progress?.message ?? 'それまでの段を元に戻し、前のメニューのままにしました。もう一度公開できます。'}</Notice>
+              <Notice tone="danger" heading={<> 公開が途中で止まりました </>} action={<> {canOperate && group.editId ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(group.id)}&step=publish`}>続きを編集する</Button> : canOperate ? <Button variant="primary" onClick={() => void republish()} busy={republishing} busyLabel="公開しています…"><RefreshCw size={16} aria-hidden="true" />もう一度公開する</Button> : null} </>} >{progress?.message ?? 'それまでの段を元に戻し、前のメニューのままにしました。もう一度公開できます。'}</Notice>
             ) : progress?.completed ? (
                 <Notice tone="success" role="status" icon={<CircleCheck size={20} aria-hidden="true" />} heading={<>{audience === 'all' ? 'LINEへの登録が終わり、すべての友だちの既定のメニューになりました' : audience === 'targeted' ? 'LINEへの登録が終わり、条件に当てはまる友だちに順に出ます' : 'LINEへの登録が終わりました'}</>}>
                   <p className={styles.bandNote}>
@@ -455,6 +457,7 @@ export default function RichMenuDetailV8({ groupId }: { groupId: string }) {
                   </p>
                 </Notice>
             ) : null}
+            {group.editId && !failed ? <Notice tone="warn" heading="まだ公開していない変更があります" action={canOperate ? <Button variant="primary" href={`/rich-menus/edit?id=${encodeURIComponent(group.id)}&step=shape`}>続きを編集する</Button> : undefined}>お客さまの画面には、まだ出ていません。</Notice> : null}
             {notice ? <p className={styles.notice} role="status">{notice}</p> : null}
             {actionError ? <Notice tone="danger" >{actionError}</Notice> : null}
 

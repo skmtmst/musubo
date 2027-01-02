@@ -37,6 +37,15 @@ export async function testStaffFriends(db: D1Database, lineAccountId: string): P
   } catch { return {}; }
 }
 
+/** 本人だけに試す時の LINE。ユーザー管理で選んだ「この人の LINE」を先に使い、無ければログインの LINE 連携を使う。 */
+export async function staffTestLineUserId(db: D1Database, lineAccountId: string, staff: { id: string; line_user_id?: string | null } | null): Promise<string | null> {
+  if (!staff) return null;
+  const friendId = (await testStaffFriends(db, lineAccountId))[staff.id];
+  const friend = friendId ? await db.prepare('SELECT line_platform_user_id AS id FROM friends WHERE id = ? AND line_account_id = ? AND is_following = 1')
+    .bind(friendId, lineAccountId).first<{ id: string | null }>() : null;
+  return friend?.id ?? staff.line_user_id ?? null;
+}
+
 export async function testRecipientIds(db: D1Database, lineAccountId: string): Promise<string[]> {
   const row = await db.prepare(`SELECT value FROM account_settings WHERE line_account_id = ? AND key = 'test_recipients'`)
     .bind(lineAccountId).first<{ value: string }>();

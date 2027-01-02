@@ -432,7 +432,7 @@ export const api = {
    * 候補が複数の番号は全部返す。選ばなければ手入力の住所はそのまま残す。
    */
   postalCodeSearch: (code: string) =>
-    get<PostalCodeSearchResponse>(`/api/postal-code/search?code=${encodeURIComponent(code)}`),
+    get<PostalCodeSearchResponse>(`/api/liff/postal-code/search?code=${encodeURIComponent(code)}`),
 
   /**
    * 郵便番号→住所の候補。選んだ候補だけ住所へ入れ、手入力は残す。

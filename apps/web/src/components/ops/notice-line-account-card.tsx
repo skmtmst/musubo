@@ -110,7 +110,7 @@ export default function NoticeLineAccountCard() {
               <TextField value={channelId} onChange={(event) => setChannelId(event.target.value)} inputMode="numeric" autoComplete="off" required />
             </label>
             <label className="grid gap-1 text-caption text-ink">チャネルシークレット
-              <TextField type="password" value={channelSecret} onChange={(event) => setChannelSecret(event.target.value)} autoComplete="off" required />
+              <TextField type="password" value={channelSecret} onChange={(event) => setChannelSecret(event.target.value)} autoComplete="new-password" required />
             </label>
           </div>
           <div><Button variant="primary" onClick={() => void connect()} busy={busy} disabled={!basicId.trim() || !channelId.trim() || !channelSecret.trim()}>接続して指定する</Button></div>

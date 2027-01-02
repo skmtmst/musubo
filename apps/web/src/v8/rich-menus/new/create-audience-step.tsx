@@ -47,7 +47,7 @@ export function renderHqAudienceStep({ audience, defaultOpen, host, hqTagName, s
             help="配った先のアカウントで、このメニューを誰に出すかの初めの形です。配ったあとに各アカウントで変えられます。"
             helpLabel="各アカウントで誰に出すかの説明"
           />
-          <SaveErrorField names={["audience","displayAudience"]}><RadioCardGroup legend="各アカウントで誰に出すか" className="grid grid-cols-3 gap-3">
+          <SaveErrorField names={["audience","displayAudience"]}><RadioCardGroup legend="各アカウントで誰に出すか" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <RadioCard
               name="audience"
               value="all"
@@ -143,7 +143,7 @@ export function renderAudienceStep({ aggregateOnly, audience, canOperate, condit
         {/* 出す相手 */}
         <Card variant="form" gap="normal">
           <SectionHeader title="出す相手" />
-          <SaveErrorField names={["audience"]}><RadioCardGroup legend="出す相手" className={`grid ${host ? 'grid-cols-2' : 'grid-cols-3'} gap-3`}>
+          <SaveErrorField names={["audience"]}><RadioCardGroup legend="出す相手" className={`grid grid-cols-1 gap-3 ${host ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
             <RadioCard
               name="audience"
               value="all"

@@ -1,3 +1,4 @@
+import { editedRichMenuId } from '@line-crm/db/src/rich-menus/index.js';
 import { type RichMenuGroup } from '@line-crm/db';
 
 // ----- Serialization (snake_case row → camelCase response) -----
@@ -5,6 +6,8 @@ import { type RichMenuGroup } from '@line-crm/db';
 export function serializeGroup(row: RichMenuGroup) {
   return {
     id: row.id,
+    // 公開中のメニューを直している途中の控えなら、元のメニューの番号。
+    editsGroupId: editedRichMenuId(row.id),
     accountId: row.account_id,
     name: row.name,
     chatBarText: row.chat_bar_text,
