@@ -15,7 +15,6 @@ import { mediaStoreCode, saveMediaStoreCode, STORE_CODE_MEDIA, STORE_CODE_PATTER
 import { processVisitStampQueue } from '../services/visit-stamps.js';
 import { reconcileRestaurantInventory } from '../services/restaurant-inventory-rules.js';
 
-import { CredentialEncryptionKeyError, createLineAccount, deleteUncommittedLineAccount } from '@line-crm/db';
 import type { Env } from '../worker-env.js';
 
 import { assignmentSettingsResponse } from './booking-assignment-settings.js';
@@ -24,14 +23,12 @@ import { processBookingWaitlists } from '../services/waitlist-tick.js';
 import { dbFor } from '../services/db-router.js';
 import { issueRestaurantIntakeAddress, listRestaurantIntakeAddresses, RestaurantIntakeConfigurationError } from '../services/restaurant-email-intake.js';
 import { loadStoreMediaEmailImportStates } from '../services/restaurant-media-email-import.js';
-import { issueLineAccessToken, LineTokenIssueError } from '../services/token-refresh.js';
-import { fetchBotProfile } from '../lib/bot-profile.js';
 import { applyDueRestaurantMenuPrices, expireRestaurantHolds } from '../services/restaurant-booking.js';
 import { restaurantChannelState, restaurantDayBounds } from '../services/restaurant-channels.js';
 import { listMediaVerifications, startMediaVerification } from '../services/restaurant-media-verification.js';
 import { DEFAULT_TENANT_ID } from '../lib/tenant.js';
 import { restaurantAccessMode, hasPastRestaurantAccess, isPastRestaurantReservationRoute } from '../services/tenant-features.js';
-import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, lineConnectionMessage, validateStoreLineAccount } from './restaurant-test-definition.js';
+import { organizationFor, tenantId, accountId, hasOrganizationSelector, requiredAccount, storeBelongsTo, publicOrganization, selectedRestaurantStore, organizationByTenantId, authenticatedTenantId, RESTAURANT_TERMS_DOCUMENT_KEY, RESTAURANT_TERMS_DOCUMENT_VERSION, ensureOrganizationForAuthenticatedTenant, updateSelectedRestaurantStore, validateStoreLineAccount } from './restaurant-test-definition.js';
 import { filterRowsByStoreIds, sanitizeRestaurantApprovalRows, sanitizeRestaurantMembershipRow, sanitizeRestaurantMenuItemRow, sanitizeRestaurantReservationRow, visibleRestaurantStoreIds } from './restaurant-privacy.js';
 import type { Context, Next } from 'hono';
 
@@ -530,121 +527,7 @@ export const get__api_restaurant_test_reservations_ledger = async (
 };
 
 export const post__api_restaurant_test_stores_connect_14 = async (c: Context<Env, "/api/restaurant-test/stores/connect">) => {
-  const body: {
-    name?: unknown;
-    alias?: unknown;
-    channelId?: unknown;
-    channelSecret?: unknown;
-  } = (await c.req.json().catch(() => null)) || {};
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  const alias = typeof body.alias === 'string' ? body.alias.trim() : '';
-  const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
-  const channelSecret = typeof body.channelSecret === 'string' ? body.channelSecret.trim() : '';
-  if (!name) return inputError(c, { success: false, error: '店舗名を入力してください' }, 400, ["name"]);
-  if (!channelId) return inputError(c, { success: false, error: 'チャネルIDを入力してください' }, 400, ["channelId"]);
-  if (!channelSecret) return inputError(c, { success: false, error: 'チャネルシークレットを入力してください' }, 400, ["channelSecret"]);
-
-  const scopedAccountId = c.get('restaurantScopedAccountId');
-  const selectedAccount = scopedAccountId ?? accountId(c);
-  const registered = selectedAccount ? await dbFor(c.env).prepare(`SELECT a.id FROM line_accounts a
-    JOIN account_styles p ON p.line_account_id=a.id
-    WHERE a.id=? AND a.channel_id=? AND COALESCE(a.tenant_id,?)=? AND a.is_active=1 AND a.archived_at IS NULL
-      AND p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL`)
-    .bind(selectedAccount, channelId, DEFAULT_TENANT_ID, authenticatedTenantId(c)).first<{ id: string }>() : null;
-  if (scopedAccountId && !registered) {
-    return inputError(c, { success: false, error: '選択中のLINEアカウントのチャネルIDを入力してください' }, 400, ['channelId']);
-  }
-  const existingOrganization = registered
-    ? await organizationByTenantId(c, authenticatedTenantId(c))
-    : await ensureOrganizationForAuthenticatedTenant(c);
-  if (!existingOrganization && !registered) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
-
-  const code = alias || name;
-  const [sameCode, existingLink] = await Promise.all([
-    existingOrganization && dbFor(c.env).prepare(
-      'SELECT 1 AS found FROM rt_stores WHERE organization_id = ? AND code = ? LIMIT 1',
-    ).bind(existingOrganization.id, code).first(),
-    registered
-      ? dbFor(c.env).prepare('SELECT 1 FROM rt_stores WHERE line_account_id=?').bind(registered.id).first()
-      : dbFor(c.env).prepare('SELECT 1 FROM line_accounts WHERE channel_id=?').bind(channelId).first(),
-  ]);
-  if (sameCode) return c.json({ success: false, error: '同じ店舗の略称が既に使用されています' }, 409);
-  if (existingLink) return c.json({ success: false, error: registered
-    ? 'このLINE公式アカウントは別の店舗で使用されています'
-    : 'このLINE公式アカウントは既に登録されています' }, 409);
-
-  let createdLineAccountId: string | null = null;
-  try {
-    const token = await issueLineAccessToken(channelId, channelSecret);
-    const profile = await fetchBotProfile(token.access_token);
-    if (!profile.displayName?.trim()) {
-      return inputError(c, {
-        success: false,
-        error: 'LINE公式アカウントの情報を取得できませんでした。Messaging APIが有効になっているか確認してください。',
-      }, 400, ["channelId","channelSecret"]);
-    }
-
-    const organization = existingOrganization ?? await ensureOrganizationForAuthenticatedTenant(c);
-    if (!organization) return c.json({ success: false, error: '統括情報を確認できません' }, 404);
-    const lineAccount = registered ?? await createLineAccount(dbFor(c.env), {
-      channelId,
-      name: profile.displayName.trim(),
-      channelAccessToken: token.access_token,
-      channelSecret,
-      tenantId: organization.tenant_id ?? DEFAULT_TENANT_ID,
-    }, c.env.LINE_CREDENTIAL_ENCRYPTION_KEY);
-    if (!registered) createdLineAccountId = lineAccount.id;
-    const storeId = crypto.randomUUID();
-    const db = dbFor(c.env, storeId);
-    const insertStore = `INSERT INTO rt_stores
-      (id, organization_id, name, code, capacity, timezone, line_account_id)`;
-    const result = registered ? await db.prepare(`${insertStore}
-      SELECT ?, ?, ?, ?, 0, 'Asia/Tokyo', a.id FROM line_accounts a
-      JOIN account_styles p ON p.line_account_id=a.id
-      WHERE a.id=? AND a.channel_id=? AND COALESCE(a.tenant_id,?)=?
-        AND a.is_active=1 AND a.archived_at IS NULL
-        AND p.style='restaurant' AND p.selection_mode='configured' AND p.selected_at IS NOT NULL`)
-      .bind(storeId, organization.id, name, code, registered.id, channelId, DEFAULT_TENANT_ID, authenticatedTenantId(c)).run()
-      : await db.prepare(`${insertStore}
-      VALUES (?, ?, ?, ?, 0, 'Asia/Tokyo', ?)`).bind(
-        storeId,
-        organization.id,
-        name,
-        code,
-        lineAccount.id,
-      ).run();
-    if (!result.meta.changes) return c.json({ success: false, error: 'LINEアカウントの状態が変わりました。もう一度確認してください' }, 409);
-    return c.json({
-      success: true,
-      data: { store: { id: storeId, name }, lineAccountName: profile.displayName.trim() },
-    }, 201);
-  } catch (error) {
-    if (createdLineAccountId) {
-      try {
-        await deleteUncommittedLineAccount(dbFor(c.env), createdLineAccountId);
-      } catch {
-        logger.error("restaurant_test_organization.rollback_store_wizard_failed");
-      }
-    }
-    if (error instanceof LineTokenIssueError) {
-      return inputError(c, { success: false, error: lineConnectionMessage(error.reason) }, 400, []);
-    }
-    if (error instanceof CredentialEncryptionKeyError) {
-      return c.json({ success: false, error: 'LINE資格情報の暗号鍵が未設定です' }, 503);
-    }
-    const conflict = uniqueStoreConflict(error);
-    if (conflict === 'line_account') {
-      return c.json({ success: false, error: 'このLINE公式アカウントは別の店舗で使用されています' }, 409);
-    }
-    if (conflict === 'code') {
-      return c.json({ success: false, error: '同じ店舗の略称が既に使用されています' }, 409);
-    }
-    const message = error instanceof Error ? error.message : '';
-    if (/UNIQUE constraint failed.*line_accounts\.channel_id/i.test(message)) {
-      return c.json({ success: false, error: 'このLINE公式アカウントは既に登録されています' }, 409);
-    }
-    throw error;
-  }
+  return c.json({ success: false, code: 'STORE_CONNECT_RETIRED', error: 'アカウントを追加から登録してください' }, 410);
 };
 
 export const post__api_restaurant_test_stores_15 = async (c: Context<Env, "/api/restaurant-test/stores">) => {

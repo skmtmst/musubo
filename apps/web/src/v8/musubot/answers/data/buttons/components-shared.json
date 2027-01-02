@@ -217,7 +217,7 @@
 {"id":"b6cc0f66f29","revision":"611293f1","label":"中身の表示を閉じる","place":"テンプレートなどを選ぶ窓（中身の表示）","what":"横に出した中身の表示だけを閉じます。","after":"選ぶ窓は開いたままです。何も選ばれません。"},
 {"id":"be8236ca029","revision":"85c49304","label":"作る画面へ：〇（作る物の名前）","place":"物を選ぶ窓（タグ・テンプレート・担当など）の左下（1つ選ぶ時）","what":"選びたい物がまだ無い時に、新しく作る画面を開きます。","after":"別のタブで開きます。今の窓はそのまま残ります。"},
 {"id":"be374214aa6","revision":"4a5f1183","label":"閉じる","place":"候補から選ぶ窓（見るだけの時）","what":"候補を見る窓を閉じます。","after":"見るだけの窓なので、何も変わりません。"},
-{"id":"b1dd1e5a6c8","revision":"4a5f1183","label":"キャンセル","place":"候補から選ぶ窓","what":"選び直しをやめて、窓を閉じます。","after":"確かめる窓は出ません。前に選んだ物のままです。"},
+{"id":"b1dd1e5a6c8","revision":"7624907e","label":"キャンセル","place":"候補から選ぶ窓","what":"選び直しや、新しく作る名前の入力をやめます。","after":"窓の下では選択を反映せず閉じます。新しく作る欄では名前とエラーを消して欄だけ閉じ、選ぶ窓は残ります。"},
 {"id":"b04a83db906","revision":"bc1660e3","label":"選択する","alias":"候補を選んでください。","place":"物を選ぶ窓（タグ・テンプレート・担当など）（1つ選ぶ時）","what":"選んだ物に決めます。","after":"欄に入って窓が閉じます。多くは画面の保存が要ります。絞り込みや受信箱の担当はすぐ効きます。","undo":"戻せる"},
 {"id":"bcddd72903a","revision":"b598b82f","label":"続きを読み込む","place":"候補から選ぶ窓","what":"候補の続きを20件ずつ下に足します。","after":"今選んでいる物は外れません。"},
 {"id":"bada827a45a","revision":"25d06a98","label":"＋〇（作る物の名前）","place":"物を選ぶ窓（タグ・テンプレート・担当など）の右上（まとめて選ぶ時）","what":"この窓の中で新しく作るための、名前の欄を出します。","after":"名前を打つ欄が出ます。まだ作られません。"},
@@ -225,7 +225,6 @@
 {"id":"be643585c05","revision":"e1e2a038","label":"選んだものだけ見る","place":"物を選ぶ窓（タグ・テンプレート・担当など）（まとめて選ぶ時）","what":"選んだ物だけを一覧に出します。","after":"文字が「すべて見る」に変わり、押すと元に戻ります。","undo":"戻せる"},
 {"id":"b77f5c1bd0d","revision":"62a7b0ed","label":"選択する（〇）","place":"候補から複数を選ぶ窓","what":"印を付けた物に決めて、窓を閉じます。〇は選んだ数です。","after":"元の画面に入ります。画面に保存がある時は保存で決まります。"},
 {"id":"b3d6ff1099d","revision":"20129b69","label":"作る","place":"物を選ぶ窓（タグ・テンプレート・担当など）の名前の欄の横","what":"打った名前で新しく作り、選んだ状態にします。","after":"すぐに作られます。窓の下のボタンで選び終えてください。"},
-{"id":"bbff3ef0440","revision":"83362170","label":"やめる","place":"候補から複数を選ぶ窓（新しく作る所）","what":"新しく作るのをやめて、名前を入れる欄を閉じます。","after":"入れた名前は消えます。選ぶ窓は開いたままです。"},
 {"id":"b415808b63d","revision":"6112bf72","label":"〇（欄の名前と、今選んでいる物）","place":"選ぶ欄","what":"選ぶ窓を開きます。","after":"窓が出ます。決めたあとは、画面の保存が要る欄と、すぐに効く欄があります。","undo":"戻せる"},
 {"id":"b3907444143","revision":"36de197e","label":"〇を外す","place":"各画面の選ぶ欄","what":"選んでいる物を外して、選んでいない状態にします。","after":"すぐに外れます。選んでいた物そのものは消えません。","undo":"戻せる"}
 ]},
@@ -267,7 +266,7 @@
 {"screens":"*","buttons":[
 {"id":"b7cebc1e35e","revision":"94c41743","label":"フォルダの入力を確認","place":"フォルダを選ぶ欄の下","what":"作りかけのフォルダの入力に戻ります。","after":"フォルダを作る欄がもう一度開きます。"},
 {"id":"bb44ea8f12a","revision":"3e382f9f","label":"（印）色の丸と下向きの印","place":"フォルダを選ぶ欄の「新しいフォルダ」","what":"新しいフォルダの色の一覧を開きます。","after":"色が並びます。押した色が選ばれます。"},
-{"id":"bf4d5a1b338","revision":"4f97c5fa","label":"やめる","place":"フォルダを選ぶ所（新しく作る欄）","what":"フォルダを作るのをやめて、フォルダを選ぶ一覧に戻ります。","after":"名前を入れた後は先に確かめます。フォルダは作られません。"},
+{"id":"b457edc170c","revision":"dd938310","label":"キャンセル","place":"フォルダを選ぶ所（新しく作る欄）","what":"フォルダを作るのをやめて、フォルダを選ぶ一覧に戻ります。","after":"名前を入れた後は先に確かめます。フォルダは作られません。"},
 {"id":"b473ee59740","revision":"f6929144","label":"もう一度試す","place":"フォルダを選ぶ所（作れなかった時）","what":"同じ名前と色で、フォルダをもう一度作ります。","after":"作れると、そのフォルダが選ばれます。"},
 {"id":"b4c98ebab09","revision":"f6929144","label":"作って選択する","place":"フォルダを選ぶ欄の「新しいフォルダ」","what":"新しいフォルダを作り、そのまま選びます。","after":"フォルダはすぐに作られます。画面の保存は別に要ります。"}
 ]},
@@ -288,7 +287,8 @@
 {"id":"bde42eedb7f","revision":"72676fbd","label":"続きを読み込む","place":"友だちを選ぶ窓","what":"検索に合う友だちの、次の分を読み込みます。","after":"選んでいた友だちは外れません。"}
 ]},
 {"screens":["/analytics"],"buttons":[
-{"id":"b07bd7256bf","revision":"8b27a541","label":"〇（お客さまの分け方の名前）〇 人","place":"分析の「RFM の表」","what":"そのマスに入るお客さまを見せます。","after":"横に人の一覧が出ます。まだ何も送られません。"}
+{"id":"b187229480f","revision":"ca7496c1","label":"〇（マスの人数）","place":"分析（クロス分析）","what":"そのマスに当てはまる人数を選び、右に内訳を出します。","after":"表示が変わるだけです。0のマスは押せません。"},
+{"id":"bdc0bac510a","revision":"0a9b29a6","label":"〇（お客さまの分け方の名前）〇 人","place":"分析の「RFM の表」","what":"そのマスに入るお客さまを見せます。","after":"横に人の一覧が出ます。まだ何も送られません。"}
 ]},
 {"screens":"*","buttons":[
 {"id":"bc3d85fddd8","revision":"064f7a3e","label":"（印）？の印","place":"いろいろな画面の見出しや欄の横","what":"その言葉や欄の説明を出します。","after":"小さな説明が出ます。もう一度押すか外を押すと閉じます。"}
@@ -343,7 +343,7 @@
 {"id":"bc80a6788e2","revision":"4f338ef9","label":"絞り込みを外す","place":"受信箱（合う会話がない時）","what":"会話の一覧の検索や絞り込みを外します。","after":"すぐ一覧に反映します。会話や保存した検索は消えません。"},
 {"id":"b93700394b0","revision":"d3dc162f","label":"もう一度読み込む","place":"受信箱（会話を読めなかった時）","what":"読めなかった会話の一覧を、もう一度読み込みます。","after":"読み直すだけで、対応状況は変わりません。"}
 ]},
-{"screens":["/chats","/hq/inbox","/m/chats"],"buttons":[
+{"screens":["/chats","/friends/detail","/hq/inbox","/m/chats"],"buttons":[
 {"id":"b8253441f1f","revision":"265081a3","label":"さらに読み込む／前のメッセージ／メールの続きを読み込む","place":"受信箱の一覧の下・会話の上","what":"まだ出ていない会話や、前のやり取りを読み込みます。","after":"続きが足されて見えます。"},
 {"id":"bde66083790","revision":"ec435102","label":"〇（お客さまの名前）","place":"受信箱・統括の共有メールの会話の一覧","what":"そのお客さまとのやり取りを開きます。","after":"会話が出ます。"}
 ]},
@@ -410,7 +410,7 @@
 {"id":"b814b1e9cfa","revision":"a6e5ca8d","label":"ファイルから追加","place":"登録メディアから選ぶ窓","what":"手元のファイルを、お店の登録メディアに足します。","after":"ファイルを選ぶとすぐに登録され、選んだ状態になります。"},
 {"id":"bf6f20de5f5","revision":"12386525","label":"続きを読み込む","place":"登録した画像などを選ぶ窓","what":"まだ出ていない画像などの続きを、下に足します。","after":"今選んでいる物は外れません。"}
 ]},
-{"screens":["/","/accounts","/accounts/detail","/accounts/new","/auto-replies/edit","/booking/menus","/booking/menus/staff","/booking/staff","/booking/staff/new","/broadcasts","/broadcasts/new","/chats","/contents","/coupons","/coupons/edit","/events/edit","/form-submissions/edit","/friends","/friends/migrations","/hq","/hq/banners","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/support/detail","/hq/templates","/hq/visit-stamps/edit","/line-notifications","/m/chats","/nen-campaigns","/nen-campaigns/columns/new","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/line-followup","/restaurant-test/menu/edit","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings/sns","/tags","/tags/folders/new","/templates","/templates/carousel","/templates/edit","/visit-stamps"],"buttons":[
+{"screens":["/","/accounts","/accounts/detail","/accounts/new","/auto-replies/edit","/booking/bookings","/booking/bookings/detail","/booking/menus","/booking/menus/staff","/booking/staff","/booking/staff/new","/broadcasts","/broadcasts/new","/chats","/contents","/coupons","/coupons/edit","/events/edit","/form-submissions/edit","/friends","/friends/detail","/friends/migrations","/hq","/hq/banners","/hq/banners/project","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/media","/hq/rich-menus","/hq/support","/hq/support/detail","/hq/templates","/hq/visit-stamps/edit","/line-notifications","/m/chats","/nen-campaigns","/nen-campaigns/columns/new","/restaurant-test/dashboard","/restaurant-test/google","/restaurant-test/line-followup","/restaurant-test/menu/edit","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings/sns","/tags","/tags/folders/new","/templates","/templates/carousel","/templates/edit","/visit-stamps"],"buttons":[
 {"id":"bf5a7ad7d5e","revision":"dac6e25e","label":"登録メディアから選択する","place":"画像やファイルを入れる枠","what":"前に登録した画像やファイルから選びます。","after":"登録メディアの窓が出ます。選んだあと、画面の保存が要ります。","undo":"戻せる"},
 {"id":"b6a7278cb44","revision":"35a214de","label":"差し替える（リッチメニューでは「選び直す」）","place":"画像やファイルを入れる枠","what":"入れた画像やファイルを、別の物に替えます。","after":"手元のファイルを選ぶ窓が出ます。","undo":"戻せる"},
 {"id":"b654e3d3cd1","revision":"3c21aa6e","label":"範囲を調整する","place":"リッチメニューの作成・編集の画像の枠","what":"入れた画像の、どこを使うかを選び直します。","after":"枠で範囲を選ぶ欄が開きます。「この範囲で使う」で決まります。","undo":"戻せる"},
@@ -627,11 +627,10 @@
 {"screens":"*","buttons":[
 {"id":"bb9d77b46bb","revision":"728e7fea","label":"タグを選ぶ（右に「選択する」。選んだ後は「変更する」）","place":"タグを選ぶ欄（各画面）","what":"付けるタグや条件に使うタグを選びます。","after":"「タグを選ぶ」の窓が開きます。選んで決めるまで変わりません。"},
 {"id":"bc56ee46efb","revision":"f21b8d1f","label":"その場でタグを作る","place":"「タグを選ぶ」の窓の上","what":"ほしいタグがない時に、この窓の中で新しく作ります。","after":"名前を入れる欄が出ます。「作る」を押すまで作られません。"},
-{"id":"bfb85f2c92d","revision":"b2f1ff64","label":"キャンセル","place":"「タグを選ぶ」の窓","what":"選んだタグを反映せずに、窓を閉じて元の画面へ戻ります。","after":"選び直していると「入力を破棄しますか？」と確かめます。"},
+{"id":"bfb85f2c92d","revision":"ecfe6ba3","label":"キャンセル","place":"「タグを選ぶ」の窓","what":"選んだタグを反映せずに、窓を閉じて元の画面へ戻ります。","after":"窓の下では、選び直した内容があれば保存せず閉じるか確かめます。新しいタグを作る欄では、タグを作らず欄だけ閉じ、選ぶ窓は残ります。"},
 {"id":"b17dc10c846","revision":"29d98ed1","label":"選択する（件）","place":"「タグを選ぶ」の窓","what":"選んだタグを、元の画面の欄に入れます。","after":"窓が閉じます。元の画面の保存が別に要ります。","undo":"戻せる"},
 {"id":"b581df5ec0f","revision":"101d3a70","label":"もう一度読み込む","place":"「タグを選ぶ」の窓","what":"読み込めなかったタグとフォルダの一覧を、もう一度読み込みます。","after":"窓は開いたままで、選んだタグは残ります。"},
-{"id":"b33aa82b531","revision":"67467d48","label":"作る","place":"「タグを選ぶ」の窓（その場でタグを作る）","what":"入れた名前で、新しいタグを作ります。","after":"すぐにタグが作られ、選んだ状態になります。確認の窓は出ません。","undo":"一部だけ戻せる"},
-{"id":"be70ddfc704","revision":"9580b338","label":"やめる","place":"「タグを選ぶ」の窓の、新しいタグを作る欄","what":"新しいタグを作るのをやめて、名前の欄をしまいます。","after":"タグは作られません。選んだタグはそのまま残ります。"}
+{"id":"b33aa82b531","revision":"67467d48","label":"作る","place":"「タグを選ぶ」の窓（その場でタグを作る）","what":"入れた名前で、新しいタグを作ります。","after":"すぐにタグが作られ、選んだ状態になります。確認の窓は出ません。","undo":"一部だけ戻せる"}
 ]},
 {"screens":"*","buttons":[
 {"id":"bfc53e85071","revision":"43a0cf93","label":"〇を外す","place":"タグを選ぶ欄","what":"選んだタグを外します。","after":"画面の保存で決まります。受信箱のお客さまのタグは、確認の窓のあと外れます。","undo":"戻せる"}
@@ -650,7 +649,7 @@
 {"id":"b8eb12ed686","revision":"1ab92608","label":"〇の追加処理を外す","place":"ボタンの設定（あわせて行うこと）","what":"ボタンが押された時の、タグやスコアの追加の動きをやめます。","after":"すぐに外れます。保存するまでは決まりません。","undo":"戻せる"},
 {"id":"bc5d58f8874","revision":"3276c28e","label":"〇の保存済みスコアを外す","place":"ボタンの設定（あわせて行うこと）","what":"前に保存したスコアの設定を、このボタンから外します。","after":"すぐに外れます。スコアは新しく足せません。","undo":"一部だけ戻せる","warning":"外して保存すると、同じスコアの設定は付け直せません。"}
 ]},
-{"screens":["/","/analytics/reports/new","/auto-replies/edit","/automations/drafts","/automations/new","/booking/menus","/booking/menus/staff","/booking/staff/shifts","/broadcasts","/broadcasts/new","/chats","/common-actions/edit","/common-actions/new","/contents/vars/edit","/contents/vars/new","/coupons/edit","/events/change-review","/events/edit","/events/new","/form-submissions/edit","/friends","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/inflow-links","/inflow-links/common","/inflow-links/common/rules","/inflow-links/detail","/m/more","/mileage/rewards/edit","/mileage/score-rules","/nen-campaigns","/nen-campaigns/columns/new","/nen-campaigns/edit","/nen-members","/reminders/detail","/reminders/edit","/restaurant-test/dashboard","/restaurant-test/delivery","/restaurant-test/google","/restaurant-test/inventory","/restaurant-test/line-followup","/restaurant-test/menu/edit","/restaurant-test/reservations","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings","/settings/google-hours","/settings/sns","/tags/edit","/templates/edit","/webinars/edit"],"buttons":[
+{"screens":["/","/analytics/reports/new","/auto-replies/edit","/automations/drafts","/automations/new","/booking/menus","/booking/menus/staff","/booking/staff/shifts","/broadcasts","/broadcasts/new","/chats","/common-actions/edit","/common-actions/new","/contents/vars/edit","/contents/vars/new","/coupons/edit","/events/change-review","/events/edit","/events/new","/form-submissions/edit","/friends","/friends/detail","/hq/broadcasts/new","/hq/coupons","/hq/form-submissions","/hq/friend-attributes","/hq/rich-menus","/hq/templates","/inflow-links","/inflow-links/common","/inflow-links/common/rules","/inflow-links/detail","/m/more","/mileage/rewards/edit","/mileage/score-rules","/nen-campaigns","/nen-campaigns/columns/new","/nen-campaigns/edit","/nen-members","/reminders/detail","/reminders/edit","/restaurant-test/dashboard","/restaurant-test/delivery","/restaurant-test/google","/restaurant-test/inventory","/restaurant-test/line-followup","/restaurant-test/menu/edit","/restaurant-test/reservations","/rich-menus/edit","/rich-menus/new","/scenarios/detail","/scenarios/first-step","/settings","/settings/google-hours","/settings/sns","/tags/edit","/templates/edit","/webinars/edit"],"buttons":[
 {"id":"b83ac72e1b5","revision":"91cc9dcc","label":"時刻の一覧を開く","place":"時刻を入れる欄（右の時計の印）","what":"時と分を選んで入れられる、時刻の候補の一覧を開きます。","after":"もう一度押すと閉じます。画面の保存は別に要ります。"},
 {"id":"ba2dce43ba7","revision":"15f79a93","label":"今の時刻","place":"時刻を選ぶ小さな窓","what":"今の時刻（日本時間）を欄に入れます。","after":"決まったきざみに合わせた時刻が入ります。画面の保存は別に要ります。","undo":"戻せる"},
 {"id":"b427531288c","revision":"fe5594c2","label":"消す","place":"時刻を選ぶ欄","what":"選んだ時刻を消して、空にします。","after":"すぐに空になります。","undo":"戻せる"}

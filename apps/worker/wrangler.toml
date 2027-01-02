@@ -61,6 +61,7 @@ crons = ["* * * * *", "*/5 * * * *", "1-56/5 * * * *", "0 */6 * * *", "3-58/5 * 
 [vars]
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
+SALON_CHART_R2_PURGE_ENABLED = "false"
 DEPLOY_ENV = "production"
 # musubo の利用料の商品（LINEの料金・追加の料金）。鍵（STRIPE_SECRET_KEY）を登録するまで、請求は始まらない。
 STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vti5tWv0Sr2WOy"

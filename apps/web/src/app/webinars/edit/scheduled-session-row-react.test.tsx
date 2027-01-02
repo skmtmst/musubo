@@ -109,4 +109,15 @@ describe('開催回の定員と申込状況', () => {
     expect(host.querySelector('input[aria-label$="の定員（人）"]')).toBeNull()
     expect(api.save).not.toHaveBeenCalled()
   })
+
+  it('定員の編集はキャンセルで閉じ、保存せず元の定員を保つ', async () => {
+    const host = await render()
+    await click(host, 'の開催回の操作')
+    await click(host, '定員を変更する')
+    await change(host, '80')
+    await click(host, 'キャンセル')
+    expect(host.querySelector('input[aria-label$="の定員（人）"]')).toBeNull()
+    expect(host.textContent).toContain('50 人')
+    expect(api.save).not.toHaveBeenCalled()
+  })
 })

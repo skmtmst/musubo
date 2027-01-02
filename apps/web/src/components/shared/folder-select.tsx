@@ -365,7 +365,7 @@ function FolderCreatePanel({
       </div>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
       <div className={styles.actions}>
-        <button type="button" className={styles.cancel} disabled={busy} onClick={onBack}>やめる</button>
+        <button type="button" data-overlay-close="false" className={styles.cancel} disabled={busy} onClick={onBack}>キャンセル</button>
         <button type="button" className={styles.primary} disabled={busy || !trimmed} onClick={() => void submit()}>
           {busy ? '作っています…' : error ? 'もう一度試す' : '作って選択する'}
         </button>

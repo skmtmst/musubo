@@ -143,6 +143,49 @@ test('最初に配るJSは修正前の上限を超えない', async () => {
   }
 })
 
+test('見つからないページの本体は要る時だけ読み、失敗しても外枠を残してやり直せる', async () => {
+  const { server, base } = await serveBuild()
+  const browser = await connectGuardBrowser()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  let broken = true, requested = 0, release
+  const held = new Promise(resolve => { release = resolve })
+  try {
+    await page.addInitScript(init => { for (const [key, value] of Object.entries(init)) localStorage.setItem(key, value) }, PARITY_INIT)
+    await stubApi(page, fixture)
+    await page.route('**/*.js', async route => {
+      const response = await route.fetch()
+      const body = await response.body()
+      if (!body.toString().includes('not-found-title')) { await route.fulfill({ response, body }); return }
+      requested++
+      if (!broken) { await route.fulfill({ response, body }); return }
+      await held
+      await route.abort()
+    })
+    assert.ok((await page.goto(base + '/tags/new'))?.ok())
+    await page.getByRole('textbox', { name: 'タグ名', exact: true }).waitFor()
+    assert.equal(requested, 0, 'ふつうの画面では見つからないページの本体を配らない')
+    await page.goto(base + '/404')
+    const menu = page.locator('a[href="/tags"]').first()
+    await menu.waitFor({ state: 'attached' })
+    await page.locator('main [data-list-state="loading"][aria-label="読み込んでいます"]').waitFor()
+    release()
+    const retry = page.getByRole('button', { name: 'もう一度読み込む', exact: true })
+    await retry.waitFor()
+    assert.equal(await page.getByText('ページが見つかりません', { exact: true }).last().isVisible(), true)
+    assert.equal(await menu.count(), 1, '本体を読めなくてもメニューは残る')
+    assert.equal(await page.getByText('画面を表示できませんでした', { exact: true }).count(), 0)
+    broken = false
+    await retry.click()
+    await page.getByRole('button', { name: '前のページへ戻る', exact: true }).waitFor()
+    assert.equal(await retry.count(), 0)
+  } finally {
+    release()
+    await page.close()
+    await browser.close()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
 for (const mode of ['abort', 'hang']) test(`通常の部品はCSSの${mode}でも復帰し、画面全体を落とさない`, async () => {
   const { server, base } = await serveBuild()
   const browser = await connectGuardBrowser()

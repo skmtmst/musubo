@@ -468,7 +468,7 @@ export default function ChannelsBoard({ accountId, storeId, storeName, date, can
         onCancel={() => setStopping(null)}
         actions={(
           <>
-            <Button type="button" onClick={() => setStopping(null)} disabled={toggling}>やめる</Button>
+            <Button type="button" onClick={() => setStopping(null)} disabled={toggling}>キャンセル</Button>
             <Button type="button" variant="danger" disabled={!canEdit || toggling} busy={toggling} busyLabel="処理中…" onClick={() => { if (stopping) toggleImport(stopping, false) }}>接続解除</Button>
           </>
         )}

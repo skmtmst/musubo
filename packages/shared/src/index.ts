@@ -198,3 +198,6 @@ export {
 
 export { AI_SCREENS, aiInputIsPast, checkAiInput, countAiFields, describeAiScreen } from './ai-input/index.js';
 export type { AiCheckResult, AiChoiceSource, AiChoices, AiField, AiScreen, AiValue, AiValues } from './ai-input/index.js';
+
+export { resolveHotelRoomBasePrice, resolveHotelDailyUnitPrice, calculateHotelBookingTotalPrice,
+  applyBulkRateRule, classifyHotelRateDay } from './booking-pricing.js';

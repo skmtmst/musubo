@@ -132,7 +132,10 @@
 - [飲食店の予約操作・閲覧権限の確認履歴](release-log/unreleased/643-kenta-restaurant-permissions.md)
 - [飲食店5画面の役割別権限の修正履歴](release-log/unreleased/650-kenta-restaurant-scope-items.md)
 - [自動検査の重複待ちの削減](release-log/unreleased/729-kenta-ci-cost-1230.md)
+- [配信作成の下部帯・お知らせ説明・注意表示・キャンセル文言の修正履歴](release-log/unreleased/749-kenta-small-0102.md)
+- [受信箱の最古未返信・店舗タブレットの通信断復帰・件数が多い一覧の表示の修正履歴](release-log/unreleased/749-kenta-small-0110.md)
 - [解除の窓・複数カードのスタンプ通知の修正履歴](release-log/unreleased/747-kenta-small-train.md)
+- [ログインと本人確認の画面のむすぼんの変更履歴](release-log/unreleased/749-kenta-login-musubon.md)
 - [代理ログイン帯・来店スタンプ通知・Google営業時間の表示修正履歴](release-log/unreleased/732-kenta-train-web-1230.md)
 - [イベントのスマホ見本の修正](release-log/unreleased/0000-kenta-fix-ds109-1213.md)
 - [LINEアカウント登録画面の夜間画面点検の修正履歴](release-log/unreleased/699-kenta-nightly-guard-line-connect.md) — 反映履歴、確認 2026-12-26。
@@ -2562,13 +2565,32 @@
 
 - [店の引き継ぎ後の本人データ削除の修正履歴](release-log/unreleased/744-kenta-later-1231.md) — 反映履歴、確認 2026-12-31。
 - [削除済み紹介者の未払い表示](release-log/unreleased/742-kenta-legacy-affiliate-payment.md)
+- [サロンカルテの保存・削除の土台](release-log/unreleased/749-kenta-salon-charts.md)
 - [イベント枠の日時検査と自動検査の安定化・失敗記録を強化した反映履歴](release-log/unreleased/732-kenta-train-server-1230.md) — 反映履歴、確認 2026-12-30。
 
 - [友だち移行のマイル修正](release-log/unreleased/745-kenta-money-e-migration-mileage.md) — 反映履歴、確認 2026-12-31。
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
+- [ホテルの日別料金の準備に関する反映履歴](release-log/unreleased/749-kenta-hotel-daily-rates-foundation.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテル見積の仮枠識別に関する反映履歴](release-log/unreleased/749-kenta-hotel-quote-identity.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテル予約の空き・料金に関する反映履歴](release-log/unreleased/749-kenta-hotel-availability.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテルのキャンセル待ち判定の修正](release-log/unreleased/749-kenta-hotel-waitlist-calendar.md)
+
+- [ホテルの店側の保存時確認に関する反映履歴](release-log/unreleased/749-kenta-hotel-store-guard.md) — 反映履歴、確認 2026-12-31。
+
+- [ホテルの組予約とメモ変更の修正](release-log/unreleased/749-kenta-hotel-store-fix7.md) — 反映履歴、確認 2026-12-31。
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
+
+- [店舗追加経路の変更履歴](release-log/unreleased/749-kenta-restaurant-store-add.md)
+- [本人削除と再送の修正](release-log/unreleased/749-kenta-small-0105-a.md)
+- [運用の安全確認の修正履歴](release-log/unreleased/749-kenta-small-0104.md) — 反映履歴、確認 2026-12-31。
+- [狭い画面の読みやすさと行き先の修正履歴](release-log/unreleased/749-kenta-small-0106.md) — 反映履歴、確認 2027-01-01。
+- [画面の小さな残りの修正履歴](release-log/unreleased/749-kenta-small-0111.md) — 反映履歴、確認 2027-01-01。
 - [公式サイトの新しいトップの反映履歴](release-log/unreleased/754-kenta-hp-1231.md) — 反映履歴、確認 2026-12-31。
+- [公式サイトの料金説明と読み込み中の操作の修正履歴](release-log/unreleased/764-kenta-hp-price-note.md) — 反映履歴、確認 2027-01-02。
 - [公式サイトの見出しの書体の利用条件（M PLUS 1）](../sites/musubo/public/assets/fonts/OFL-mplus1.txt) — 書体の利用許諾、確認 2027-01-01。
 - [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
 - [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
@@ -2600,7 +2622,6 @@
 - [検証で見つけた画面の不具合の修正履歴（2本目）](release-log/unreleased/758-kenta-stg-findings2-0123.md) — 反映履歴、確認 2027-01-01。
 - [予約配信の条件が見つからない時の停止と再開の修正履歴](release-log/unreleased/764-kenta-condition-gone-0136.md) — 反映履歴、確認 2027-01-02。
 - [画面を直接開いた時の題と件数の表示の修正履歴](release-log/unreleased/764-kenta-flash-fix-0102.md) — 反映履歴、確認 2027-01-02。
-- [公式サイトの料金の文と読み込み中の動きの修正履歴](release-log/unreleased/764-kenta-hp-price-note.md) — 反映履歴、確認 2027-01-02。
 - [検証環境への配備の条件の変更履歴](release-log/unreleased/764-kenta-staging-gate.md) — 反映履歴、確認 2027-01-02。
 - [途中で止まった配信のお知らせの修正履歴](release-log/unreleased/758-kenta-partial-stop-notice-0147.md) — 反映履歴、確認 2027-01-02。
 - [送れない理由・止めた理由の表示の修正履歴](release-log/unreleased/758-kenta-stop-reasons-0147.md) — 反映履歴、確認 2027-01-02。

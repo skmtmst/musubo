@@ -5740,5 +5740,10 @@
       "by": "lineAccount",
       "column": "account_id"
     }
-  }
+  },
+  "salon_friend_chart_notes": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "salon_visit_charts": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "salon_visit_chart_photos": {"category":"purge","scope":{"by":"lineAccount","column":"line_account_id"}},
+  "booking_daily_rates": { "category": "purge", "scope": { "by": "lineAccount", "column": "line_account_id" } },
+  "booking_rate_revisions": { "category": "purge", "scope": { "by": "lineAccount", "column": "line_account_id" } }
 }

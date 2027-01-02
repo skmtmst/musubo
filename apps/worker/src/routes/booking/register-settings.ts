@@ -1,3 +1,4 @@
+import { isActiveHotelAccount, readHotelOmakaseSetting } from '@line-crm/db';
 import { logger } from '@line-crm/shared/server';
 import type { Env } from '../../worker-env.js';
 import type { Hono } from 'hono';
@@ -27,6 +28,46 @@ async function withOpeningHours(db: D1Database, accountId: string, settings: Non
 }
 
 export function registerSettings(booking: Hono<Env>): void {
+booking.on(['GET', 'PUT'], '/api/booking/admin/hotel-omakase-setting', requirePermission('/booking/menus'), async c => {
+  const accountId = await resolveAccountIdAdmin(c);
+  if (!accountId) return c.json({ error: 'missing_account_id' }, 400);
+  c.header('Cache-Control', 'no-store');
+  if (!await isActiveHotelAccount(c.env.DB, accountId)) return c.json({ error: 'style_not_hotel' }, 409);
+  if (c.req.method === 'PUT') {
+    if (c.get('staff').readOnly || c.get('impersonation')) return c.json({ error: 'forbidden' }, 403);
+    const body = await c.req.json<{ omakaseStaffId?: unknown; enabled?: unknown }>().catch(() => null);
+    if (!body || typeof body.omakaseStaffId !== 'string' || !body.omakaseStaffId.trim())
+      return c.json({ error: 'invalid_omakase_staff_id' }, 422);
+    if (typeof body.enabled !== 'boolean') return c.json({ error: 'invalid_enabled' }, 422);
+    const staffId = body.omakaseStaffId;
+    if (staffId !== '__none__' && !await c.env.DB.prepare('SELECT id FROM staff WHERE id = ? AND line_account_id = ? AND deleted_at IS NULL')
+      .bind(staffId, accountId).first()) return c.json({ error: 'invalid_omakase_staff_id' }, 422);
+    const current=await readHotelOmakaseSetting(c.env.DB,accountId);
+    if(current && current.omakaseStaffId!==staffId && await c.env.DB.prepare(`SELECT 1 FROM bookings
+      WHERE line_account_id=? AND staff_id=? AND status IN ('requested','confirmed')
+      AND julianday(block_ends_at)>julianday('now') LIMIT 1`).bind(accountId,current.omakaseStaffId).first())
+      return c.json({error:'unassigned_bookings_remaining'},409);
+    const pendingGuard=`AND NOT EXISTS (SELECT 1 FROM bookings b
+      JOIN account_settings ast ON ast.line_account_id=b.line_account_id AND ast.key='hotel_omakase_staff_id'
+      WHERE b.line_account_id=? AND b.staff_id=ast.value AND ast.value!=?
+      AND b.status IN ('requested','confirmed') AND julianday(b.block_ends_at)>julianday('now'))`;
+    const writes = ['hotel_omakase_staff_id', 'hotel_omakase_enabled'].map((key, i) =>
+      c.env.DB.prepare(`INSERT INTO account_settings(id, line_account_id, key, value)
+        SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM account_styles WHERE line_account_id = ?
+          AND style = 'hotel' AND selection_mode = 'configured' AND selected_at IS NOT NULL)
+        AND (? = '__none__' OR EXISTS (SELECT 1 FROM staff WHERE id = ? AND line_account_id = ? AND deleted_at IS NULL))
+        ${pendingGuard}
+        ON CONFLICT(line_account_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+        .bind(crypto.randomUUID(), accountId, key, i === 0 ? staffId : String(body.enabled), accountId, staffId, staffId, accountId, accountId, staffId));
+    const results = await c.env.DB.batch([...writes, c.env.DB.prepare(`UPDATE booking_settings SET version = version + 1 WHERE line_account_id = ?
+      AND EXISTS (SELECT 1 FROM account_styles WHERE line_account_id = ? AND style = 'hotel' AND selection_mode = 'configured' AND selected_at IS NOT NULL)
+      AND (? = '__none__' OR EXISTS (SELECT 1 FROM staff WHERE id = ? AND line_account_id = ? AND deleted_at IS NULL)) ${pendingGuard}`)
+      .bind(accountId, accountId, staffId, staffId, accountId, accountId, staffId)]);
+    if (results.slice(0, 2).some(r => !r.meta.changes)) return c.json({ error: 'setting_changed' }, 409);
+  }
+  return c.json({ success: true, data: await readHotelOmakaseSetting(c.env.DB, accountId) });
+});
+
 booking.get('/api/booking/admin/channels', async (c) => {
   const accountId = await resolveAccountIdAdmin(c);
   if (!accountId) return c.json({ error: 'missing_account_id' }, 400);

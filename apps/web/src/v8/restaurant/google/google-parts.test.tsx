@@ -377,3 +377,17 @@ it('公開の権限がない担当者には、返信するに公開の権限の�
   expect(describedText(reply)).toContain(PERMISSION_LOCK_REASON.manager)
   expect(screen.getByRole('button', { name: '下書きを保存' }).getAttribute('aria-disabled')).not.toBe('true')
 })
+
+it.each([
+  ['expired', 'Googleとの接続を確認してください（認可切れ）。'],
+  ['no_permission', 'この店舗を操作する権限がありません。'],
+] as const)('口コミ一覧の接続状態 %s は操作失敗ではなく注意として出す', async (status, expectedText) => {
+  fixture.listReviews.mockResolvedValue({ total: 0, perPage: 20, items: [] })
+  const data = connection(true, true)
+  data.connection.status = status
+  render(<ReviewsBoard accountId="a" data={data} go={vi.fn()} onSynced={vi.fn()} />)
+  const notice = (await screen.findByText(new RegExp(expectedText.replace(/[()]/g, '\\$&')))).closest('[data-design-part="notice"]')
+  expect(notice?.getAttribute('role')).toBe('note')
+  expect(notice?.textContent).toContain('注意：')
+  expect(notice?.textContent).not.toContain('失敗：')
+})

@@ -106,7 +106,7 @@ beforeEach(() => {
   document.body.appendChild(host)
   root = createRoot(host)
 
-  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '然-NEN-TEST' } })
+  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '見本 テスト店' } })
   lineAccountsList.mockResolvedValue({ success: true, data: [{ id: 'acc-2', name: '然-NEN-本店' }] })
   staffMe.mockResolvedValue({ success: true, data: { role: 'owner' } })
   handoversListForAccount.mockResolvedValue({ success: true, data: [{ id: 'h1' }] })

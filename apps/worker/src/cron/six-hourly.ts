@@ -250,6 +250,16 @@ export async function runSixHourlyHeavyJobs(
     const { runDailyRetention } = await import('../features/daily-retention/index.js');
     await runDailyRetention(env, { now: new Date(event.scheduledTime) });
   } });
+  jobs.push({
+    name: 'salon chart R2 orphan sweep',
+    run: async () => {
+      const { sweepOrphanSalonChartPhotosFromR2 } = await import('../features/salon-charts/index.js');
+      await sweepOrphanSalonChartPhotosFromR2(env, {
+        now: new Date(event.scheduledTime),
+        dailyGate: true,
+      });
+    },
+  });
   if (restaurantTestEnabled(env)) {
     jobs.push({
       name: 'restaurant raw mail retention',

@@ -1,3 +1,5 @@
+import { readHotelOmakaseSetting } from '@line-crm/db';
+import { hotelAvailability } from '../../features/booking/hotel-booking/index.js';
 import {accountCustomerLook} from '../../services/customer-look.js';
 import {customerLookPublicSettings} from '@line-crm/shared';
 import { liffBookingJson } from '../liff-booking-response.js';
@@ -86,7 +88,11 @@ booking.get('/api/liff/booking/menus/:id/staff', async (c) => {
     )
     .bind(accountId, menuId)
     .all();
-  return liffBookingJson(c, { staff: rows.results.map(row => ({ ...(row as Record<string, unknown>),
+  const setting = await readHotelOmakaseSetting(c.env.DB, accountId);
+  const staffRows = setting ? rows.results.filter(row => row.id !== setting.omakaseStaffId || setting.enabled)
+    .map(row => ({ ...row, is_designation_optional: row.id === setting.omakaseStaffId ? 1 : 0 }))
+    .sort((a, b) => b.is_designation_optional - a.is_designation_optional) : rows.results;
+  return liffBookingJson(c, { staff: staffRows.map(row => ({ ...(row as Record<string, unknown>),
     photo_url: bookingPhoto(c.env.WORKER_URL || new URL(c.req.url).origin, (row as { photo_media_id?: string }).photo_media_id)?.url ?? null,
   })) });
 });
@@ -112,7 +118,7 @@ booking.get('/api/liff/booking/availability', async (c) => {
   // お客さまの画面の空き確認では、店舗共通の受付締切・受付期間を
   // メニューの個別指定が無いときの既定値として使う。
   const showFullSlots=(await accountCustomerLook(c.env.DB,accountId)).look.showFullSlots!==false;
-  const result = await getAvailability(c.env.DB, {
+  const params = {
     lineAccountId: accountId,
     additionalDurationMinutes:addons.reduce((n,a)=>n+a.duration_minutes,0),
     menuId,
@@ -124,7 +130,9 @@ booking.get('/api/liff/booking/availability', async (c) => {
     applyStoreRules: true,
     includeFullSlots: showFullSlots,
     googleCredentials: googleCredentials(c.env),
-  });
+  };
+  const hotelSetting = await readHotelOmakaseSetting(c.env.DB, accountId);
+  const result = hotelSetting ? await hotelAvailability(c.env.DB, params, hotelSetting) : await getAvailability(c.env.DB, params);
   if(!showFullSlots){
     for(const bucket of result.by_staff){
       bucket.slots=bucket.slots.filter(slot=>slot.state!=='full'&&(slot.remaining??1)>0);

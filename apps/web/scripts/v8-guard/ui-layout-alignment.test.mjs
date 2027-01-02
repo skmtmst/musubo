@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { connectGuardBrowser } from './browser-session.mjs'
 
-/* 追加決まり1: 操作の段は左（店作りの底は右）。本物のCSSを実ブラウザで測る。 */
+/* 追加決まり1: 操作の段は左（アカウント接続の次の操作は右）。本物のCSSを実ブラウザで測る。 */
 const web = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 const globals = web('src/app/globals.css')
 const sheets = {
   sns: web('src/v8/settings/sns/sns.module.css'),
   delivery: web('src/v8/settings/delivery/delivery.module.css'),
-  storeNew: web('src/v8/restaurant/store-new/store-new.module.css'),
+  accountNew: web('src/v8/account-new/register.module.css'),
   identity: web('src/v8/settings/ec-commerce/identity.module.css'),
   participants: web('src/v8/webinar-edit/participants.module.css'),
 }
@@ -45,11 +45,11 @@ for (const [name, sheet, cls, button] of [
   })
 }
 
-test('店作りの底は右（中央に戻すと赤）', async () => {
+test('アカウント接続の次の操作は右（中央に戻すと赤）', async () => {
   const browser = await connectGuardBrowser()
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
-    await page.setContent(html('storeNew', 'footer', '店舗を作る'))
+    await page.setContent(html('accountNew', 'connectionNav', '次のステップ'))
     const good = await gaps(page)
     assert.ok(good.btnWidth < good.boxWidth - 40, `ボタンが段いっぱいに広がっている: ${JSON.stringify(good)}`)
     assert.ok(good.right < good.left - 20, `右に寄っていない: ${JSON.stringify(good)}`)

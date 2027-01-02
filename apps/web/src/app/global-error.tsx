@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import { reloadForChunkLoadError, shouldReloadForChunkLoadError } from '@/lib/chunk-load-error'
-import { reportClientRuntimeError } from '@/lib/client-error-reporting'
+import { reportErrorLate } from '@/lib/late-error-report'
 
 const RELOADED_KEY = 'lh_chunk_reloaded_at'
 
@@ -26,7 +26,7 @@ export default function GlobalError({
   useEffect(() => {
     // 配備の直後は、開いたままの画面が前の版の部品を探して失敗する。1回だけ自動で開き直す。
     if (error.name === 'ChunkLoadError' && reloadOnce()) return
-    void reportClientRuntimeError(error, 'next.global-error').catch(() => undefined)
+    void reportErrorLate(error, 'next.global-error').catch(() => undefined)
   }, [error])
 
   // 画面の部品を読めなかった時は、作り直しても同じ部品を使うので、画面ごと開き直す。

@@ -1,3 +1,8 @@
+import { googleCredentials } from './booking/availability.js';
+import { readHotelOmakaseSetting } from '@line-crm/db';
+import { hotelQuote } from '../features/booking/hotel-booking/index.js';
+import { bookingAddons } from '../features/booking/booking-addons/index.js';
+import { verifyRoutingToken } from '../features/forms/form-routing/index.js';
 import { liffBookingJson } from './liff-booking-response.js';
 import {EntitlementError} from '../features/booking/booking-entitlements/index.js';
 import {partyInput,previewParty,createBulkBooking} from '../features/booking/booking-bulk/index.js';
@@ -76,9 +81,46 @@ bookingGap3.get('/api/liff/booking/cost-estimate',async c=>{
    WHERE m.id=? AND m.line_account_id=? AND m.is_active=1 AND m.deleted_at IS NULL`)
    .bind(staffId??null,id,a).first<{base_price:number;price:number;is_offered:number|null}>();if(!m)throw new GapError('not_found',404);
  if(staffId&&m.is_offered!==1)return liffBookingJson(c, {success:false,error:'menu_not_offered'},422);
- const price=staffId?m.price:m.base_price,policy=await cancellationPolicy(c.env.DB,a);
+ let price=staffId?m.price:m.base_price;
+ const hotel = await readHotelOmakaseSetting(c.env.DB, a);
+ let hotelResult: Awaited<ReturnType<typeof hotelQuote>> | undefined;
+ if (hotel) {
+   if ((await c.env.DB.prepare('SELECT addon_only FROM menus WHERE id = ? AND line_account_id = ?').bind(id, a).first<{addon_only:number}>())?.addon_only)
+     return liffBookingJson(c, { error: 'addon_only_menu' }, 400);
+   let ids: unknown;
+   try { ids = c.req.query('addon_ids') ? JSON.parse(c.req.query('addon_ids')!) : undefined; }
+   catch { return liffBookingJson(c, { error: 'invalid_addons' }, 400); }
+   const addons = await bookingAddons(c.env.DB, a, String(id), ids, friend);
+   const routingToken = c.req.query('routing_token');
+   let quoteStaff = staffId ?? undefined;
+   let allowedStaffIds: string[] | undefined;
+   if (routingToken) {
+     const claim = await verifyRoutingToken(c.env.DB, a, friend, routingToken, String(id), staffId || undefined);
+     quoteStaff = claim.target.staffId || undefined;
+     if (claim.target.staffGroupId) {
+       const group = await c.env.DB.prepare('SELECT staff_ids_json FROM booking_routing_staff_groups WHERE id = ? AND line_account_id = ?')
+         .bind(claim.target.staffGroupId, a).first<{staff_ids_json:string}>();
+       allowedStaffIds = JSON.parse(group!.staff_ids_json);
+     }
+   }
+   const waitlistId = c.req.query('waitlist_id');
+   if (waitlistId) {
+     const offer=await c.env.DB.prepare(`SELECT staff_id FROM booking_waitlist WHERE id=? AND line_account_id=? AND friend_id=? AND menu_id=? AND julianday(starts_at)=julianday(?) AND status='invited' AND julianday(hold_expires_at)>julianday('now')`)
+       .bind(waitlistId,a,friend,id,start).first<{staff_id:string}>();
+     if(!offer || (staffId!==hotel.omakaseStaffId && staffId!==offer.staff_id))return liffBookingJson(c,{error:'offer_expired'},409);
+     allowedStaffIds=offer.staff_id===hotel.omakaseStaffId?undefined:[offer.staff_id];
+   }
+   hotelResult = await hotelQuote(c.env.DB, { accountId: a, menuId: String(id), staffId: quoteStaff,
+     startsAt: start, setting: hotel, addons, routed: !!routingToken, allowedStaffIds,
+     availability: { now: new Date(), minLeadTimeMinutes: 60, applyStoreRules: true, googleCredentials: googleCredentials(c.env),
+       excludeWaitlistId: waitlistId, waitlistOffer: !!waitlistId },
+   });
+   if (!hotelResult.quote) return liffBookingJson(c, { error: 'slot_conflict' }, 409);
+   if (c.req.query('include_hotel_quote') === '1') price = hotelResult.quote.totalPrice;
+ }
+ const policy=await cancellationPolicy(c.env.DB,a);
  const payment=await bookingPaymentSelection(c.env.DB,a,String(id),friend);
- return liffBookingJson(c, {success:true,data:{cancellation:{...policy,price,...cancellationQuote(policy,start,price),cardRequired:await cancellationCardRequired(c.env.DB,a,friend)},deposit:await depositEstimate(c.env.DB,a,String(id),price,start,people,await getAccountTimeZone(c.env.DB,a)),payment:{mode:payment.config.mode,allowedMethods:payment.allowedMethods}}});
+ return liffBookingJson(c, {success:true,data:{...(hotelResult ? { quote: hotelResult.data } : {}),cancellation:{...policy,price,...cancellationQuote(policy,start,price),cardRequired:await cancellationCardRequired(c.env.DB,a,friend)},deposit:await depositEstimate(c.env.DB,a,String(id),price,start,people,await getAccountTimeZone(c.env.DB,a)),payment:{mode:payment.config.mode,allowedMethods:payment.allowedMethods}}});
 });
 
 async function self(c:Context<Env>){const a=await resolveAccountIdFromLiff(c),u=await verifyCallerLineUserId(c,a??undefined);if(!a||!u)throw new GapError('unauthorized',401);const f=await resolveFriendId(c,u,a);if(!f)throw new GapError('not_found',404);return {a,f};}

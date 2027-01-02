@@ -1307,7 +1307,7 @@ export default function HqBroadcastCreate() {
         title="テンプレートとして保存する"
         description={`${openBubble + 1} 通目の吹き出しを保存します。ほかの吹き出しは含みません。保存したテンプレートはアカウントへ配れます。`}
         confirmLabel="保存する"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         busy={saveTplBusy}
         error={saveTplError || undefined}
         onConfirm={() => saveAsTemplate()}
@@ -1321,7 +1321,7 @@ export default function HqBroadcastCreate() {
         title="詳細条件で絞り込む"
         description="条件に当てはまる友だちに送ります。タグ・シナリオは、送るアカウントごとに同じ名前のものを使います。"
         confirmLabel="この条件にする"
-        cancelLabel="やめる"
+        cancelLabel="キャンセル"
         onCancel={() => { setConditionOpen(false); if (!pruneCondition(condition) && !savedName) setAudience('all') }}
         onConfirm={() => { setCondition(conditionDraft); setConditionOpen(false); setAudience('advanced') }}
       >

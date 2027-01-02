@@ -1,7 +1,7 @@
 {"sources":[
 {"screens":["/ai-connect"],"buttons":[
-{"id":"b258b9f006d","revision":"c1c725c0","label":"つなぐ","place":"つなぐ前の確認","what":"選んだアカウントに、このアプリをつなぎます。","after":"本人確認のあと、元のアプリへ戻ります。オーナーだけが使えます。"},
-{"id":"bf323948c36","revision":"c1c725c0","label":"やめる","place":"つなぐ前の確認","what":"つながずに、元のアプリへ戻ります。","after":"musubo は何も変わりません。"}
+{"id":"b258b9f006d","revision":"4ccafb26","label":"つなぐ","place":"つなぐ前の確認","what":"選んだアカウントに、このアプリをつなぎます。","after":"本人確認のあと、元のアプリへ戻ります。オーナーだけが使えます。"},
+{"id":"bc1ae631886","revision":"4ccafb26","label":"キャンセル","place":"つなぐ前の確認","what":"つながずに、元のアプリへ戻ります。","after":"musubo は何も変わりません。"}
 ]},
 {"screens":["/settings/ai-connect","/webhooks/ai-log"],"buttons":[
 {"id":"b1cc1b629b9","revision":"96c0ad6b","label":"閉じる","place":"「AI とつなぐ」の窓","what":"つなぎ方の案内を閉じます。","after":"閉じるだけです。つながりは変わりません。"},

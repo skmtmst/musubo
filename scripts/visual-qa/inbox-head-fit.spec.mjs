@@ -102,7 +102,7 @@ for (const c of cases) {
       sessionStorage.setItem('lh_visual_qa_capture', '1')
       sessionStorage.setItem('lh_auth_selection_cleared', '1')
     })
-    await page.route(/\/api\/chats\/(?!quick-counts|stats)[^/?]+(\?|$)/, async (route) => {
+    await page.route(/\/api\/chats\/(?!quick-counts|stats|oldest-unanswered)[^/?]+(\?|$)/, async (route) => {
       if (route.request().method() !== 'GET') return route.fallback()
       const mock = process.env.VISUAL_QA_MOCK
       const url = new URL(route.request().url())

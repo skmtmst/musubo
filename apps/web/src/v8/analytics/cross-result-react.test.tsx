@@ -58,6 +58,11 @@ it('集計完了後も結果のIDを残し、保存と対象者づくりに同�
   await waitFor(() => expect(run.hasAttribute('disabled')).toBe(false))
   fireEvent.click(run)
   expect(await screen.findByText('マスを押すと、その人たちを抽出できます')).toBeTruthy()
+  const cell = screen.getByRole('button', { name: '広告 × 購入 12 人' })
+  expect(cell.getAttribute('data-part')).toBe('heatmap-cell')
+  expect(cell.getAttribute('data-level')).toBe('4')
+  fireEvent.click(cell)
+  expect(cell.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(await screen.findByRole('button', { name: 'この分析を保存' }))
   expect(net.save).toHaveBeenCalledWith(expect.objectContaining({ sourceResultId: 'result-1' }))
   expect(sessionStorage.getItem('lh:analytics:cross-run:v1:account-1')).toBeNull()
@@ -130,7 +135,7 @@ it('閲覧者の期間操作は残し、分析保存は表示しない', async (
   expect(screen.queryByText('マスを押すと、その人たちを抽出できます')).toBeNull()
   expect(screen.queryByRole('button', { name: 'この分析を保存' })).toBeNull()
   expect(screen.queryByRole('button', { name: '対象者を開く' })).toBeNull()
-  expect(screen.getByText('結果の保存と対象者づくりは、統括・管理者だけが行えます。')).toBeTruthy()
+  expect(screen.getByText('結果の保存と対象者づくりは、オーナー・管理者だけが行えます。')).toBeTruthy()
 })
 
 it('友だち情報欄がないときは実際の項目作成へ案内し、集計を勝手に始めない', async () => {

@@ -164,9 +164,13 @@ describe('一覧', () => {
     await act(async () => { root.render(<OpsAnnouncementsPage />) })
     await flush()
     const text = host.textContent ?? ''
-    const help = host.querySelector<HTMLButtonElement>('button[aria-label="一覧の操作の説明"]')!
+    const help = host.querySelector<HTMLButtonElement>('button[aria-label="お知らせの説明"]')!
     expect(help).not.toBeNull()
+    expect(help.closest('[data-template-region="heading"]')).not.toBeNull()
+    expect(host.querySelector('button[aria-label="一覧の操作の説明"]')).toBeNull()
+    expect(host.querySelector('[data-template-region="toolbar"]')).toBeNull()
     await act(async () => { help.click() })
+    expect(host.textContent).toContain('契約先へ、画面のお知らせ・メール・契約者専用LINE でお知らせを送ります。')
     expect(host.textContent).toContain('契約者専用LINEの登録 21 人 / 24 人')
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(help.getAttribute('aria-expanded')).toBe('false')

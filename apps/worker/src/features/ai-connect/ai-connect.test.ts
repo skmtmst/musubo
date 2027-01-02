@@ -364,3 +364,23 @@ it('消去済みの作成者を持つ古い接続も停止として表示する'
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({data:[{status:'stopped'}]});
 });
+
+it('引き継ぎの完了時だけ未保存入力を消し、古い会社の遅延入力を拒否する',async()=>{
+ const {keepInput}=await import('./inputs.js');
+ const {completeHandover}=await import('@line-crm/db');
+ await connect();
+ const connection=d.raw.prepare('SELECT * FROM ai_connections').get() as import('./connections.js').AiConnection;
+ const screen=AI_SCREENS.find(s=>s.key==='broadcast')!;
+ const now=Date.UTC(2090,0,1);
+ await keepInput(d.db,connection,screen,[{title:'控え',body:'本文'}],now);
+ d.raw.prepare("INSERT INTO account_handovers(id,from_account_id,code,code_expires_at,status,created_at) VALUES('h','a','code','2099-01-01','linked','2090-01-01')").run();
+ await completeHandover(d.db,'h',{movedCount:0,failedCount:0});
+ expect(d.raw.prepare('SELECT count(*) n FROM ai_inputs').get()).toEqual({n:1});
+ d.raw.prepare("UPDATE account_handovers SET status='executing' WHERE id='h'").run();
+ await completeHandover(d.db,'h',{movedCount:0,failedCount:0});
+ expect(d.raw.prepare('SELECT count(*) n FROM ai_inputs').get()).toEqual({n:0});
+ d.raw.prepare("INSERT INTO tenants(id,name) VALUES('new-company','新会社')").run();
+ d.raw.prepare("UPDATE line_accounts SET tenant_id='new-company' WHERE id='a'").run();
+ await expect(keepInput(d.db,connection,screen,[{title:'古い入力',body:'本文'}],now)).rejects.toThrow('ai_connection_changed');
+ expect(d.raw.prepare('SELECT count(*) n FROM ai_inputs').get()).toEqual({n:0});
+});

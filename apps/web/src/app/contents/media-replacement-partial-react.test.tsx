@@ -202,7 +202,11 @@ describe('使用先の部分差し替え（#918 N-200）', () => {
     const partial = buttons().find((b) => b.textContent === '差し替え可能な1か所だけ差し替える')
     expect(partial).toBeTruthy()
 
-    // 除外される使用先は種類・件数・理由が見える。
+    // 除外される使用先は種類・件数・理由が見え、差し替え範囲の知らせは言葉を注意にしつつ読み上げは alert とする。
+    const partialNotice = dialog().querySelector('[data-design-part="notice"]')
+    expect(partialNotice?.getAttribute('role')).toBe('alert')
+    expect(partialNotice?.textContent).toContain('注意：')
+    expect(partialNotice?.textContent).not.toContain('失敗：')
     expect(dialog().textContent).toContain('差し替えられない使用先：')
     expect(dialog().textContent).toContain('ウェビナー動画は配信用の一式を持つため')
 
@@ -223,6 +227,10 @@ describe('使用先の部分差し替え（#918 N-200）', () => {
     await renderDialog()
     await chooseReplacement()
     await waitForDialogText('この画面からは差し替えられる使用先がありません')
+    const blockedNotice = dialog().querySelector('[data-design-part="notice"]')
+    expect(blockedNotice?.getAttribute('role')).toBe('alert')
+    expect(blockedNotice?.textContent).toContain('注意：この画面からは差し替えられる使用先がありません。')
+    expect(blockedNotice?.textContent).not.toContain('失敗：')
 
     const labels = buttons().map((b) => b.textContent)
     // UI-25: 「閉じる」はフッターの文字ボタンではなく右上の×（aria-label）へ移った。
@@ -232,5 +240,26 @@ describe('使用先の部分差し替え（#918 N-200）', () => {
     expect(all?.disabled).toBe(true)
     await act(async () => { all!.click(); await settle() })
     expect(fixture.replaceCalls).toEqual([])
+  })
+
+  it('全件差し替えできるときは成功の案内を note として出す', async () => {
+    fixture.impact = {
+      ...PARTIAL_IMPACT,
+      usageCount: 1,
+      replaceableCount: 1,
+      blockedCount: 0,
+      blockedByKind: {},
+      canReplace: true,
+      canPartiallyReplace: false,
+      blockers: [],
+      references: [PARTIAL_IMPACT.references[0]],
+    }
+    await renderDialog()
+    await chooseReplacement()
+    await waitForDialogText('1か所すべてを差し替えられます。')
+    const okNotice = dialog().querySelector('[data-design-part="notice"]')
+    expect(okNotice?.getAttribute('role')).toBe('note')
+    expect(okNotice?.textContent).not.toContain('注意：')
+    expect(okNotice?.textContent).not.toContain('失敗：')
   })
 })

@@ -21,3 +21,15 @@ async function submit() { await act(async () => { fireEvent.click(screen.getByRo
 it('連携先を選べたら完了を知らせる', async () => { fixture.selectLocation.mockResolvedValueOnce({}); render(view()); select(); await submit(); expect(await screen.findByText('Google の連携先の店舗を設定しました。')).toBeTruthy(); expect(changed).toHaveBeenCalledOnce() })
 it('選択に失敗したら完了を知らせない', async () => { fixture.selectLocation.mockRejectedValueOnce(new Error('失敗')); render(view()); select(); await submit(); expect(screen.queryByText('Google の連携先の店舗を設定しました。')).toBeNull(); expect(changed).not.toHaveBeenCalled() })
 it('アカウント切替後に古い選択結果で通知しない', async () => { let resolve!: (v: unknown) => void; fixture.selectLocation.mockImplementationOnce(() => new Promise(done => { resolve = done })); const tree = render(view()); select(); fireEvent.click(screen.getByRole('button', { name: 'この店舗を接続する' })); tree.rerender(view('b')); await act(async () => { resolve({}) }); expect(screen.queryByText('Google の連携先の店舗を設定しました。')).toBeNull(); expect(changed).not.toHaveBeenCalled() })
+
+it.each([
+  ['expired', '認可が切れています。'],
+  ['no_permission', 'この店舗を操作する権限がありません。'],
+] as const)('Google設定の接続状態 %s は操作失敗ではなく注意として出す', (status, expectedText) => {
+  const stateData = { ...data, connection: { ...data.connection, status, locationName: 'locations/sample', locationTitle: '見本店' } } as unknown as GoogleConnectionData
+  render(<SettingsBoard accountId="a" data={stateData} onChanged={changed} />)
+  const notice = screen.getByText(new RegExp(expectedText)).closest('[data-design-part="notice"]')
+  expect(notice?.getAttribute('role')).toBe('note')
+  expect(notice?.textContent).toContain('注意：')
+  expect(notice?.textContent).not.toContain('失敗：')
+})

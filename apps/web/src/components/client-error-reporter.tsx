@@ -2,6 +2,9 @@
 
 import { useEffect } from 'react'
 import { reportClientRuntimeError } from '@/lib/client-error-reporting'
+import { registerErrorReport } from '@/lib/late-error-report'
+
+registerErrorReport(reportClientRuntimeError)
 
 export default function ClientErrorReporter() {
   useEffect(() => {

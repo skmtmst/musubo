@@ -345,7 +345,7 @@
   padding: var(--polish-space-row);
 }
 
-/* 小さい枠の上限は省略せず、形式の区切りで折り返す。 */
-.root[data-controls-below] .limit { white-space: normal; overflow-wrap: normal; word-break: normal; }
+/* 小さい枠の上限は省略せず、語の途中で割らずに形式や単位の区切りで折り返す。 */
+.root[data-controls-below] .limit { white-space: normal; overflow-wrap: break-word; word-break: keep-all; }
 
 .limitList { display: flex; flex-direction: column; align-items: center; max-width: 100%; gap: var(--polish-space-row); }

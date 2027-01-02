@@ -14,6 +14,16 @@ const noticeReadResponses = {
   '503': { description: '設定を取得できない' },
 };
 
+const hotelOmakaseResponse = {
+  description: '「おまかせ」に使う部屋と、受け付けるかどうか',
+  content: { 'application/json': { schema: { type: 'object', required: ['success', 'data'], properties: {
+    success: { type: 'boolean', const: true },
+    data: { type: ['object', 'null'], required: ['omakaseStaffId', 'enabled'], properties: {
+      omakaseStaffId: { type: 'string' }, enabled: { type: 'boolean' },
+    } },
+  } } } },
+};
+
 // 実行時の副作用を混ぜず定義だけを置き、ハンドラは各機能の経路に保つ。
 export const bookingSettingsPaths = {
   '/api/booking/admin/notice-templates': {
@@ -59,6 +69,39 @@ export const bookingSettingsPaths = {
       responses: { '200': { description: 'id/name/messageType/messageContent/messageBubbles の公開内容' },
         '400': { description: 'IDが不正、非公開・他店・削除済み、質問・タップ後処理、またはLINE形式が不正' },
         '401': { description: '認証が必要' }, '403': { description: 'booking.settings の編集権限がない、閲覧のみ、または他店' } },
+    },
+  },
+  '/api/booking/admin/hotel-omakase-setting': {
+    get: {
+      tags: ['Booking'],
+      summary: 'ホテルの「おまかせ」に使う部屋の設定を取得',
+      description: '予約メニューの権限が必要。まだ設定していない店舗は data が null。Cache-Control: no-store。',
+      parameters: noticeAccountParameter,
+      responses: {
+        '200': hotelOmakaseResponse,
+        '400': { description: 'account_id が未指定' },
+        '401': { description: '認証が必要' },
+        '403': { description: '予約メニューの権限がない、または他店' },
+        '409': { description: 'style_not_hotel。店舗の業種がホテルではない' },
+      },
+    },
+    put: {
+      tags: ['Booking'],
+      summary: 'ホテルの「おまかせ」に使う部屋の設定を保存',
+      description: '予約メニューの権限が必要。閲覧のみの担当者と代理ログイン中は保存できない。omakaseStaffId は同じ店舗の削除していない部屋、または「使わない」を表す __none__。保存すると予約設定の版が進む。',
+      parameters: noticeAccountParameter,
+      requestBody: { required: true, content: { 'application/json': { schema: {
+        type: 'object', required: ['omakaseStaffId', 'enabled'],
+        properties: { omakaseStaffId: { type: 'string', minLength: 1 }, enabled: { type: 'boolean' } },
+      } } } },
+      responses: {
+        '200': hotelOmakaseResponse,
+        '400': { description: 'account_id が未指定' },
+        '401': { description: '認証が必要' },
+        '403': { description: '予約メニューの権限がない、閲覧のみ、代理ログイン中、または他店' },
+        '409': { description: 'style_not_hotel（ホテルではない）、unassigned_bookings_remaining（部屋が決まっていない予約が残っている）、setting_changed（保存の直前に条件が変わった）' },
+        '422': { description: 'invalid_omakase_staff_id または invalid_enabled' },
+      },
     },
   },
   // ── Booking settings  ────────────────────────────────────────

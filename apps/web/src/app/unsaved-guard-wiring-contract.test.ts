@@ -22,6 +22,9 @@ const DIRTY_SIGNATURE = /dirty|unsaved|savedSnapshot|未保存/i
 
 /** 番兵を持つ画面。`useUnsavedGuard` と離脱確認ダイアログの両方が必要。 */
 const GUARDED = [
+  'v8/friend-detail/detail.tsx',
+  'v8/friend-detail/salon-chart-tab.tsx',
+  'v8/friend-detail/salon-chart-note-card.tsx',
   'components/scenarios/action-editor.tsx',
   'components/friends/advanced-search-dialog.tsx',
   'components/friend-fields/support-mark-rules-panel.tsx',
@@ -169,7 +172,6 @@ const GUARDED = [
   'v8/restaurant/google/posts.tsx',
   'v8/restaurant/google/reviews.tsx',
   'v8/restaurant/reservations/phone.tsx',
-  'v8/restaurant/store-new/store-new.tsx',
   'v8/hq-broadcasts/create.tsx',
   'v8/settings/booking-media/screen.tsx',
   'v8/template-edit/asset.tsx',

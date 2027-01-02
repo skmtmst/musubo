@@ -116,7 +116,7 @@ function retryabilityText(item: WebhookInteraction, allowed: boolean): string {
   if (item.retryBlockReason === 'auto_retry_scheduled') return `自動での送り直しが予定されています${item.autoRetryNextAt ? `（${shortDateTime(item.autoRetryNextAt)}頃）` : ''}。しばらく待って届かない場合は、連携先の状態を確かめてください。`
   if (item.retryBlockReason === 'already_delivered') return '自動の送り直しで届いています。ここから送り直す必要はありません。'
   if (!item.canRetry) return 'つなぎ先の設定が消えたか、送った内容が残っていないため、ここからは送り直せません。'
-  if (!allowed) return '送り直せるのは統括と管理者です。'
+  if (!allowed) return '送り直せるのはオーナーと管理者です。'
   if (item.failureReasonCode === 'secret_unavailable') return '署名に使う合言葉をこちらで確認できませんでした。相手には一度も送っていません。連携の設定を保存し直してから「やり直す」を押してください。'
   if (item.failureReasonCode === 'unknown') return '相手先に届いたか分かっていません。相手先の記録で同じ処理がないか確かめてから「やり直す」を押してください。'
   return 'この画面の「やり直す」から、同じ届け番号でもう一度送れます。届いていた場合でも相手先で二重に処理されない仕組みです。'

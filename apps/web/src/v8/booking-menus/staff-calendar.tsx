@@ -239,7 +239,7 @@ export function StaffCalendarPanel({ accountId, person, menuCount, canEdit, inFl
 
           {/* 書き込みをオフにする確かめ（GcYWx）：書いた予定を残すか、これから先の予定を消すか。 */}
           <Dialog open={writeOff !== null} title="書き込みをオフにしますか？" titleNote={`${person?.name ?? ''}・Google カレンダー`} size="medium" contentLayout="form"
-            busy={busy} error={error ?? undefined} cancelLabel="やめる" onCancel={() => { if (!busy) setWriteOff(null) }}
+            busy={busy} error={error ?? undefined} cancelLabel="キャンセル" onCancel={() => { if (!busy) setWriteOff(null) }}
             confirmLabel="書き込みをオフにする" onConfirm={() => void saveSwitch({ readEnabled: mine.readEnabled, writeEnabled: false }, { removeFutureEvents: writeOff === 'remove' })}>
             <p className={styles.body}>{`これからの予約は、${withHonorific(person?.name ?? '')}のカレンダーに書きません。予約はそのまま残ります。`}</p>
             <RadioCardGroup legend="これまでに書いた予定をどうしますか" legendVisible>

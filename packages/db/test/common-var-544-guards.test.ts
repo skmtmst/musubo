@@ -86,4 +86,55 @@ describe('共通情報の一覧は件数を制限しても総数を返す', () =
     const few = await getCommonVars(db, { lineAccountId: 'account-1', limit: 3 });
     expect(few).toHaveLength(3);
   });
+
+  it('offset を指定すると200件目以降の残りも順序どおり重複なく取得できる', async () => {
+    const firstPage = await getCommonVars(db, { lineAccountId: 'account-1' });
+    const secondPage = await getCommonVars(db, {
+      lineAccountId: 'account-1',
+      offset: COMMON_VARS_LIST_LIMIT,
+    });
+    expect(firstPage).toHaveLength(COMMON_VARS_LIST_LIMIT);
+    expect(secondPage).toHaveLength(5);
+    const ids = new Set([...firstPage, ...secondPage].map((item) => item.id));
+    expect(ids.size).toBe(COMMON_VARS_LIST_LIMIT + 5);
+    expect(secondPage.map((item) => item.name)).toEqual([
+      '項目200',
+      '項目201',
+      '項目202',
+      '項目203',
+      '項目204',
+    ]);
+  });
+
+  it('after（最後の行の名前＋ID）で続きを取ると、途中で先頭行が削除・追加されても抜けや重なりが起きない', async () => {
+    const firstPage = await getCommonVars(db, {
+      lineAccountId: 'account-1',
+      includeExtraForHasMore: true,
+    });
+    expect(firstPage).toHaveLength(COMMON_VARS_LIST_LIMIT + 1);
+    const page1Items = firstPage.slice(0, COMMON_VARS_LIST_LIMIT);
+    const last = page1Items.at(-1)!;
+
+    // 1ページ目取得直後に先頭行が削除され、さらに先頭より前に新規行が追加されても境界キーなら201件目（項目200）を飛ばさない
+    sqlite.prepare(`DELETE FROM common_vars WHERE id = 'v-0'`).run();
+    sqlite
+      .prepare(
+        `INSERT INTO common_vars (id, line_account_id, name, var_key, type, value, version)
+         VALUES ('v-new-head', 'account-1', '000_新規先頭', 'key_new_head', 'text', '', 1)`,
+      )
+      .run();
+
+    const secondPage = await getCommonVars(db, {
+      lineAccountId: 'account-1',
+      after: { name: last.name, id: last.id },
+      includeExtraForHasMore: true,
+    });
+    expect(secondPage.map((item) => item.name)).toEqual([
+      '項目200',
+      '項目201',
+      '項目202',
+      '項目203',
+      '項目204',
+    ]);
+  });
 });

@@ -3,7 +3,6 @@ import { Mail } from 'lucide-react'
 import { InstagramMark } from '@/components/shared/brand-marks'
 import Button from '@/components/shared/button';
 import ListState from '@/components/shared/list-state';
-import { INBOX_EMAIL_LOAD_MORE_LABEL, INBOX_LOAD_MORE_LABEL } from '@/components/shared/inbox-list';
 import { permissionLockReason } from '@/components/shared/permission-lock';
 import { type ChatListItem } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
@@ -60,7 +59,7 @@ export function InboxChannelSetupGuide({
  * すぐ押せる行き先を出す。件数はサーバーで数えた物だけ（読めない数は
  * 出さない）。全部片づいた時は片づいたと言う。
  */
-export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueCount, slaEnabled, chats, emails, hasMoreChats = false, hasMoreEmails = false, onOpenTarget }: {
+export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueCount, slaEnabled, chats, emails, onOpenTarget, onOpenOldestUnanswered, openingOldest = false }: {
   /** 未対応の件数。読めなかった時は null（0件と見せない）。 */
   unread: number | null
   /** 期限超過（SLA無しは1時間以上待ち）の件数。読めなかった時は null。 */
@@ -68,11 +67,12 @@ export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueC
   slaEnabled: boolean
   chats: Pick<ChatListItem, 'id' | 'status' | 'lastMessageAt'>[]
   emails: Pick<EmailInboxItem, 'threadId' | 'isUnread' | 'lastMessageAt' | 'lastIncomingAt'>[]
-  /** 左の一覧にまだ読み込んでいない LINE 会話があるか（ボタン名「さらに読み込む」）。 */
   hasMoreChats?: boolean
-  /** 左の一覧にまだ読み込んでいないメールがあるか（ボタン名「メールの続きを読み込む」）。 */
   hasMoreEmails?: boolean
   onOpenTarget: (target: OldestAttentionTarget) => void
+  /** 期限なしの受信箱で、サーバーから最も古い未返信1件を取得して開く。 */
+  onOpenOldestUnanswered?: () => void
+  openingOldest?: boolean
 }) {
   // 一覧に会話がない間は件数を案内せず、未選択時の共通表示にする。
   const hasVisibleRows = chats.length > 0 || emails.length > 0
@@ -84,30 +84,25 @@ export default function InboxEmptyGuide({ unread: unreadCount, overdue: overdueC
   const need = (unread ?? 0) + (overdue ?? 0)
   const unknown = unread === null || overdue === null
   if (need > 0) {
-    // 件数は上の札とまったく同じ出どころ。期限なしの一覧で未読込の続きがある時だけ、
-    // 読み込み済み一覧から古い未返信を開く範囲と、実際の追加読み込みボタン名を案内する。
-    const target = oldestAttentionTarget(chats, emails)
-    const moreActionLabel = [
-      hasMoreChats ? `「${INBOX_LOAD_MORE_LABEL}」` : null,
-      hasMoreEmails ? `「${INBOX_EMAIL_LOAD_MORE_LABEL}」` : null,
-    ].filter((label): label is string => label !== null).join('や')
-    const scopeNote = !slaEnabled && moreActionLabel
-      ? target
-        ? `読み込み済みの会話の中でいちばん古い未返信を開きます。さらに古い未返信は左の一覧で${moreActionLabel}から確認できます。`
-        : `読み込み済みの会話に未返信がありません。左の一覧で${moreActionLabel}を押して確認してください。`
-      : null
+    const useServerOldest = !slaEnabled && Boolean(onOpenOldestUnanswered)
+    const target = useServerOldest ? null : oldestAttentionTarget(chats, emails)
     const summary = parts.join('・')
+    const action = useServerOldest ? (
+      <Button variant="primary" type="button" busy={openingOldest} busyLabel="開いています…" onClick={() => onOpenOldestUnanswered?.()}>
+        いちばん古い会話を開く
+      </Button>
+    ) : target ? (
+      <Button variant="primary" type="button" onClick={() => onOpenTarget(target)}>
+        いちばん古い会話を開く
+      </Button>
+    ) : undefined
     return (
       <ListState
         kind="empty"
         emptyPreset="readonly"
         title="対応が必要な会話があります"
-        description={scopeNote ? (summary ? `${summary}。${scopeNote}` : scopeNote) : summary}
-        action={target ? (
-          <Button variant="primary" type="button" onClick={() => onOpenTarget(target)}>
-            いちばん古い会話を開く
-          </Button>
-        ) : undefined}
+        description={summary}
+        action={action}
       />
     )
   }

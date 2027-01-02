@@ -648,75 +648,17 @@ describe('飲食店向けテストAPI', () => {
     expect(response.status).toBe(400);
   });
 
-  it('不正なチャネルシークレットを接続エラーやログへ含めない', async () => {
+  it('廃止した店舗接続は通信も保存もしない', async () => {
     seedRestaurantFixture();
-    const secret = 'invalid-secret-must-not-leak';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes('/oauth/accessToken')) {
-        return new Response(JSON.stringify({ message: secret }), {
-          status: 401,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response('{}', { status: 500 });
-    }));
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      const response = await request('/api/restaurant-test/stores/connect?account_id=account-1', {
-        name: '新店舗', alias: 'NEW', channelId: '1234567890', channelSecret: secret,
-      });
-      expect(response.status).toBe(400);
-      expect(await response.text()).not.toContain(secret);
-      expect(JSON.stringify([...log.mock.calls, ...warn.mock.calls, ...error.mock.calls])).not.toContain(secret);
-    } finally {
-      log.mockRestore();
-      warn.mockRestore();
-      error.mockRestore();
-    }
-  });
-
-  it('接続確認が成功した場合だけLINEアカウントと店舗をまとめて作成する', async () => {
-    const secret = 'wizard-test-secret';
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/oauth/accessToken')) {
-        return new Response(JSON.stringify({
-          access_token: 'wizard-access-token', expires_in: 2_592_000, token_type: 'Bearer',
-        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      }
-      if (url.includes('/v2/bot/info')) {
-        return new Response(JSON.stringify({ displayName: '新店舗公式LINE', basicId: '@newstore' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      return new Response('{}', { status: 500 });
-    }));
-
-    const response = await request('/api/restaurant-test/stores/connect', {
-      name: '新店舗', alias: 'NEW', channelId: '1234567890', channelSecret: secret,
+    const fetchMock = vi.fn(() => Promise.reject(new Error('Unexpected external request')));
+    vi.stubGlobal('fetch', fetchMock);
+    const before = testDb.raw.prepare('SELECT COUNT(*) AS count FROM line_accounts').get();
+    const response = await request('/api/restaurant-test/stores/connect?account_id=account-1', {
+      name: '新店舗', alias: 'NEW', channelId: '1234567890', channelSecret: 'fixture-secret',
     });
-    expect(response.status).toBe(201);
-    const payload = await response.text();
-    expect(payload).toContain('新店舗公式LINE');
-    expect(payload).not.toContain(secret);
-    expect(payload).not.toContain('wizard-access-token');
-    expect(testDb.raw.prepare("SELECT COUNT(*) AS count FROM rt_stores WHERE code = 'NEW'").get())
-      .toMatchObject({ count: 1 });
-    expect(testDb.raw.prepare("SELECT COUNT(*) AS count FROM line_accounts WHERE channel_id = '1234567890'").get())
-      .toMatchObject({ count: 1 });
-    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM rt_organizations').get())
-      .toMatchObject({ count: 1 });
-    expect(testDb.raw.prepare(`SELECT la.tenant_id AS line_tenant, o.tenant_id AS organization_tenant
-      FROM line_accounts la
-      JOIN rt_stores s ON s.line_account_id = la.id
-      JOIN rt_organizations o ON o.id = s.organization_id
-      WHERE la.channel_id = '1234567890'`).get()).toEqual({
-        line_tenant: '00000000-0000-4000-8000-000000000001',
-        organization_tenant: '00000000-0000-4000-8000-000000000001',
-      });
+    expect(response.status).toBe(410);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(testDb.raw.prepare('SELECT COUNT(*) AS count FROM line_accounts').get()).toEqual(before);
   });
 
   it('LINEアカウントを指定して店舗を作成・編集でき、スタッフは操作できない', async () => {

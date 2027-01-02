@@ -16,7 +16,7 @@ it('振替の対象外では振替先の選択を約束せず、欠席と閉じ�
   expect(screen.getByText('今の欠席は振替の対象外です')).toBeTruthy();
   expect(screen.queryByText(/振替先はこのあと選べます/)).toBeNull();
   expect(screen.getByRole('button', { name: '欠席する' })).toHaveProperty('disabled', false);
-  fireEvent.click(screen.getByRole('button', { name: 'やめる' }));
+  fireEvent.click(screen.getByRole('button', { name: 'キャンセル' }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(api.eventAbsence).not.toHaveBeenCalled();
 });
@@ -64,7 +64,7 @@ it('処理中の連打と閉じるを止め、同じ欠席を一度だけ送る'
   fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
   expect(api.eventAbsence).toHaveBeenCalledTimes(1);
   expect(onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: 'やめる' })).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: 'キャンセル' })).toHaveProperty('disabled', true);
   await act(async () => finish({ credit: null, reason_if_none: 'monthly_cap' }));
   expect(onDone).toHaveBeenCalledTimes(1);
 });

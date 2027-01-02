@@ -57,7 +57,9 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   const [saveError, setSaveError] = useState('')
   const [saveNotice, setSaveNotice] = useState('')
   const [warnings, setWarnings] = useState<string[]>([])
-  /** FRIEND-25: 保存に送った版。応答待ちの間の追記を、保存後の再取得で上書きしない。 */
+  // 読み直しでは、最後に取得した値から変更した欄を保つ。
+  const fieldBaselineRef = useRef<Record<string, string>>({})
+  // 保存の応答待ちに追記された欄は、送信した値と比べて保つ。
   const saveSnapshotRef = useRef<Record<string, string> | null>(null)
 
   const [mileage, setMileage] = useState<MileageSummary | null>(null)
@@ -88,6 +90,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
   }
   const generation = scopeRef.current.generation
   const [renderedScope, setRenderedScope] = useState(scopeRef.current)
+  const loadedGenerationRef = useRef<number | null>(null)
   const savingRef = useRef(false)
   const fieldsReqRef = useRef(0)
   const foldersReqRef = useRef(0)
@@ -113,7 +116,8 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     }
     const requestedAccountId = selectedAccountId
     if (isStale(generation, requestedAccountId)) return
-    setLoading(true)
+    const refreshing = loadedGenerationRef.current === generation
+    if (!refreshing) setLoading(true)
     setError('')
     setFriendMissing(false)
     setLoadForbidden(false)
@@ -122,10 +126,14 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       // PERF-13: 回答本文は初期応答に載せない。総数だけ返る。
       const res = await api.friends.get(friendId, { includeSubmissions: false })
       if (isStale(generation, requestedAccountId)) return
-      if (res.success) setFriend(res.data)
+      if (res.success) { loadedGenerationRef.current = generation; setFriend(res.data) }
       else setError(res.error)
     } catch (err) {
       if (isStale(generation, requestedAccountId)) return
+      if (refreshing && !(err instanceof ApiError && (err.status === 403 || err.status === 404))) {
+        setError('友だちの情報を更新できませんでした。表示と書きかけを残しています。')
+        return
+      }
       setFriend(null)
       if (err instanceof ApiError && err.status === 404) {
         setFriendMissing(true)
@@ -173,8 +181,8 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
       if (res.success) {
         setFields(res.data.items)
         setHiddenPersonalCount(res.data.hiddenPersonalCount)
-        // FRIEND-25: 送った版から変わっていない欄だけ最新の値へ置き換える。
-        const sent = saveSnapshotRef.current
+        // 保存時は送信した値、それ以外は直前に取得した値と比べる。
+        const sent = saveSnapshotRef.current ?? fieldBaselineRef.current
         saveSnapshotRef.current = null
         setValues((prev) => {
           const next: Record<string, string> = {}
@@ -184,6 +192,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
           }
           return next
         })
+        fieldBaselineRef.current = Object.fromEntries(res.data.items.map(f => [f.id, f.value ?? '']))
         setFieldsStatus('ready')
       } else {
         setFieldsStatus('error')
@@ -359,7 +368,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
         setSaveNotice('変更はありません')
         return
       }
-      saveSnapshotRef.current = { ...values }
+      const sentValues = { ...values }
       const res = await api.friendFields.saveForFriend(friendId, changed)
       if (isStale(generation, requestedAccountId)) return
       if (!res.success) {
@@ -367,6 +376,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
         setSaveError(res.error)
         return
       }
+      saveSnapshotRef.current = sentValues
       if (res.warnings?.length) setWarnings(res.warnings)
       setSaveNotice(`${res.data.updated} 件を保存しました`)
       void loadFields()
@@ -394,6 +404,7 @@ export function useFriendDetail(friendId: string, selectedAccountId: string | nu
     setLoading(!!friendId)
     setUpcoming(null)
     setUpcomingStatus('idle')
+    fieldBaselineRef.current = {}
     setFields([])
     setHiddenPersonalCount(0)
     setValues({})

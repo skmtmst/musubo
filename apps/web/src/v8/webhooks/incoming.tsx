@@ -868,7 +868,7 @@ export default function WebhooksIncomingV8() {
                             {item.kind === 'ambiguous' ? 'どれでもない' : '確認した'}
                           </Button>
                         )
-                      ) : <span className={styles.cardNote}>結び付け・確認は統括または管理者に頼んでください。</span>}
+                      ) : <span className={styles.cardNote}>結び付け・確認はオーナーか管理者に頼んでください。</span>}
                     </ActionCell>
                   </Tr>
                   {unmatchedActionError?.id === item.id ? <Tr><Td colSpan={4}>

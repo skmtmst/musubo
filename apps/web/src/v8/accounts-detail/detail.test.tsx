@@ -55,7 +55,7 @@ const errorTextOf = (el: Element) => (el.getAttribute('aria-describedby') ?? '')
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
 const ACCOUNT: AccountDetailView = {
-  id: 'acc-1', channelId: '@nen-test', name: '然-NEN-TEST', loginChannelId: 'login-1', liffId: null, isActive: true,
+  id: 'acc-1', channelId: '@nen-test', name: '見本 テスト店', loginChannelId: 'login-1', liffId: null, isActive: true,
   channelAccessTokenConfigured: true, channelSecretConfigured: true, loginChannelSecretConfigured: true,
   channelAccessTokenLast4: 'x9Qa', channelAccessTokenUpdatedAt: '2026-09-28T01:10:00.000Z',
   channelSecretLast4: null, channelSecretUpdatedAt: null, loginChannelSecretLast4: null, loginChannelSecretUpdatedAt: null,
@@ -399,7 +399,7 @@ describe('LINEアカウントの乗り換え（V8 x2dSNv）', () => {
   it('判断を書き換えると保存の帯が出て、本実行は押せない。閲覧のみには変える操作を出さない', async () => {
     await act(async () => root.render(<AccountHandoverV8 />))
     await settle()
-    expect(document.body.textContent).toContain('乗り換え（然-NEN-TEST → 然-NEN-本店）')
+    expect(document.body.textContent).toContain('乗り換え（見本 テスト店 → 然-NEN-本店）')
     expect(document.body.textContent).toContain('未判断が 1 人残っています（要確認 2 人のうち 1 人を決めた）')
     expect(document.body.textContent).not.toContain('書き換えをまだ保存していません')
     await click(document.querySelector('[aria-label="見本 16の判断"]') as HTMLElement)

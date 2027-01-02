@@ -79,6 +79,12 @@ export function formatClock(value: string | null | undefined): string {
   return p ? `${p.hh}:${p.mm}` : DASH
 }
 
+/** 「12時2分」 */
+export function formatHourMinute(value: string | null | undefined): string {
+  const p = parts(value)
+  return p ? `${Number(p.hh)}時${Number(p.mm)}分` : DASH
+}
+
 /**
  * 詳細の日時（受付・準備完了など）。管理画面共通の書き方に合わせる：
  * 今年は「10月9日 12:02」、別の年は「2025年10月9日 12:02」。

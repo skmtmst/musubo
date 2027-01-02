@@ -978,6 +978,7 @@ export async function enqueueOutgoingWebhookDelivery(
     body: string;
     idempotencyKey: string;
     maxAttempts: number;
+    sourceInteractionId?: string;
     now?: Date;
   },
 ): Promise<OutgoingDeliveryRow | null> {
@@ -988,11 +989,15 @@ export async function enqueueOutgoingWebhookDelivery(
       `INSERT OR IGNORE INTO outgoing_webhook_deliveries
          (id, line_account_id, webhook_id, event_type, body_json, idempotency_key,
           status, attempts, max_attempts, queued_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?
+       WHERE ? IS NULL OR EXISTS (SELECT 1 FROM webhook_interaction_logs source
+         WHERE source.id=? AND source.line_account_id=? AND source.status='failed'
+           AND source.request_body_json=? AND source.request_body_json IS NOT NULL)`,
     )
     .bind(
       id, input.lineAccountId, input.webhookId, input.eventType, input.body,
       input.idempotencyKey, Math.max(1, input.maxAttempts), now, now,
+      input.sourceInteractionId ?? null, input.sourceInteractionId ?? null, input.lineAccountId, input.body,
     )
     .run();
   if (Number(result.meta?.changes ?? 1) !== 1) return null;
@@ -1037,7 +1042,7 @@ export async function claimOutgoingDelivery(
       `UPDATE outgoing_webhook_deliveries
           SET status = 'sending', lease_token = ?, lease_until = ?, updated_at = ?
         WHERE id = ? AND status = ? AND attempts = ? AND updated_at = ?
-          AND COALESCE(json_extract(body_json,'$.redacted'),0)<>1
+          AND COALESCE(json_extract(CASE WHEN json_valid(body_json) THEN body_json ELSE '{}' END,'$.redacted'),0)<>1
           AND (lease_until IS NULL OR lease_until <= ?)
           AND (next_retry_at IS NULL OR julianday(next_retry_at) <= julianday(?))
           AND NOT (COALESCE(error_code,'')='retry_after_exceeds_budget' AND next_retry_at IS NULL)`,

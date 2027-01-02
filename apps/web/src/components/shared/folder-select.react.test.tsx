@@ -125,7 +125,7 @@ describe('名前を入れる（iBuZH）', () => {
     const primary = screen.getByRole('button', { name: '作って選択する' })
     await act(async () => { fireEvent.click(primary) })
     expect((screen.getByRole('button', { name: '作っています…' }) as HTMLButtonElement).disabled).toBe(true)
-    expect((screen.getByRole('button', { name: 'やめる' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: 'キャンセル' }) as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
     expect(onCreate).toHaveBeenCalledTimes(1)
     await act(async () => { resolve({ value: 'f-new', label: '新規' }) })
@@ -182,13 +182,13 @@ describe('名前を入れる（iBuZH）', () => {
     expect(onCreate).not.toHaveBeenCalled()
   })
 
-  it('Esc・［やめる］で一覧へ戻る（閉じない）', async () => {
+  it('Esc・［キャンセル］で一覧へ戻る（閉じない）', async () => {
     await openMenu({ onCreate: vi.fn() })
     await startCreate()
     await act(async () => { fireEvent.keyDown(document, { key: 'Escape' }) })
     expect(screen.getByRole('listbox')).toBeTruthy()
     await startCreate()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'やめる' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
     expect(screen.getByRole('listbox')).toBeTruthy()
   })
 
@@ -416,7 +416,7 @@ it('フォルダ名を破棄するときは確認し、編集を続けるなら�
   const button = await openMenu({ onCreate: vi.fn() })
   const input = await startCreate()
   await act(async () => { fireEvent.change(input, { target: { value: '新しい分類' } }) })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'やめる' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
   expect(screen.getByRole('dialog', { name: '保存していない変更があります' })).toBeTruthy()
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '編集を続ける' })) })
   if (!screen.queryByRole('textbox', { name: '新しいフォルダの名前' })) {
@@ -424,7 +424,7 @@ it('フォルダ名を破棄するときは確認し、編集を続けるなら�
     await startCreate()
   }
   expect((screen.getByRole('textbox', { name: '新しいフォルダの名前' }) as HTMLInputElement).value).toBe('新しい分類')
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'やめる' })) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'キャンセル' })) })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '保存せずに移る' })) })
   if (!createRow()) await act(async () => { fireEvent.click(button) })
   expect((await startCreate()).value).toBe('')

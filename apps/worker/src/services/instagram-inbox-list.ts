@@ -10,6 +10,20 @@ import {
 type Database = Env['Bindings']['DB'];
 type Filters = { accounts: string[]; staffId: string; query: string; unreadOnly: boolean; from?: string; to?: string; messageTypes?: readonly string[] };
 
+function mapInstagramConversationRow(row: Record<string, unknown>) {
+  return {
+    id: String(row.id), channel: 'instagram' as const,
+    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null,
+    friendId: row.sender_id,
+    friendName: formatInstagramSenderName(row.sender_username as string | null, row.sender_name as string | null),
+    friendPictureUrl: normalizeInstagramSenderPictureUrl(row.sender_picture_url as string | null),
+    lineAccountId: row.line_account_id, isAttention: false, operatorId: null, operatorName: null,
+    status: row.unread ? 'unread' : 'resolved', revision: 0, notes: null, lastMessageAt: String(row.received_at),
+    lastMessageContent: row.content, lastMessageDirection: row.direction, lastMessageType: 'text',
+    isUnread: Boolean(row.unread), createdAt: row.received_at, updatedAt: row.received_at,
+  };
+}
+
 // The core LINE inbox remains available when a store disables external integrations.
 // Check only stores with DM history, including sent history left after an inbound expires.
 async function readableAccounts(db: Database, accounts: string[]) {
@@ -29,7 +43,7 @@ const conversations = () => `WITH allowed AS (SELECT value FROM json_each(?)),
     SELECT id,line_account_id,instagram_id,sender_id,${instagramIncomingPreviewSql} AS content,received_at,'incoming' AS direction,NULL AS delivery_status
       FROM instagram_messages WHERE line_account_id IN allowed
     UNION ALL
-    SELECT idempotency_key,line_account_id,instagram_id,sender_id,CASE WHEN status='sent' THEN content ELSE '送信結果の確認が必要です' END,COALESCE(sent_at,created_at),'outgoing',status
+    SELECT idempotency_key,line_account_id,instagram_id,sender_id,CASE WHEN status='sent' THEN content ELSE '送信結果の確認が必要です' END,COALESCE(NULLIF(sent_at,''),created_at),'outgoing',status
       FROM instagram_outbound_messages WHERE line_account_id IN allowed
   ), ranked AS (
     SELECT m.*,
@@ -100,28 +114,33 @@ export async function instagramInboxList(db: Database, options: Filters & {
   if (options.unreadOnly) predicates.push('unread=1');
   if (options.replyOnly) predicates.push('needs_reply=1');
   if (options.beforeAt && options.beforeId) {
+    const cursorTimeSql = `(SELECT ${followTimeSql('boundary.value')} FROM (SELECT ? AS value) boundary)`;
     if (options.unreadFirst && options.beforeUnread !== null) {
-      predicates.push(`(unread,${followTimeSql('received_at')},id) < (?,julianday(?),?)`);
+      predicates.push(`(unread,${followTimeSql('received_at')},id) < (?,${cursorTimeSql},?)`);
       bindings.push(options.beforeUnread);
     } else {
-      predicates.push(`(${followTimeSql('received_at')},id) < (julianday(?),?)`);
+      predicates.push(`(${followTimeSql('received_at')},id) < (${cursorTimeSql},?)`);
     }
     bindings.push(options.beforeAt, options.beforeId);
   }
   const rows = await db.prepare(`${conversations()} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
     ORDER BY ${options.unreadFirst ? 'unread DESC,' : ''} ${followTimeSql('received_at')} DESC,id DESC LIMIT ?`)
     .bind(...bindings, options.limit).all<Record<string, unknown>>();
-  return rows.results.map(row => ({
-    id: String(row.id), channel: 'instagram' as const,
-    instagramId: String(row.instagram_id), instagramUsername: row.instagram_username as string | null,
-    friendId: row.sender_id,
-    friendName: formatInstagramSenderName(row.sender_username, row.sender_name),
-    friendPictureUrl: normalizeInstagramSenderPictureUrl(row.sender_picture_url),
-    lineAccountId: row.line_account_id, isAttention: false, operatorId: null, operatorName: null,
-    status: row.unread ? 'unread' : 'resolved', revision: 0, notes: null, lastMessageAt: String(row.received_at),
-    lastMessageContent: row.content, lastMessageDirection: row.direction, lastMessageType: 'text',
-    isUnread: Boolean(row.unread), createdAt: row.received_at, updatedAt: row.received_at,
-  }));
+  return rows.results.map(mapInstagramConversationRow);
+}
+
+export async function oldestInstagramUnanswered(db: Database, options: Filters) {
+  const accounts = await readableAccounts(db, options.accounts);
+  if (!accounts.length) return null;
+  const bindings: (string | number)[] = [...conversationBinds(accounts, options)];
+  const extra = extraFilters(options);
+  const predicates = ['needs_reply=1', 'received_at IS NOT NULL', `${followTimeSql('received_at')} IS NOT NULL`, ...extra.terms];
+  bindings.push(...extra.binds);
+  if (options.unreadOnly) predicates.push('unread=1');
+  const row = await db.prepare(`${conversations()} SELECT * FROM conversations WHERE ${predicates.join(' AND ')}
+    ORDER BY ${followTimeSql('received_at')} ASC,id ASC LIMIT 1`)
+    .bind(...bindings).first<Record<string, unknown>>();
+  return row ? mapInstagramConversationRow(row) : null;
 }
 
 export async function instagramInboxCounts(db: Database, options: Filters) {

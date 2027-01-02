@@ -22,6 +22,8 @@ import { DateEditor, type DateEditorValue } from './hours-date-editor'
 import { dateLabel, googleTypeFor, hoursText, workspaceDay } from './hours-model'
 import { WEEKDAY_JA, errorMessage } from './format'
 import styles from './hours.module.css'
+import { ApiError } from '@/lib/api/transport/errors'
+import { HoursReviewError, MISSING_WEEKDAYS } from './hours-review-error'
 import { readGuideDraft, writeGuideDraft } from '@/lib/scoped-guide-draft'
 
 export type HoursPanel = { kind:'weekly'; weekday?:HoursWeekday } | {kind:'holiday'} | {kind:'dates'; dates?:string[]; mode?:'dates'|'range'; group?:Array<{date:string;name?:string}>} | {kind:'service'; service?:HoursService} | {kind:'text'}
@@ -31,13 +33,23 @@ type HoursEditorDraft = {
  baseDraft?: HoursWorkspace['draft'];
 }
 
-export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes, onDraft, onReview, onClose, onEditDates, onUnsavedChange, saving, saved, disabled, lockedReason, error, draftKey = null, draftVersion }: { panel:HoursPanel;data:GoogleProfileData;workspace:HoursWorkspace;holidays:Array<{date:string;name:string}>;serviceTypes:Array<{id:string;label:string}>;onUnsavedChange?:(dirty:boolean)=>void;onDraft:(w:HoursWorkspace)=>void;onReview:()=>void;onClose:()=>void;onEditDates:(dates:string[])=>void;saving:boolean;saved:boolean;disabled:boolean;lockedReason?:string;error?:string;draftKey?:string|null;draftVersion?:number }) {
+function parsedValues(draft:HoursWorkspace['draft'],change:GoogleChange):string {
+ if(change.kind==='special_hours'&&Array.isArray(change.after))return JSON.stringify((change.after as Array<{date:string}>).map(day=>draft.days.find(d=>d.date===day.date)??null))
+ if(change.kind==='regular_hours'&&'weekdays' in change.target)return JSON.stringify(change.target.weekdays.map(day=>({periods:draft.weekly?.[day],confirmed:draft.confirmedWeekdays?.includes(day)})))
+ return ''
+}
+
+export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes, onDraft, onReview, onClose, onEditDates, onUnsavedChange, saving, saved, disabled, lockedReason, error, onEditWeekdays, draftKey = null, draftVersion }: { panel:HoursPanel;data:GoogleProfileData;workspace:HoursWorkspace;holidays:Array<{date:string;name:string}>;serviceTypes:Array<{id:string;label:string}>;onUnsavedChange?:(dirty:boolean)=>void;onDraft:(w:HoursWorkspace)=>void;onReview:()=>void;onClose:()=>void;onEditDates:(dates:string[])=>void;saving:boolean;saved:boolean;disabled:boolean;lockedReason?:string;error?:string;onEditWeekdays?:()=>void;draftKey?:string|null;draftVersion?:number }) {
  const panelKey=JSON.stringify(panel)
  const [restored]=useState(()=>{
   const value=readGuideDraft<HoursEditorDraft>(draftKey)
   return value?.version===draftVersion&&value?.panel===panelKey?value:null
  })
  const [base]=useState(()=>restored?.baseDraft?{...structuredClone(workspace),draft:structuredClone(restored.baseDraft)}:structuredClone(workspace))
+ const latestWorkspace=useRef(workspace);latestWorkspace.current=workspace
+ const lastParsed=useRef<{change:GoogleChange;draft:HoursWorkspace['draft']}|null>(null)
+ const manualParsedEdits=useRef(false)
+ useEffect(()=>{if(lastParsed.current)manualParsedEdits.current=parsedValues(workspace.draft,lastParsed.current.change)!==parsedValues(lastParsed.current.draft,lastParsed.current.change)},[workspace])
  const weekly=workspace.draft.weekly??data.profile.regularHours
  const first=panel.kind==='weekly'?(panel.weekday??HOURS_WEEKDAYS.find(d=>weekly[d].length)??'MONDAY'):'MONDAY'
  const [weekdays,setWeekdays]=useState<HoursWeekday[]>(restored?.weekdays??(panel.kind==='weekly'&&panel.weekday?[first]:HOURS_WEEKDAYS.filter(d=>JSON.stringify(weekly[d])===JSON.stringify(weekly[first]))))
@@ -68,7 +80,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
  const draftWeek=(days:HoursWeekday[],periods:OpeningPeriod[],closed:boolean)=>{
   setEditing(true);setWeekdays(days);setWeekPeriods(periods);setWeekClosed(closed)
   const ok=Boolean(days.length)&&(closed||!hoursPeriodsProblem(periods));setValid(ok)
-  if(ok){const w=structuredClone(base.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const confirmedWeekdays=regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...days])];const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);onDraft({...workspace,draft:{...workspace.draft,weekly:unchanged&&data.profile.regularHoursKnown?null:w,confirmedWeekdays,reviewIds:[]}})}
+  if(ok){const current=latestWorkspace.current;const w=structuredClone(current.draft.weekly??data.profile.regularHours);for(const d of days)w[d]=closed?[]:periods;const confirmedWeekdays=regularHoursKnown(data.profile)?[]:[...new Set([...(current.draft.confirmedWeekdays??[]),...days])];const unchanged=JSON.stringify(w)===JSON.stringify(data.profile.regularHours);const next={...current,draft:{...current.draft,weekly:unchanged&&data.profile.regularHoursKnown?null:w,confirmedWeekdays,reviewIds:[]}};latestWorkspace.current=next;onDraft(next)}
  }
  const draftHoliday=(patch:Partial<HolidayHoursRule>)=>{
   setEditing(true);const rule={...workspace.holiday,...patch};const ok=rule.mode!=='custom'||!hoursPeriodsProblem(rule.periods);setValid(ok)
@@ -86,15 +98,18 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
   const ok=next.label.trim().length>0&&next.periods.length>0&&!hoursPeriodsProblem(next.periods)&&(next.sameWeekdays||next.weekdays.length>0);setValid(Boolean(ok))
   if(ok)onDraft({...workspace,services:[...workspace.services.filter(s=>s.id!==next.id),next],draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,...(panel.kind==='service'&&panel.service?.googleTypeId&&panel.service.googleTypeId!==next.googleTypeId?[`remove:${panel.service.googleTypeId}`]:[]),next.id])],reviewIds:[]}})
  }
- const parse=async()=>{
+ const applyParsed=(change:GoogleChange,next:HoursWorkspace)=>{lastParsed.current={change,draft:structuredClone(next.draft)};manualParsedEdits.current=false;onDraft(next)}
+ const [reparseOpen,setReparseOpen]=useState(false)
+ const parse=async(confirmed=false)=>{
   if(!text.trim()||disabled||parsing||parsingRef.current)return
-  const seq=++parseSeqRef.current;parsingRef.current=true;setParsing(true);setParseError('');setQuestion('')
+  if(!confirmed&&manualParsedEdits.current){setReparseOpen(true);return}
+  const seq=++parseSeqRef.current;parsingRef.current=true;setParsing(true);setParsed(null);setValid(false);setParseError('');setQuestion('')
   try{
    const result=await restaurantGoogleApi.proposeHours(data.store.lineAccountId,{source:'text',text:text.trim()})
    if(!aliveRef.current||parseSeqRef.current!==seq)return
    if((result as {success?:boolean}|null)?.success===false)throw new Error((result as {error?:string}).error||'変更案を読み取れませんでした。入力内容は残っています。')
-   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(base.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);onDraft({...workspace,draft:{...workspace.draft,weekly:structuredClone(base.draft.weekly),confirmedWeekdays:base.draft.confirmedWeekdays?[...base.draft.confirmedWeekdays]:undefined,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const nextWeekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)nextWeekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];onDraft({...workspace,draft:{...workspace.draft,days:structuredClone(base.draft.days),weekly:nextWeekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
-  }catch(e){if(aliveRef.current&&parseSeqRef.current===seq)setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}
+   if(result.change){setParsed(result.change);setValid(true);const change=result.change;if(change.kind==='special_hours'){const days=new Map(base.draft.days.map(d=>[d.date,d]));for(const day of change.after as import('@line-crm/shared').OpeningDate[])days.set(day.date,day);applyParsed(change,{...workspace,draft:{...workspace.draft,weekly:structuredClone(base.draft.weekly),confirmedWeekdays:base.draft.confirmedWeekdays?[...base.draft.confirmedWeekdays]:undefined,days:[...days.values()].sort((a,b)=>a.date.localeCompare(b.date)),reviewIds:[]}})}else if(change.kind==='regular_hours'&&'weekdays' in change.target){const nextWeekly=structuredClone(base.draft.weekly??data.profile.regularHours);for(const day of result.weekdays??change.target.weekdays)nextWeekly[day]=(change.after as import('@line-crm/shared').OpeningWeek)[day];applyParsed(change,{...workspace,draft:{...workspace.draft,days:structuredClone(base.draft.days),weekly:nextWeekly,confirmedWeekdays:regularHoursKnown(data.profile)?[]:[...new Set([...(base.draft.confirmedWeekdays??[]),...(result.weekdays??change.target.weekdays)])],reviewIds:[]}})}}else setQuestion(result.question??'変更する日付と時間を入力してください。')
+  }catch(e){if(aliveRef.current&&parseSeqRef.current===seq){if(e instanceof ApiError&&e.status===409&&e.code==='unchanged')setQuestion('Google と同じ時間なので、変更はありません');else setParseError(errorMessage(e,'変更案を読み取れませんでした。入力内容は残っています。'))}}
   finally{if(parseSeqRef.current===seq){parsingRef.current=false;if(aliveRef.current)setParsing(false)}}
  }
  return <><Drawer guideSlot="hours.confirm" open title={title} width="hours" headerIcon={false} heightMode="viewport" dirty={localUnsaved} showDirtyIndicator={false} busy={parsing} onClose={onClose} footer={<div className={styles.panelFooter}><span className={styles.muted} role="status">{saving?'下書きを保存しています…':saved&&(!editing||valid)?'入力内容は保存されています':'入力内容を確認してください'}</span><div className={styles.actions}><Button presentation="hours" size="field" onClick={onClose} disabled={saving}>{panel.kind==='text'?'キャンセル':'閉じる'}</Button><Button presentation="hours" size="field" variant="primary" lockedReason={lockedReason} disabled={disabled||saving||!valid} data-guide-anchor="hours.confirm" onClick={onReview}>変更内容を確認</Button></div></div>}>
@@ -102,7 +117,7 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
   {panel.kind==='weekly'?<>
     <Field optional={false} contentGap={20} labelSize="section" label="同じ営業時間にする曜日"><Weekdays selected={weekdays} disabled={disabled} onChange={days=>{if(weekClosed===null){setWeekdays(days);return}draftWeek(days,weekPeriods,weekClosed)}}/></Field><p className={styles.muted}>曜日は複数選べます。</p>
     <RadioGroup className={styles.radioColumn} label="毎週の営業"><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===false} disabled={disabled} onChange={()=>draftWeek(weekdays,weekPeriods,false)}>営業する</Radio><Radio size="body" rowHeight="comfortable" name="weekly-state" checked={weekClosed===true} disabled={disabled} onChange={()=>draftWeek(weekdays,weekPeriods,true)}>定休日にする</Radio></RadioGroup>
-    {unknownWeekdays?<Notice tone="info">Googleの今の営業時間を確認できません。7曜日すべての営業時間を入れてください。</Notice>:null}
+    {unknownWeekdays&&error!==MISSING_WEEKDAYS?<Notice tone="info">Googleの今の営業時間を確認できません。7曜日すべての営業時間を入れてください。</Notice>:null}
     {weekClosed===false?<><h3>営業時間</h3><PeriodFields value={weekPeriods} disabled={disabled} onChange={p=>draftWeek(weekdays,p,false)}/><p className={styles.muted}>翌日まで営業する場合は「翌0:00」のように選べます。</p></>:null}
     <Notice tone="info" appearance="subtle">{weekdays.map(d=>WEEKDAY_JA[d]).join('・')||'選択した'}曜日を同じ営業時間に変更します。</Notice>
   </>:panel.kind==='holiday'?<>
@@ -121,13 +136,13 @@ export function HoursEditPanel({ panel, data, workspace, holidays, serviceTypes,
     {panel.service?<Button presentation="hours" variant="text" textTone="danger" size="compact" disabled={disabled} lockedReason={lockedReason} onClick={()=>setDeleteOpen(true)}>{service.label}の営業時間を削除する</Button>:null}
   </>:<>
     <p className={styles.editorIntro}>変更したい内容を、そのまま入力できます。</p>
-    <TextArea aria-label="文章で入力" value={text} rows={3} maxLength={500} disabled={disabled||!data.aiAvailable} placeholder="例：12月30日から1月3日まで年末年始のため休業。1月4日から通常どおり営業します。" onChange={e=>{parseSeqRef.current+=1;parsingRef.current=false;setParsing(false);setEditing(true);setText(e.target.value);setParsed(null);setParseError('');setQuestion('');setValid(false)}} action={data.aiAvailable?<Button presentation="hours" variant="text" size="compact" disabled={disabled||!text.trim()} busy={parsing} onMouseDown={event=>event.preventDefault()} onClick={parse}>{parsed?'変更案を作り直す':'変更案を作る'}</Button>:undefined}/>
+    <TextArea aria-label="文章で入力" value={text} rows={3} maxLength={500} disabled={disabled||!data.aiAvailable} placeholder="例：12月30日から1月3日まで年末年始のため休業。1月4日から通常どおり営業します。" onChange={e=>{parseSeqRef.current+=1;parsingRef.current=false;setParsing(false);setEditing(true);setText(e.target.value);setParsed(null);setParseError('');setQuestion('');setValid(false)}} action={data.aiAvailable?<Button presentation="hours" variant="text" size="compact" disabled={disabled||!text.trim()} busy={parsing} onMouseDown={event=>event.preventDefault()} onClick={()=>parse()}>{parsed?'変更案を作り直す':'変更案を作る'}</Button>:undefined}/>
     {!data.aiAvailable?<p className={styles.muted}>文章で入力できる環境ではありません。日付を選んで変更できます。</p>:null}
     {question?<Notice tone="info">{question}</Notice>:null}{parseError?<Notice tone="danger">{parseError}</Notice>:null}
     {parsed?<HoursTextProposal change={parsed} data={data} workspace={workspace} holidays={holidays} onEditDates={onEditDates}/>:null}
   </>}
   {panel.kind==='dates'&&dateValue?.remove?<p className="text-body">通常の営業時間に戻します。</p>:null}
-  {error?<Notice ref={errorRef} tone="danger" role="alert">{error}</Notice>:null}
+  {error?<div ref={errorRef}><HoursReviewError error={error} onEditWeekdays={onEditWeekdays}/></div>:null}
   </div>
- </Drawer><Dialog open={deleteOpen} title={`${service.label}の営業時間を削除しますか？`} description="変更内容を確認してからGoogleに反映します。" confirmLabel="削除する" cancelLabel="キャンセル" onCancel={()=>setDeleteOpen(false)} onConfirm={()=>{onDraft({...workspace,services:workspace.services.filter(s=>s.id!==service.id),draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,service.googleTypeId?`remove:${service.googleTypeId}`:service.id])],reviewIds:[]}});setDeleteOpen(false);onClose()}} /></>
+ </Drawer><Dialog open={reparseOpen} title="文章を読み直しますか？" description="入力済みの欄があります。前の読み取り結果を新しい結果に置き換えます。保存済みの下書きは自動で削除しません。" confirmLabel="読み直す" cancelLabel="キャンセル" onCancel={()=>setReparseOpen(false)} onConfirm={()=>{setReparseOpen(false);void parse(true)}}/><Dialog open={deleteOpen} title={`${service.label}の営業時間を削除しますか？`} description="変更内容を確認してからGoogleに反映します。" confirmLabel="削除する" cancelLabel="キャンセル" onCancel={()=>setDeleteOpen(false)} onConfirm={()=>{onDraft({...workspace,services:workspace.services.filter(s=>s.id!==service.id),draft:{...workspace.draft,serviceIds:[...new Set([...workspace.draft.serviceIds,service.googleTypeId?`remove:${service.googleTypeId}`:service.id])],reviewIds:[]}});setDeleteOpen(false);onClose()}} /></>
 }

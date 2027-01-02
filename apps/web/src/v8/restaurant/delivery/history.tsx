@@ -164,10 +164,14 @@ export default function HistoryBoard({
   onCsv,
 }: HistoryBoardProps) {
   const orders = data?.orders ?? []
-  const pageCount = Math.max(1, Math.ceil(orders.length / perPage))
+  const serverPaged = typeof data?.total === 'number' || typeof data?.offset === 'number'
+  const totalRows = typeof data?.total === 'number' ? data.total : orders.length
+  const pageCount = Math.max(1, Math.ceil(totalRows / perPage))
   const currentPage = Math.min(page, pageCount)
-  const firstIndex = (currentPage - 1) * perPage
-  const visible = orders.slice(firstIndex, firstIndex + perPage)
+  const firstIndex = typeof data?.offset === 'number' ? data.offset : (currentPage - 1) * perPage
+  const visible = !serverPaged && orders.length > perPage
+    ? orders.slice(firstIndex, firstIndex + perPage)
+    : orders.slice(0, perPage)
   const totals = data?.totals ?? null
   const prefix = isToday ? '本日 ' : ''
   const canceled = totals ? totals.canceledCount : null
@@ -280,13 +284,13 @@ export default function HistoryBoard({
             )}
           </tbody></DataTable></Card>
 
-          {orders.length > 0 ? (
+          {visible.length > 0 ? (
             <>
               <Pagination
                 page={currentPage}
                 pageCount={pageCount}
                 onPageChange={onPage}
-                summary={`${prefix}${paginationSummary(orders.length, firstIndex + 1, firstIndex + visible.length)}`}
+                summary={`${prefix}${paginationSummary(totalRows, firstIndex + 1, firstIndex + visible.length)}`}
               />
             </>
           ) : null}

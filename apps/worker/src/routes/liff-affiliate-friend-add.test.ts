@@ -39,7 +39,10 @@ const dbMocks = {
   getPoolAccounts: vi.fn().mockResolvedValue([]),
   jstNow: () => '2026-07-07 00:00:00',
 };
-vi.mock('@line-crm/db', () => dbMocks);
+vi.mock('@line-crm/db', async (importOriginal) => ({
+  ...dbMocks,
+  followTimeSql: (await importOriginal<typeof import('@line-crm/db')>()).followTimeSql,
+}));
 
 const notifyAffiliateFriendAdd = vi.fn().mockResolvedValue(undefined);
 vi.mock('../services/affiliate-notifier.js', () => ({ notifyAffiliateFriendAdd }));

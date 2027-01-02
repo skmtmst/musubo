@@ -681,4 +681,231 @@ describe('店舗共用端末の画面ロック・タブ間同期・編集窓フ�
     })
     expect(countTouchCalls()).toBe(2)
   })
+
+  it('初回オフライン起動・26分無操作後の瞬断タッチ・29分59秒と30分00秒の無操作ロック境界・オフラインロック後の即失効を一貫して守る', async () => {
+    vi.useFakeTimers()
+    const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+    vi.setSystemTime(new Date(baseMs))
+    localStorage.removeItem('lh_store_device_revoke_target')
+
+    let online = false
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => online,
+    })
+
+    const calls: string[] = []
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      calls.push(url)
+      if (!online) throw new TypeError('offline')
+      return new Response(
+        JSON.stringify({ success: true, data: { sessionTarget: 'd'.repeat(64) } }),
+        { status: 200 },
+      )
+    })
+    vi.stubGlobal('fetch', fetchSpy)
+    const touchCalls = () => calls.filter((u) => u.includes('/api/auth/session?touch=1'))
+    const logoutCalls = () => calls.filter((u) => u.includes('/api/auth/logout?sessionTarget=' + 'd'.repeat(64)))
+
+    const { container } = render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">予約を確認</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+
+    // 初回マウント時はオフラインのため照合値はまだ取得できていないが、オンライン復帰で自動補完される
+    expect(localStorage.getItem('lh_store_device_revoke_target')).toBeNull()
+    online = true
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await Promise.resolve()
+    })
+    expect(localStorage.getItem('lh_store_device_revoke_target')).toBe('d'.repeat(64))
+
+    // t=0: 最初の操作で touch=1 が1回送られる
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '予約を確認' }))
+    })
+    expect(touchCalls()).toHaveLength(1)
+
+    // t=26分: 26分無操作の直後に触った瞬間、Wi-Fi が一瞬オフラインだったケース
+    await act(async () => {
+      vi.advanceTimersByTime(26 * 60_000)
+    })
+    online = false
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '予約を確認' }))
+    })
+    expect(touchCalls()).toHaveLength(1)
+
+    // 2秒後（t=26分02秒）にオンラインへ戻ると、5分後を待たず即座に elapsedMs=2000 で1回だけ通知される
+    await act(async () => {
+      vi.advanceTimersByTime(2_000)
+      online = true
+      window.dispatchEvent(new Event('online'))
+      await Promise.resolve()
+    })
+    expect(touchCalls()).toHaveLength(2)
+    expect(touchCalls()[1]).toContain('elapsedMs=2000')
+
+    // 最後の人間操作（t=26分00秒）から 29分59秒後（t=55分59秒）ではロックしない
+    await act(async () => {
+      vi.advanceTimersByTime(29 * 60_000 + 57_000)
+    })
+    expect(container.querySelector('[data-store-device-locked="true"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '予約を確認' })).not.toBeNull()
+
+    // オフラインのまま最後の1秒（合計30分00秒＝t=56分00秒）に達した瞬間、必ず無操作ロックが効き中身が消える
+    online = false
+    await act(async () => {
+      vi.advanceTimersByTime(1_000)
+    })
+    expect(container.querySelector('[data-store-device-locked="true"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '予約を確認' })).toBeNull()
+
+    // 通信が戻った瞬間に保持済みの sessionTarget で即座にサーバーセッションも失効させる
+    online = true
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(logoutCalls().length).toBeGreaterThanOrEqual(1)
+    expect(touchCalls()).toHaveLength(2)
+  })
+
+  it('スリープ復帰・時計巻き戻し・初回から通信断のまま30分無操作ロック→復帰の各境界で安全にロックし touch=1 を漏らさない', async () => {
+    vi.useFakeTimers()
+    const baseMs = Date.parse('2026-10-01T09:00:00.000Z')
+    vi.setSystemTime(new Date(baseMs))
+
+    // (1) 時計巻き戻し: t=0 で操作後、実時間20分経過した時点で壁時計を15分戻しても、さらに実時間10分（計30分）で必ずロックする
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 })))
+    const view1 = render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">台帳ボタン1</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '台帳ボタン1' }))
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(20 * 60_000)
+    })
+    // 端末の時計が15分過去へ巻き戻る（壁時計上はまだ5分しか経っていないように見える）
+    vi.setSystemTime(new Date(baseMs + 5 * 60_000))
+    await act(async () => {
+      vi.advanceTimersByTime(10 * 60_000)
+    })
+    expect(view1.container.querySelector('[data-store-device-locked="true"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '台帳ボタン1' })).toBeNull()
+    view1.unmount()
+
+    // (2) スリープ復帰: JSタイマーが止まったまま壁時計だけ35分進み visibilitychange / focus が発火したら即ロックし touch=1 を送らない
+    cleanup()
+    localStorage.clear()
+    clearStoreDeviceOperatorAndLock()
+    resetStoreDeviceServerTouchStateForTest()
+    localStorage.setItem('lh_staff_permissions', JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]))
+    localStorage.setItem('lh_store_device_revoke_target', 'e'.repeat(64))
+    const sleepBase = Date.parse('2026-10-01T11:00:00.000Z')
+    vi.setSystemTime(new Date(sleepBase))
+
+    const sleepCalls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      sleepCalls.push(String(input))
+      return new Response(
+        JSON.stringify({ success: true, data: { sessionTarget: 'e'.repeat(64) } }),
+        { status: 200 },
+      )
+    }))
+
+    const view2 = render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">台帳ボタン2</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    // スリープ突入: タイマーを進めずシステム時刻だけ35分先へジャンプして復帰イベント発火
+    vi.setSystemTime(new Date(sleepBase + 35 * 60_000))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(view2.container.querySelector('[data-store-device-locked="true"]')).not.toBeNull()
+    expect(sleepCalls.filter((u) => u.includes('touch=1'))).toHaveLength(0)
+    expect(sleepCalls.some((u) => u.includes('/api/auth/logout?sessionTarget=' + 'e'.repeat(64)))).toBe(true)
+    view2.unmount()
+
+    // (3) 初回起動からずっとオフラインのまま30分ロックまで到達し、その後に通信が復旧した場合
+    cleanup()
+    localStorage.clear()
+    clearStoreDeviceOperatorAndLock()
+    resetStoreDeviceServerTouchStateForTest()
+    localStorage.setItem('lh_staff_permissions', JSON.stringify(['/restaurant-test/reservations', STORE_DEVICE_PERMISSION_KEY]))
+    const offlineBase = Date.parse('2026-10-01T13:00:00.000Z')
+    vi.setSystemTime(new Date(offlineBase))
+
+    let online = false
+    Object.defineProperty(window.navigator, 'onLine', {
+      configurable: true,
+      get: () => online,
+    })
+    let sessionStatus = 401
+    const offlineCalls: Array<{ url: string; method: string }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      offlineCalls.push({ url, method: init?.method ?? 'GET' })
+      if (!online) throw new TypeError('offline')
+      if (url.endsWith('/api/auth/session')) {
+        return sessionStatus === 401
+          ? new Response('{}', { status: 401 })
+          : new Response(JSON.stringify({ success: true, data: { sessionTarget: 'f'.repeat(64) } }), { status: 200 })
+      }
+      return new Response('{}', { status: 200 })
+    }))
+
+    const view3 = render(
+      <StoreDeviceChromeProvider>
+        <StoreDeviceShell idleTimeoutMs={30 * 60_000}>
+          <button type="button">台帳ボタン3</button>
+        </StoreDeviceShell>
+      </StoreDeviceChromeProvider>,
+    )
+    // 初回からオフラインのため sessionTarget は未取得
+    expect(localStorage.getItem('lh_store_device_revoke_target')).toBeNull()
+    // オフライン中に一度操作したあと、オフラインのまま30分経過してロックへ入る
+    await act(async () => {
+      fireEvent.pointerDown(screen.getByRole('button', { name: '台帳ボタン3' }))
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(30 * 60_000)
+    })
+    expect(view3.container.querySelector('[data-store-device-locked="true"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '台帳ボタン3' })).toBeNull()
+    expect(screen.getByText(/ログアウトの完了を待っています/)).toBeTruthy()
+    expect(offlineCalls.filter((c) => c.url.includes('touch=1'))).toHaveLength(0)
+
+    // 通信復帰時にサーバー側セッションも既に30分失効済み（401）なら、照合なしPOSTを送らず待機表示を解除する
+    online = true
+    sessionStatus = 401
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.queryByText(/ログアウトの完了を待っています/)).toBeNull()
+    expect(offlineCalls.filter((c) => c.method === 'POST')).toHaveLength(0)
+    expect(offlineCalls.filter((c) => c.url.includes('touch=1'))).toHaveLength(0)
+    view3.unmount()
+  })
 })

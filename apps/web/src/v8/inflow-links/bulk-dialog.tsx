@@ -172,7 +172,7 @@ export default function BulkRoutesDialog({
               </ul>
               {result.failed.every((entry) => entry.error === 'この操作を行う権限がありません') ? (
                 <p className="text-ink-faint text-xs leading-5">
-                  すべて権限で止められました。統括または管理者に依頼してください。
+                  すべて権限で止められました。オーナーまたは管理者に依頼してください。
                 </p>
               ) : null}
               {result.failed.some((entry) => entry.error === CONFLICTED) ? (

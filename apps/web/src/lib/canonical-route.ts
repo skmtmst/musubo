@@ -1,7 +1,7 @@
 import { entryRulePathFor } from './entry-rule-paths'
 
 /** ブックマーク互換の入口。権限・アカウント・業種による振分けは含めない。 */
-export type LegacyRoutePath = '/conversions' | '/affiliate-offers' | '/settings/features' | '/auto-replies/publish' | '/restaurant-test' | '/restaurant-test/stores' | '/ops'
+export type LegacyRoutePath = '/conversions' | '/affiliate-offers' | '/settings/features' | '/auto-replies/publish' | '/restaurant-test' | '/restaurant-test/stores' | '/ops' | '/restaurant-test/stores/new'
 const affiliateTabs = new Set(['affiliates', 'offers', 'approvals', 'payment', 'points', 'report'])
 const fixedTargets = new Map<string, string>([
   ['/affiliate-offers', '/affiliates'],
@@ -9,6 +9,7 @@ const fixedTargets = new Map<string, string>([
   ['/auto-replies/publish', '/auto-replies/edit'],
   ['/restaurant-test', '/hq'],
   ['/restaurant-test/stores', '/hq'],
+  ['/restaurant-test/stores/new', '/accounts/new'],
   ['/ops', '/ops/tenants'],
 ])
 
@@ -17,6 +18,7 @@ export function legacyRouteDestination(pathname: string, search?: string): strin
 export function legacyRouteDestination(pathname: string, search = ''): string | null {
   const target = pathname === '/conversions' ? '/affiliates' : fixedTargets.get(pathname)
   if (!target) return null
+  if (pathname === '/restaurant-test/stores/new') return target
   const params = new URLSearchParams(search)
   if (pathname === '/conversions') {
     const tab = params.get('tab')

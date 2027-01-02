@@ -50,9 +50,9 @@ describe('開き先がない（TargetMissing）', () => {
 
   it('見つからないときだけ、アカウント名を添えられる', () => {
     const withAccount = renderToStaticMarkup(
-      <TargetMissing kind="not-found" title="t" description="削除されたかもしれません。" accountName="然-NEN-TEST" />,
+      <TargetMissing kind="not-found" title="t" description="削除されたかもしれません。" accountName="見本 テスト店" />,
     )
-    expect(withAccount).toContain('いまの LINE アカウントは「然-NEN-TEST」です。')
+    expect(withAccount).toContain('いまの LINE アカウントは「見本 テスト店」です。')
     // 渡さなければ出さない。
     expect(
       renderToStaticMarkup(<TargetMissing kind="not-found" title="t" description="d" />),
@@ -60,7 +60,7 @@ describe('開き先がない（TargetMissing）', () => {
     // 未指定・読み込めないでは出さない。
     expect(
       renderToStaticMarkup(
-        <TargetMissing kind="unspecified" title="t" description="d" accountName="然-NEN-TEST" />,
+        <TargetMissing kind="unspecified" title="t" description="d" accountName="見本 テスト店" />,
       ),
     ).not.toContain('いまの LINE アカウントは')
   })

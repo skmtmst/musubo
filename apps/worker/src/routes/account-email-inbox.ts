@@ -48,13 +48,13 @@ accountEmailInbox.get('/inbox', async (c) => {
       `SELECT 'email:'||t.id AS id,t.id AS threadId,'email' AS channel,c.account_id AS accountId,c.id AS connectionId,
       coalesce(nullif(t.customer_name,''),t.customer_email) AS customerName,t.customer_email AS customerIdentifier,
       t.subject,t.status,t.revision,NULL AS assignedStaffId,NULL AS assignedStaffName,
-      t.last_message_at AS lastMessageAt,${lastIncomingAt} AS lastIncomingAt,NULL AS lastOutgoingAt,${REPLY_COLUMNS},
-      ${unread} AS isUnread, (SELECT substr(body_text,1,300) FROM account_email_messages WHERE id=${newest}) AS preview
+      t.last_message_at AS lastMessageAt,${lastIncomingAt()} AS lastIncomingAt,NULL AS lastOutgoingAt,${REPLY_COLUMNS},
+      ${unread()} AS isUnread, (SELECT substr(body_text,1,300) FROM account_email_messages WHERE id=${newest()}) AS preview
       ${filter.sql}${cursorSql} ORDER BY ${order} LIMIT ? OFFSET ?`,
     ).bind(...binds, ...cursorBinds, oldestFirst ? limit+1 : limit, oldestFirst ? 0 : offset),
     c.env.DB.prepare(
-      `SELECT COUNT(*) AS total,COUNT(CASE WHEN ${unread} THEN 1 END) AS unread,
-      MIN(${lastIncomingAt}) AS oldest ${filter.sql}`,
+      `SELECT COUNT(*) AS total,COUNT(CASE WHEN ${unread()} THEN 1 END) AS unread,
+      MIN(${lastIncomingAt()}) AS oldest ${filter.sql}`,
     ).bind(...binds),
   ]);
   const count = counts.results[0];
@@ -100,7 +100,7 @@ accountEmailInbox.get('/threads/:id', async (c) => {
     db
       .prepare(
         `SELECT t.id,c.id AS connection_id,t.customer_email,t.customer_name,t.subject,t.status,t.revision,
-      NULL AS assigned_staff_id,NULL AS notes,t.last_message_at,${lastIncomingAt} AS last_incoming_at,
+      NULL AS assigned_staff_id,NULL AS notes,t.last_message_at,${lastIncomingAt()} AS last_incoming_at,
       NULL AS last_outgoing_at,NULL AS resolved_at,${REPLY_COLUMNS} ${threadScope}`,
       )
       .bind(account, id),
@@ -277,7 +277,7 @@ async function markRead(c: Context<Env>) {
   const id = c.req.param('id');
   const result = await c.env.DB.prepare(
     `INSERT INTO account_email_reads(thread_id,staff_id,last_message_id)
-      SELECT t.id,?,${latest} ${threads} WHERE ${visible} ${id ? 'AND t.id=?' : ''}
+      SELECT t.id,?,${latest()} ${threads} WHERE ${visible} ${id ? 'AND t.id=?' : ''}
       ON CONFLICT(thread_id,staff_id) DO UPDATE SET last_message_id=excluded.last_message_id`,
   )
     .bind(c.get('staff').id, c.req.param('accountId'), ...(id ? [id] : []))

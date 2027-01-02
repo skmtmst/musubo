@@ -2,12 +2,12 @@
 import { useLayoutEffect } from 'react'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-const net = vi.hoisted(() => ({ fields: vi.fn(), save: vi.fn() }))
+const net = vi.hoisted(() => ({ fields: vi.fn(), save: vi.fn(), friendGet: vi.fn() }))
 vi.mock('@/lib/api', async (original) => {
   const actual = await original<typeof import('@/lib/api')>()
   const empty = async () => ({ success: true, data: {} })
   return { ...actual, api: { ...actual.api,
-    friends: { ...actual.api.friends, get: async (id: string) => ({ success: true, data: { id } }), upcoming: empty, mileage: empty, richMenu: empty },
+    friends: { ...actual.api.friends, get: net.friendGet, upcoming: empty, mileage: empty, richMenu: empty },
     friendFields: { ...actual.api.friendFields, forFriend: net.fields, saveForFriend: net.save },
     folders: { list: async () => ({ success: true, data: [] }) },
   } }
@@ -16,7 +16,7 @@ import { useFriendDetail } from './use-friend-detail'
 const reply = (value: string) => ({ success: true, data: { items: [{ id: 'name', value }], hiddenPersonalCount: 0 } })
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason: unknown) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const flush = async () => { for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve() }) }
-beforeEach(() => { vi.clearAllMocks(); net.fields.mockImplementation(async (id: string) => reply(id)); net.save.mockResolvedValue({ success: true, data: { updated: 1 } }) })
+beforeEach(() => { vi.clearAllMocks(); net.friendGet.mockImplementation(async (id: string) => ({ success: true, data: { id } })); net.fields.mockImplementation(async (id: string) => reply(id)); net.save.mockResolvedValue({ success: true, data: { updated: 1 } }) })
 afterEach(cleanup)
 function mount() { return renderHook(({ id, account }) => useFriendDetail(id, account, 'info'), { initialProps: { id: 'A', account: 'account-1' } }) }
 it.each(['success', 'failure', 'throw'] as const)('WEB-124: Aの保存の%sがBの情報・通知・保存待ちへ混ざらない', async (outcome) => {
@@ -125,3 +125,23 @@ it('WEB-124: 切り替え直後の描画にも前の人の情報を出さず保�
   expect(seen.filter((item) => item.id === 'B').some((item) => item.value === 'A edited' || item.friend === 'A')).toBe(false)
   expect(net.save).not.toHaveBeenCalled()
  })
+
+it('友だち詳細の読み直しで情報欄の書きかけと表示を保持する', async () => {
+  const view = mount(); await flush()
+  act(() => view.result.current.setValues({ name: '書きかけ' }))
+  await act(async () => { await view.result.current.loadFriend() })
+  expect(view.result.current.loading).toBe(false)
+  expect(view.result.current.friend?.id).toBe('A')
+  expect(view.result.current.values.name).toBe('書きかけ')
+})
+
+it('友だちの読み直しに失敗しても情報欄と友だちを保持する', async () => {
+  const view = mount(); await flush()
+  act(() => view.result.current.setValues({ name: '書きかけ' }))
+  net.friendGet.mockRejectedValueOnce(new Error('offline'))
+  await act(async () => { await view.result.current.loadFriend() })
+  expect(view.result.current.friend?.id).toBe('A')
+  expect(view.result.current.values.name).toBe('書きかけ')
+  expect(view.result.current.loading).toBe(false)
+  expect(view.result.current.error).toContain('更新できませんでした')
+})

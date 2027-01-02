@@ -130,7 +130,7 @@ beforeEach(() => {
   handoversCancel.mockReset().mockResolvedValue({ success: true, data: {} })
   handoversRollback.mockReset().mockResolvedValue({ success: true, data: { restoredCount: 1 } })
 
-  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '然-NEN-TEST' } })
+  lineAccountsGet.mockResolvedValue({ success: true, data: { id: 'acc-1', name: '見本 テスト店' } })
   lineAccountsList.mockResolvedValue({ success: true, data: [{ id: 'acc-2', name: '然-NEN-本店' }] })
   staffMe.mockResolvedValue({ success: true, data: { role: 'owner' } })
   handoversListForAccount.mockResolvedValue({ success: true, data: [{ id: 'h1' }] })
@@ -162,7 +162,7 @@ it('本実行の前に移し元と移し先と環境を確認できる', async (
   await act(async () => { button?.click() })
   const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')
   expect(dialog?.textContent).toContain('移し元のLINEアカウント')
-  expect(dialog?.textContent).toContain('然-NEN-TEST')
+  expect(dialog?.textContent).toContain('見本 テスト店')
   expect(dialog?.textContent).toContain('移し先のLINEアカウント')
   expect(dialog?.textContent).toContain('然-NEN-本店')
   expect(dialog?.textContent).toContain('検証環境')

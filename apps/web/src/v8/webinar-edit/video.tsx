@@ -574,7 +574,7 @@ function SessionRow({ webinarId, at, readOnly, editing, onEdit, inFlightSaves, m
         <StatusBadge tone={session?.state === 'full' ? 'warning' : session?.state === 'open' ? 'info' : 'neutral'}>{sessionText(session, failed)}</StatusBadge>
       </span>
       {menu(() => { setInput(session?.capacity == null ? '' : String(session.capacity)); setError(''); setCapError(''); onEdit(true) })}
-      {editing ? <Button size="compact" disabled={saving} onClick={() => { onEdit(false); setError(''); setCapError('') }}>やめる</Button> : null}
+      {editing ? <Button size="compact" data-overlay-close="false" disabled={saving} onClick={() => { onEdit(false); setError(''); setCapError('') }}>キャンセル</Button> : null}
       {capError ? <span id={`${capId}-error`} className={styles.rowError} role="alert">{capError}</span> : error ? <span className={styles.rowError} role="alert">{error}</span> : null}
       {failed ? <Button size="compact" onClick={reload}>もう一度読み込む</Button> : null}
     </div></SaveErrorScope>

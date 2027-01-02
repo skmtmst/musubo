@@ -60,7 +60,7 @@ vi.mock('next/link', () => ({
 
 vi.mock('@/contexts/account-context', () => ({
   useAccount: () => ({
-    accounts: [{ id: 'acc-1', name: '然-NEN-TEST' }],
+    accounts: [{ id: 'acc-1', name: '見本 テスト店' }],
     selectedAccountId: mocks.accountId, selectedAccount: null, loading: false,
   }),
 }))

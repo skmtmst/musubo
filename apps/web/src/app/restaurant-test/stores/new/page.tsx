@@ -1,7 +1,5 @@
-'use client'
-
-import StoreNewV8 from '@/v8/restaurant/store-new/store-new'
+import LegacyRoute from '@/components/shell/legacy-route'
 
 export default function NewRestaurantStorePage() {
-  return <StoreNewV8 />
+  return <LegacyRoute from="/restaurant-test/stores/new" />
 }
