@@ -95,6 +95,11 @@
   width: var(--tpl-e49-col-result-state);
 }
 
+/* 「送る・外す」の札が入る幅。作る画面の確かめの表と同じ。 */
+.colSend {
+  width: var(--tpl-e49-col-send);
+}
+
 .colMenu {
   width: var(--tpl-e49-col-menu);
 }
@@ -151,11 +156,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 店ごとの失敗の理由。表の下に1行ずつ。 */
 /* 右の列（配信した設定）と並ぶので、狭い板（1280 など）では数・状態の列の幅を決めず、店の名前の列と分け合う。 */
 @container v8-page (max-width: 1099px) {
   .colNum,
   .colFail,
+  .colSend,
   .colMetric,
   .colState {
     width: auto;
