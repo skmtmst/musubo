@@ -600,7 +600,7 @@ describe('test-apply', () => {
       data: { linked: boolean; linkGuidance: string | null; destination: unknown };
     };
     expect(body.data.linked).toBe(false);
-    expect(body.data.linkGuidance).toContain('LINE連携');
+    expect(body.data.linkGuidance).toContain('ユーザー管理');
     // 未連携では宛先を出さない
     expect(body.data.destination).toBeNull();
   });

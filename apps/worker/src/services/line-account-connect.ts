@@ -224,6 +224,7 @@ export async function prepareLineConnection(input: {
         description: 'musubo',
         scope: ['openid', 'profile', 'chat_message.write'],
         botPrompt: 'aggressive',
+        features: { qrCode: true },
       }),
     });
     const created = createLiff?.ok ? await readJson<{ liffId?: string }>(createLiff) : null;
@@ -241,6 +242,7 @@ export async function prepareLineConnection(input: {
       description: 'musubo',
       scope: ['openid', 'profile', 'chat_message.write'],
       botPrompt: 'aggressive',
+      features: { qrCode: true },
     }),
   });
   if (!updateLiff?.ok) {
@@ -256,6 +258,31 @@ export async function prepareLineConnection(input: {
     liffId,
     webhook,
   };
+}
+
+/**
+ * LINE の中の画面で QR コードを読めるようにする（LINE 側の「QRコードの読み取り」をオン）。
+ * 読み取りは画面の大きさが「全画面」の時だけ使えるので、違う大きさなら、接続した時と同じ全画面にそろえる。ほかの設定には触れない。
+ * できなければ false（お客さまの画面にボタンが出ないだけで、今までどおりカメラで読める）。
+ */
+export async function enableLiffQrReader(input: { loginChannelId: string; loginChannelSecret: string; liffId: string }): Promise<boolean> {
+  let token: string;
+  try {
+    token = (await issueLineAccessToken(input.loginChannelId, input.loginChannelSecret)).access_token;
+  } catch {
+    return false;
+  }
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  const listed = await lineFetch('https://api.line.me/liff/v1/apps', { headers });
+  const apps = listed?.ok ? (await readJson<{ apps?: Array<{ liffId?: string; view?: { type?: string; url?: string } }> }>(listed))?.apps : null;
+  const view = apps?.find((app) => app.liffId === input.liffId)?.view;
+  if (!view?.url) return false;
+  const response = await lineFetch(`https://api.line.me/liff/v1/apps/${encodeURIComponent(input.liffId)}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ ...(view.type === 'full' ? {} : { view: { type: 'full', url: view.url } }), features: { qrCode: true } }),
+  });
+  return response?.ok === true;
 }
 
 export const lineConnectStep = step;

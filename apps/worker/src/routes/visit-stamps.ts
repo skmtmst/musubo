@@ -29,7 +29,8 @@ import {
   buildStoreDeviceMutationAuditStatement,
   requireStoreDeviceOperatorForLineAccountIfDevice,
 } from '../services/store-device-operator.js';
-import { getStaffById } from '@line-crm/db';
+import { getAccountSetting, getLineAccountById, getStaffById, setAccountSetting } from '@line-crm/db';
+import { enableLiffQrReader } from '../services/line-account-connect.js';
 import { StampError, stampId, stampCard, readStampCard, saveStampCard, stampWallet, inspectStampWallet, stampEntries, grantStamps, reverseStampEntry,
   setStampPin, stampPinStatuses, revokeStampWallet, currentStampTier, currentStampTierCardId, stampTierPassed, stampFriend, offerStampReward, useStampReward, applyPaperStamps, getStampVisit, reconcileStampVisit, stampCardLocked, ensureMilestoneSlotCount, switchStampProgramToMilestone, upstreamLegacySwitchStatements } from '../services/visit-stamps.js';
 
@@ -61,6 +62,16 @@ visitStamps.use('/api/visit-stamps/*',requireRole('owner','admin','staff'));
 visitStamps.use('/api/visit-stamps/*',async(c,next)=>{tenant(c);if(!['GET','HEAD','OPTIONS'].includes(c.req.method)){if(c.get('staff')?.readOnly)throw new StampError('閲覧のみの権限です',403);}await next();});
 visitStamps.get('/api/visit-stamps/notification-settings',async c=>c.json({success:true,data:await stampNotifySettings(dbFor(c.env),await account(c,c.req.query('accountId')))}));
 visitStamps.put('/api/visit-stamps/notification-settings',requireRole('owner','admin'),inputJsonBoundary(),async c=>{const b=await body(c);return c.json({success:true,data:await saveStampNotifySettings(dbFor(c.env),await account(c,b.accountId),b)});});
+/** 読み取りをオンにした LIFF の番号。LIFF を替えた時は、もう一度オンにする。 */
+const QR_READER_KEY='visit_stamp_qr_reader_full';
+visitStamps.post('/api/visit-stamps/qr-reader',requireRole('owner','admin'),inputJsonBoundary(),async c=>{
+  const db=dbFor(c.env),id=await account(c,(await body(c)).accountId),shop=await getLineAccountById(db,id);
+  if(!shop?.liff_id||!shop.login_channel_id||!shop.login_channel_secret)return c.json({success:true,data:{enabled:false}});
+  if(await getAccountSetting(db,id,QR_READER_KEY)===shop.liff_id)return c.json({success:true,data:{enabled:true}});
+  const enabled=await enableLiffQrReader({loginChannelId:shop.login_channel_id,loginChannelSecret:shop.login_channel_secret,liffId:shop.liff_id});
+  if(enabled)await setAccountSetting(db,id,QR_READER_KEY,shop.liff_id);
+  return c.json({success:true,data:{enabled}});
+});
 visitStamps.get('/api/visit-stamps/cards',async c=>{
   const milestoneEnabled=c.env.VISIT_STAMP_MILESTONE_ENABLED==='true';
   const scope=await getVisibleLineAccountScope(dbFor(c.env),c.get('staff'));

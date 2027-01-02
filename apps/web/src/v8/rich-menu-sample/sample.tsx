@@ -84,7 +84,7 @@ export default function RichMenuSampleV8() {
       : <Button href={hrefOf(feature)}>決まりを入れる</Button>
   }
   const currentMenu = savedMenu?.accountId === selectedAccountId && savedMenu.style === style ? savedMenu : null
-  const editHref = currentMenu?.targetId ? `/rich-menus/edit?id=${encodeURIComponent(currentMenu.targetId)}` : null
+  const editHref = currentMenu?.targetId ? `/rich-menus/edit?id=${encodeURIComponent(currentMenu.targetId)}&step=shape` : null
   /* 行の「…」は、変更先か未設定の行があるときだけ出る。出ないときは「…」の案内も出さない。 */
   const rowMenus = canEdit && (Boolean(editHref) || openIndexes.length > 0)
   const title = currentMenu?.name ?? (style ? `${styleLabel(style)}の見本` : 'リッチメニューの見本')

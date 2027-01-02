@@ -5,6 +5,7 @@ import { describeApiFailure } from '@/components/shared/api-error-message'
 import type { ReactNode } from 'react'
 import Chip, { type ChipTone } from '@/components/shared/chip'
 import { ApiError } from '@/lib/api'
+import { isStepUpRequired } from '@/lib/api/transport/errors'
 import { formatListDay, formatListTimestamp } from '@/lib/format'
 
 /**
@@ -144,6 +145,7 @@ export function tenantDetailHref(id: string): string {
 /** 5xx は本文の文言が画面へ渡らない（`extractApiErrorMessage`）ので、状態コードから言い換える。 */
 export function opsErrorMessage(error: ApiError): string {
   if (japaneseDetailOf(error)) return japaneseDetailOf(error)
+  if (isStepUpRequired(error)) return '本人確認が済んでいないので、まだ実行していません。もう一度お試しください'
   if (error.status === 503) return 'この機能はいまの環境では使えません（設定が未完了です）'
   if (error.status === 504) return '処理が時間内に終わりませんでした。手で進めるか、少し待ってからもう一度お試しください'
   if (error.status === 502) return '外部の処理に失敗しました。少し待ってからもう一度お試しください'

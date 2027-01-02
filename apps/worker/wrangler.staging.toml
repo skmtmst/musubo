@@ -64,10 +64,10 @@ max_batch_timeout = 5
 max_retries = 5
 retry_delay = 60
 
-# お問い合わせの返信を送る口。差出人にできるのは、この検証のアドレスだけ。
+# musubo のメールを送る口。差出人にできるのは、検証用の2つのアドレスだけ。
 [[send_email]]
 name = "EMAIL"
-allowed_sender_addresses = ["contact-stg@musubo.jp"]
+allowed_sender_addresses = ["contact-stg@musubo.jp", "notice-stg@musubo.jp"]
 
 [[workflows]]
 binding = "BANNER_GENERATION_WORKFLOW"
@@ -81,8 +81,8 @@ crons = ["2-57/5 * * * *", "*/2 * * * *", "3-58/5 * * * *"]
 HQ_MEDIA_PURGE_ENABLED = "false"
 HQ_MEDIA_PURGE_D1_PLAN = "free"
 DEPLOY_ENV = "staging"
-STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vazw5NlIbx7p4p"
-STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_VazxwxtpbbwBs8"
+STRIPE_PRODUCT_MUSUBO_CORE = "prod_Vti5tWv0Sr2WOy"
+STRIPE_PRODUCT_MUSUBO_OPTIONS = "prod_Vti6nTySJ9TK27"
 # Q-75 is opened deliberately by the staging operator; enabling it forces the outbound stop.
 STAGING_QA_ENABLED = "false"
 STAGING_QA_OUTBOUND_DISABLED = "false"
@@ -129,6 +129,8 @@ SUPPORT_INBOUND_EMAIL = "test-shed@stg.nen-petfood.com"
 # 契約前の方のお問い合わせ。検証のアドレスは本番（contact@musubo.jp）と分ける。
 # 受け取るには、Cloudflare のメールの受信の設定で、このアドレスの行き先を検証の Worker にする。
 INQUIRY_EMAIL = "contact-stg@musubo.jp"
+# musubo のお知らせ（招待・パスワード・請求など）の差出人。送るだけ。
+MUSUBO_NOTICE_EMAIL = "notice-stg@musubo.jp"
 INQUIRY_SITE_ORIGIN = "https://stg.musubo.jp"
 XSERVER_RELAY_URL = "https://stg.nen-petfood.com/_system/support-mail-relay.php"
 SEARCH_CONSOLE_SITE_URL = "sc-domain:nen-petfood.com"

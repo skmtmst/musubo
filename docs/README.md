@@ -86,6 +86,7 @@
 - [お問い合わせのメールの電子署名の確かめ方の反映履歴](release-log/unreleased/736-claude-inquiry-sender-signature.md)
 - [列車（1/1）の反映履歴](release-log/unreleased/748-claude-train-0101.md)
 - [年明けで落ちる試験の直しの反映履歴](release-log/unreleased/750-claude-new-year-db-test.md)
+- [予約の印の取り消しとホテルの時刻の反映履歴](release-log/unreleased/752-claude-visit-undo-and-stay-times.md)
 - [差出人を確かめられないお問い合わせの反映履歴](release-log/unreleased/738-claude-inquiry-unverified-sender.md)
 - [予約の表の固定・友だち追加URLの行き先の反映履歴](release-log/unreleased/743-claude-board-fixed-friend-url.md)
 - [#714の点検を直した反映履歴](release-log/unreleased/718-claude-714-followup.md)
@@ -2551,3 +2552,7 @@
 - [回数券の店頭付与の修正](release-log/unreleased/740-kenta-pass-grant.md)
 
 - [支払い済み利用期間の確認の修正履歴](release-log/unreleased/746-kenta-billing-period.md) — 反映履歴、確認 2026-12-31。
+- [お問い合わせの件数の反映履歴](release-log/unreleased/755-claude-inquiry-count.md) — 反映履歴、確認 2027-01-01。
+- [リッチメニューの編集・返信の署名の反映履歴](release-log/unreleased/756-claude-richmenu-edit-and-signature.md) — 反映履歴、確認 2027-01-01。
+- [ショッピングのお支払い・郵便番号の反映履歴](release-log/unreleased/757-claude-shopping-checkout.md) — 反映履歴、確認 2027-01-02。
+- [お知らせの差出人と運営の招待の反映履歴](release-log/unreleased/753-claude-notice-sender-and-invite.md) — 反映履歴、確認 2027-01-01。

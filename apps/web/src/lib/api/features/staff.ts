@@ -1,5 +1,6 @@
 import { fetchPrefetchedRead } from '../transport/prefetch'
 import { fetchApi } from '../transport/request'
+import { withStepUpWindow } from '../transport/step-up-window'
 import type { ApiResponse, StaffMember } from '@line-crm/shared'
 
 export const staffMethods = {
@@ -35,8 +36,8 @@ export const staffMethods = {
     /** 権限者ごとの最終ログイン（統括のメンバー管理）。記録が無い人は入らない。 */
     lastLogins: () => fetchApi<ApiResponse<Record<string, string>>>('/api/staff/last-logins'),
     /** 招待メールを送り直す。まだメールを確認していない人だけ。 */
-    resendInvite: (id: string) =>
-      fetchApi<ApiResponse<StaffMember>>(`/api/staff/${encodeURIComponent(id)}/resend-invite`, { method: 'POST', body: JSON.stringify({}) }),
+    resendInvite: (id: string) => withStepUpWindow('staff.permissions.change', '招待メールを送り直す', (token) =>
+      fetchApi<ApiResponse<StaffMember>>(`/api/staff/${encodeURIComponent(id)}/resend-invite`, { method: 'POST', headers: token ? { 'X-Step-Up-Token': token } : undefined, body: JSON.stringify({}) })),
     delete: (id: string, stepUpToken?: string) =>
       fetchApi<ApiResponse<StaffMember>>(`/api/staff/${id}`, {
         method: 'DELETE',

@@ -103,7 +103,7 @@ describe('統括リッチメニューのオーナー指摘の回帰', () => {
     expect(saved().pages[0].areas.every((area) => area.boundsHeight === 843)).toBe(true)
     click('形と画像に戻る')
     expect((screen.getByRole('radio', { name: /小さい 2500×843/ }) as HTMLInputElement).disabled).toBe(true)
-    expect(screen.getAllByText(/形は下書きを作ったあとは変えられません/)).toHaveLength(1)
+    expect(screen.getAllByText(/大きさは、作ったあとは変えられません/)).toHaveLength(1)
   })
   it('保存済みの小さいメニューは小さい形のまま読み込み、再保存する', async () => {
     host.initial = { id: 'm-1', name: '保存済み', chatBarText: 'ご案内', folderId: null, size: 'compact', displayAudience: 'all', displayOrder: 0, defaultPageId: 'p-1', pages: [{ id: 'p-1', name: 'トップ', imageR2Key: null, areas: [] }] }
