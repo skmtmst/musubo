@@ -16,6 +16,7 @@ import {
   validateMusuboCondition,
   type MusuboConditionDefinition,
 } from '@line-crm/shared'
+import { isConflictResponse } from '@/components/shared/save-conflict'
 import { ApiError } from '@/lib/api'
 import { requestUnsavedAction } from '@/lib/unsaved-action'
 import { FormLeaveGuard } from '@/components/shared/form-leave-guard'
@@ -62,7 +63,7 @@ export default function BillingConditionEditor({ conditions, initialId, lockedRe
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [switchError, setSwitchError] = useState('')
-  const [conflict, setConflict] = useState(false)
+  const [reloadNeeded, setReloadNeeded] = useState(false)
   const saveErrors = useSaveFormErrors()
   const preview = useMemo(() => {
     if (!draft) return null
@@ -91,15 +92,15 @@ export default function BillingConditionEditor({ conditions, initialId, lockedRe
       setDraft(clone(condition))
       setError('')
       setSwitchError('')
-      setConflict(false)
+      setReloadNeeded(false)
     })
   }
   const messageOf = (caught: unknown, fallback: string) => {
-    setConflict(caught instanceof ApiError && caught.status === 409)
+    setReloadNeeded(isConflictResponse(caught))
     return caught instanceof RangeError ? '入力された名称・料金・期間・会社名を確認してください。'
     : caught instanceof ApiError ? opsErrorMessage(caught) : fallback
   }
-  const reload = conflict && onReload ? <Button size="compact" onClick={() => onReload(selected?.conditionKey)}>読み直す</Button> : undefined
+  const reload = reloadNeeded && onReload ? <Button size="compact" onClick={() => onReload(selected?.conditionKey)}>読み直す</Button> : undefined
   /** 有効・無効だけは、その場で保存する。まだ保存していない新しい条件では、保存する時に一緒に決まる。 */
   const switchStatus = async (active: boolean) => {
     if (!selected || busy) return
