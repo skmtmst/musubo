@@ -122,15 +122,19 @@ export async function ensureMusuboOptionsContract(env: WorkerBindings, tenantId:
   throw new Error('Options subscription claim conflicts with the current contract');
 }
 
-/** Small bounded retry batch prevents a temporary Stripe outage from leaving free trials unbilled. */
+/**
+ * 作れなかった契約を、少しずつ作り直す。決済の顧客番号がまだ無い会社は契約を作れないので並べない（番号はカード登録の画面を開いた時にできる）。
+ * 続けて失敗する会社は列の後ろへ回し、後から来た会社の番が来るようにする。
+ */
 export async function sweepMusuboContracts(env: WorkerBindings): Promise<{ attempted: number; failed: number }> {
   if (!env.STRIPE_PRODUCT_MUSUBO_CORE || !env.STRIPE_PRODUCT_MUSUBO_OPTIONS) {
     return { attempted: 0, failed: 0 };
   }
-  const rows = await env.DB.prepare(`SELECT tenant_id FROM musubo_tenant_billing
-    WHERE status IN ('trialing','active','past_due') AND termination_requested_at IS NULL
-      AND (core_subscription_id IS NULL OR options_subscription_id IS NULL)
-    AND first_line_activated_at IS NOT NULL ORDER BY first_line_activated_at LIMIT 20`)
+  const rows = await env.DB.prepare(`SELECT mb.tenant_id FROM musubo_tenant_billing mb JOIN tenants t ON t.id=mb.tenant_id
+    WHERE mb.status IN ('trialing','active','past_due') AND mb.termination_requested_at IS NULL
+      AND (mb.core_subscription_id IS NULL OR mb.options_subscription_id IS NULL)
+      AND mb.first_line_activated_at IS NOT NULL AND t.stripe_customer_id IS NOT NULL
+    ORDER BY julianday(mb.updated_at),mb.tenant_id LIMIT 20`)
     .all<{ tenant_id: string }>();
   let failed = 0;
   for (const row of rows.results ?? []) {
@@ -138,7 +142,11 @@ export async function sweepMusuboContracts(env: WorkerBindings): Promise<{ attem
       await ensureMusuboCoreContract(env, row.tenant_id);
       await ensureMusuboOptionsContract(env, row.tenant_id);
     }
-    catch { failed += 1; }
+    catch {
+      failed += 1;
+      await env.DB.prepare('UPDATE musubo_tenant_billing SET updated_at=? WHERE tenant_id=?')
+        .bind(new Date().toISOString(), row.tenant_id).run();
+    }
   }
   return { attempted: rows.results?.length ?? 0, failed };
 }
