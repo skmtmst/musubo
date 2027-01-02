@@ -8,6 +8,7 @@ import type { WorkerBindings } from '../worker-bindings.js';
 import { isCombinedContract } from './musubo-contract-items.js';
 import { firstMusuboCoreTerms } from './musubo-contract-terms.js';
 import { ensureMusuboSubscription } from './musubo-subscription-reconciliation.js';
+import { moveMusuboBillingToQueueEnd } from './musubo-final-line-end.js';
 
 /** 毎月の追加の料金。友だちの数を確かめられるまでは決めない。 */
 async function optionsAmount(env: WorkerBindings, tenantId: string, billing: MusuboTenantBillingRecord): Promise<number> {
@@ -144,8 +145,7 @@ export async function sweepMusuboContracts(env: WorkerBindings): Promise<{ attem
     }
     catch {
       failed += 1;
-      await env.DB.prepare('UPDATE musubo_tenant_billing SET updated_at=? WHERE tenant_id=?')
-        .bind(new Date().toISOString(), row.tenant_id).run();
+      await moveMusuboBillingToQueueEnd(env, row.tenant_id, new Date().toISOString());
     }
   }
   return { attempted: rows.results?.length ?? 0, failed };
